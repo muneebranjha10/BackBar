@@ -26,6 +26,7 @@ class DampedDragAnimation(
     private val pressedScale: Float,
     private val onDragStarted: DampedDragAnimation.(position: Offset) -> Unit,
     private val onDragStopped: DampedDragAnimation.() -> Unit,
+    private val onDragCancelled: (DampedDragAnimation.() -> Unit)? = null,
     private val onDrag: DampedDragAnimation.(size: IntSize, dragAmount: Offset) -> Unit
 ) {
 
@@ -62,9 +63,10 @@ class DampedDragAnimation(
                 release()
             },
             onDragCancel = {
-                onDragStopped()
+                if (onDragCancelled != null) onDragCancelled.invoke(this@DampedDragAnimation) else onDragStopped()
                 release()
-            }
+            },
+            consumeUp = onDragCancelled != null
         ) { _, dragAmount -> onDrag(size, dragAmount) }
     }
 

@@ -3,6 +3,7 @@ package com.backbar.crystal.ui.components
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Outline
@@ -37,6 +38,18 @@ fun Modifier.glass(backdrop: Backdrop, shape: Shape, tint: (() -> Color)? = null
     frosted: Boolean = false, exported: LayerBackdrop? = null): Modifier {
     val cache = remember(shape, tint != null) { CardCache() }
     val surface = Surface
+    if (!frosted && exported == null) {
+        return drawWithCache {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val radius = if (outline is Outline.Rounded) outline.roundRect.topLeftCornerRadius.x / density else 0f
+            val drawable = cache.obtain(density, radius, tint != null)
+            drawable.setBounds(0, 0, size.width.roundToInt(), size.height.roundToInt())
+            onDrawBehind {
+                drawIntoCanvas { drawable.draw(it.nativeCanvas) }
+                tint?.let { drawRect(it().copy(alpha = .10f)) }
+            }
+        }
+    }
     return drawBackdrop(
         backdrop = backdrop,
         shape = { shape },

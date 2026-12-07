@@ -16,6 +16,7 @@ suspend fun PointerInputScope.inspectDragGestures(
     onDragStart: (down: PointerInputChange) -> Unit = {},
     onDragEnd: (change: PointerInputChange) -> Unit = {},
     onDragCancel: () -> Unit = {},
+    consumeUp: Boolean = false,
     onDrag: (change: PointerInputChange, dragAmount: Offset) -> Unit
 ) {
     awaitEachGesture {
@@ -24,7 +25,10 @@ suspend fun PointerInputScope.inspectDragGestures(
         onDragStart(down)
         onDrag(initialDown, Offset.Zero)
         val upEvent = trackDrag(initialDown.id) { onDrag(it, it.positionChange()) }
-        if (upEvent == null) onDragCancel() else onDragEnd(upEvent)
+        if (upEvent == null) onDragCancel() else {
+            if (consumeUp) upEvent.consume()
+            onDragEnd(upEvent)
+        }
     }
 }
 

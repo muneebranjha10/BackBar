@@ -32,16 +32,18 @@ fun GlassContainer(
     tint: (() -> Color)? = null,
     frosted: Boolean = false,
     enabled: Boolean = true,
+    exportForControls: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val surface = rememberLayerBackdrop()
+    val parent = LocalBackdrop.current
     val shake = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     Box(
         modifier
             .graphicsLayer { translationX = shake.value * SHAKE_DISTANCE.toPx() }
-            .glass(LocalBackdrop.current, shape, tint = tint, frosted = frosted, exported = surface)
+            .glass(parent, shape, tint = tint, frosted = frosted, exported = if (exportForControls) surface else null)
             .clip(shape)
     ) {
         Column(
@@ -49,7 +51,7 @@ fun GlassContainer(
                 .fillMaxWidth()
                 .then(if (enabled) Modifier else Modifier.semantics { disabled() })
         ) {
-            CompositionLocalProvider(LocalBackdrop provides surface) {
+            CompositionLocalProvider(LocalBackdrop provides (if (exportForControls) surface else parent)) {
                 content()
             }
         }

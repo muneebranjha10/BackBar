@@ -83,7 +83,7 @@ private fun MenuIcon(icon: Int) {
 @Composable
 private fun RootedMenuRow(title: String, subtitle: String, icon: Int, checked: Boolean? = null,
     enabled: Boolean = true, onToggle: ((Boolean) -> Unit)? = null, onOpen: (() -> Unit)? = null) {
-    GlassContainer(Panel, Modifier.fillMaxWidth(), enabled = enabled) {
+    GlassContainer(Panel, Modifier.fillMaxWidth(), enabled = enabled, exportForControls = checked != null) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).then(if (onOpen != null) Modifier.pressable(Role.Button, onOpen) else Modifier),

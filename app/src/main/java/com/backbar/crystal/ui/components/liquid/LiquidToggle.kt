@@ -25,6 +25,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.LayoutDirection
@@ -80,6 +83,10 @@ fun LiquidToggle(
                 }
                 currentOnSelect(fraction == 1f)
             },
+            onDragCancelled = {
+                didDrag = false
+                fraction = if (currentSelected) 1f else 0f
+            },
             onDrag = { _, dragAmount ->
                 if (!didDrag) didDrag = dragAmount.x != 0f
                 val delta = dragAmount.x / dragWidth
@@ -107,7 +114,12 @@ fun LiquidToggle(
         scale(lerp(2f / 3f, 0.75f, progress), lerp(0f, 0.75f, progress)) { drawBackdrop() }
     })
 
-    Box(modifier, contentAlignment = Alignment.CenterStart) {
+    Box(modifier.size(64.dp, 28.dp).semantics {
+        role = Role.Switch
+        toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
+        stateDescription = if (selected) "on" else "off"
+        onClick { currentOnSelect(!currentSelected); true }
+    }.then(animation.modifier), contentAlignment = Alignment.CenterStart) {
         Box(
             Modifier
                 .layerBackdrop(trackBackdrop)
@@ -122,11 +134,6 @@ fun LiquidToggle(
                     translationX = if (isLtr) lerp(padding, padding + dragWidth, animation.value)
                     else lerp(-padding, -(padding + dragWidth), animation.value)
                 }
-                .semantics {
-                    role = Role.Switch
-                    stateDescription = if (selected) "on" else "off"
-                }
-                .then(animation.modifier)
                 .graphicsLayer {
                     val velocity = animation.velocity / 50f
                     scaleX = animation.scaleX / (1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f))

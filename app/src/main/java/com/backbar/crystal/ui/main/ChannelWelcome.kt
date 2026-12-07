@@ -29,7 +29,7 @@ internal fun ChannelWelcome(onOpen: () -> Unit, onSkip: () -> Unit) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Image(painterResource(R.drawable.liquidbar_mark), null, Modifier.size(108.dp))
+            Image(painterResource(R.drawable.liquidbar_mark), null, Modifier.size(52.dp))
             Text("Welcome to LiquidBar", style = MaterialTheme.typography.headlineMedium,
                 color = Color.White, textAlign = TextAlign.Center)
             Image(painterResource(R.drawable.liquidbar_telegram), "Telegram", Modifier.size(68.dp))

@@ -18,6 +18,7 @@ import com.backbar.crystal.ui.licenses.licensesViewModelFactory
 import com.backbar.crystal.ui.onboarding.OnboardingScreen
 import com.backbar.crystal.ui.onboarding.onboardingViewModelFactory
 import com.backbar.crystal.ui.settings.GlassPageScreen
+import com.backbar.crystal.ui.settings.GlassPage
 import com.backbar.crystal.ui.settings.SettingsScreen
 import com.backbar.crystal.ui.settings.settingsViewModelFactory
 import com.backbar.crystal.ui.status.StatusScreen
@@ -64,8 +65,11 @@ fun AppNavigation(container: AppContainer) {
                 )
             }
             entry<PageRoute> { route ->
+                // Old restored routes must not expose retired notification toggles.
+                val page = if (route.page == GlassPage.NOTIFICATIONS || route.page == GlassPage.BACKGROUND)
+                    GlassPage.PERFORMANCE else route.page
                 GlassPageScreen(
-                    page = route.page,
+                    page = page,
                     viewModel = viewModel(factory = settingsViewModelFactory(container)),
                     onBack = { back() }
                 )
