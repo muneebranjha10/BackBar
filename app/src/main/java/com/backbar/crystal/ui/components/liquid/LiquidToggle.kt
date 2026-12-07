@@ -96,11 +96,11 @@ fun LiquidToggle(
                 travel = 0f
                 fraction = if (currentSelected) 1f else 0f
             },
-            onDrag = { _, dragAmount ->
+            onDrag = drag@{ _, dragAmount ->
                 var dx = dragAmount.x
                 if (singleTap && !didDrag) {
                     travel += dx
-                    if (abs(travel) <= touchSlop) return@DampedDragAnimation
+                    if (abs(travel) <= touchSlop) return@drag
                     didDrag = true
                     // Ignore tap jitter, but retain movement beyond the threshold.
                     dx = travel - if (travel > 0f) touchSlop else -touchSlop
