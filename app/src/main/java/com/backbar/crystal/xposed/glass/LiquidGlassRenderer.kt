@@ -160,12 +160,13 @@ class LiquidGlassRenderer(private val resolution: Float = 1f) {
         radii: FloatArray,
         tint: Int,
         style: LiquidGlassStyle,
-        alpha: Float = 1f
+        alpha: Float = 1f,
+        blurRadius: Float = 0f
     ): Boolean {
         if (!canvas.isHardwareAccelerated) return false
         if (width <= 0f || height <= 0f || alpha <= 0f) return true
 
-        val pad = ceil(minOf(width, height) * 0.25f).toInt()
+        val pad = ceil(blurRadius + minOf(width, height) * 0.25f).toInt()
         val nodeWidth = ceil((width + pad * 2) * resolution).toInt()
         val nodeHeight = ceil((height + pad * 2) * resolution).toInt()
 
@@ -191,7 +192,7 @@ class LiquidGlassRenderer(private val resolution: Float = 1f) {
             lightX,
             lightY
         )
-        node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "image"))
+        node.setRenderEffect(effectFor(blurRadius * resolution))
         node.alpha = alpha
 
         canvas.save()

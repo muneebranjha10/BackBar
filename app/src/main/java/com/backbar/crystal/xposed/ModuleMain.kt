@@ -2,6 +2,7 @@ package com.backbar.crystal.xposed
 
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.apps.AppModule
+import com.backbar.crystal.xposed.apps.SearchBarGlass
 import com.backbar.crystal.xposed.launcher.LauncherPopupGlass
 import com.backbar.crystal.xposed.systemui.SystemUiModule
 import com.backbar.crystal.xposed.systemui.NativeCrystalSwitch
@@ -41,8 +42,15 @@ class ModuleMain : XposedModule() {
                         ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false)
                 }
                 ModulePrefs.addListener { NativeCrystalSwitch.refresh() }
+                SearchBarGlass.install()
                 HookEnv.log("LiquidBarSwitch Settings: $hooks draw hooks; preferences initialized")
                 android.util.Log.i("LiquidBarSwitch", "Settings installed $hooks hooks; master=" + ModulePrefs.boolean(PrefKeys.ENABLED, false) + ", switches=" + ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false))
+            }
+            "com.android.settings.intelligence" -> {
+                if (processName != null && processName != param.packageName) return
+                HookEnv.init(this, param.classLoader)
+                ModulePrefs.init(this, param.applicationInfo?.deviceProtectedDataDir)
+                SearchBarGlass.install()
             }
             in AppModule.PACKAGES -> {
                 if (processName != null && processName != param.packageName) return
@@ -55,6 +63,7 @@ class ModuleMain : XposedModule() {
                 if (!LauncherPopupGlass.claim()) return
                 HookEnv.init(this, param.classLoader)
                 LauncherPopupGlass.start(param.applicationInfo)
+                SearchBarGlass.install()
                 NativeCrystalSwitch.install {
                     ModulePrefs.boolean(PrefKeys.ENABLED, false) &&
                         ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false)
