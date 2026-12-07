@@ -21,9 +21,10 @@ fun GlassScene(
     modifier: Modifier = Modifier,
     accent: Color = SCENE_ACCENT,
     dim: Float = 0f,
-    orbScale: Float = 1f
+    orbScale: Float = 1f,
+    animated: Boolean = true
 ) {
-    val phase by rememberLoopPhase(LOOP_MS)
+    val phase = if (animated) rememberLoopPhase(LOOP_MS).value else .18f
     val tone by animateColorAsState(accent, tween(COLOR_MS), label = "sceneAccent")
     Canvas(modifier.graphicsLayer()) {
         drawGlassScene(phase, tone, orbScale, dim)

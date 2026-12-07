@@ -36,7 +36,7 @@ class MainActivity : ComponentActivity() {
         val welcomePrefs = getSharedPreferences("liquidbar_welcome", MODE_PRIVATE)
         setContent {
             GlassLayerTheme(dark = true) {
-                var intro by rememberSaveable { mutableStateOf(true) }
+                var intro by rememberSaveable { mutableStateOf(android.animation.ValueAnimator.areAnimatorsEnabled()) }
                 var welcome by remember { mutableStateOf(!welcomePrefs.getBoolean("channel_seen", false)) }
                 fun finishWelcome(open: Boolean) {
                     if (!welcome) return
@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 LaunchedEffect(Unit) {
-                    if (intro) { delay(650); intro = false }
+                    if (intro) { delay(350); intro = false }
                 }
                 LaunchedEffect(intro, welcome) {
                     if (!intro && welcome) {
@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize()) {
                     if (welcome) ChannelWelcome(onOpen = { finishWelcome(true) }, onSkip = { finishWelcome(false) })
                     else AppNavigation(container)
-                    AnimatedVisibility(visible = intro, exit = fadeOut(tween(250))) { CrystalIntro() }
+                    AnimatedVisibility(visible = intro, exit = fadeOut(tween(170))) { CrystalIntro() }
                 }
             }
         }

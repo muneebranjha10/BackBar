@@ -3,6 +3,7 @@ package com.backbar.crystal.ui.components.liquid
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -100,6 +101,11 @@ fun LiquidToggle(
     val trackBackdrop = rememberLayerBackdrop()
     val trackColor = ToggleTrack
     val onColor = ToggleOn
+    val refracting by remember(animation) { derivedStateOf { animation.pressProgress > .001f } }
+    val combined = rememberCombinedBackdrop(backdrop, rememberBackdrop(trackBackdrop) { drawBackdrop ->
+        val progress = animation.pressProgress
+        scale(lerp(2f / 3f, 0.75f, progress), lerp(0f, 0.75f, progress)) { drawBackdrop() }
+    })
 
     Box(modifier, contentAlignment = Alignment.CenterStart) {
         Box(
@@ -121,48 +127,21 @@ fun LiquidToggle(
                     stateDescription = if (selected) "on" else "off"
                 }
                 .then(animation.modifier)
-                .drawBackdrop(
-                    backdrop = rememberCombinedBackdrop(
-                        backdrop,
-                        rememberBackdrop(trackBackdrop) { drawBackdrop ->
-                            val progress = animation.pressProgress
-                            scale(lerp(2f / 3f, 0.75f, progress), lerp(0f, 0.75f, progress)) {
-                                drawBackdrop()
-                            }
-                        }
-                    ),
+                .graphicsLayer {
+                    val velocity = animation.velocity / 50f
+                    scaleX = animation.scaleX / (1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f))
+                    scaleY = animation.scaleY * (1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f))
+                }
+                .then(if (refracting) Modifier.drawBackdrop(
+                    backdrop = combined,
                     shape = { Capsule() },
                     effects = {
                         val progress = animation.pressProgress
-                        if (progress > 0f) {
-                            blur(8f.dp.toPx() * (1f - progress))
-                            lens(5f.dp.toPx() * progress, 10f.dp.toPx() * progress, chromaticAberration = true)
-                        }
+                        lens(5f.dp.toPx() * progress, 10f.dp.toPx() * progress, chromaticAberration = true)
                     },
-                    highlight = {
-                        val progress = animation.pressProgress
-                        if (progress > 0f) {
-                            Highlight.Ambient.copy(
-                                width = Highlight.Ambient.width / 1.5f,
-                                blurRadius = Highlight.Ambient.blurRadius / 1.5f,
-                                alpha = progress
-                            )
-                        } else {
-                            null
-                        }
-                    },
-                    shadow = { Shadow(radius = 4f.dp, color = Color.Black.copy(alpha = 0.05f)) },
-                    innerShadow = {
-                        val progress = animation.pressProgress
-                        if (progress > 0f) InnerShadow(radius = 4f.dp * progress, alpha = progress) else null
-                    },
-                    layerBlock = {
-                        val velocity = animation.velocity / 50f
-                        scaleX = animation.scaleX / (1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f))
-                        scaleY = animation.scaleY * (1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f))
-                    },
+                    highlight = { Highlight.Ambient.copy(alpha = animation.pressProgress) },
                     onDrawSurface = { drawRect(Color.White.copy(alpha = 1f - animation.pressProgress)) }
-                )
+                ) else Modifier.clip(Capsule()).drawBehind { drawRect(Color.White) })
                 .size(40f.dp, 24f.dp)
         )
     }

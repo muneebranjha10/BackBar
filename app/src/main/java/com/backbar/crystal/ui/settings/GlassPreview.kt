@@ -54,7 +54,7 @@ internal fun GlassPreview(
 ) {
     val scene = rememberLayerBackdrop()
     val surface = if (LocalPalette.current.isDark) DARK_SURFACE else LIGHT_SURFACE
-    GlassContainer(CardShape, modifier.fillMaxWidth(), frosted = true) {
+    GlassContainer(CardShape, modifier.fillMaxWidth()) {
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
@@ -68,7 +68,8 @@ internal fun GlassPreview(
                     .fillMaxSize()
                     .layerBackdrop(scene)
                     .blur(sceneBlurDp.dp),
-                dim = sceneDim
+                dim = sceneDim,
+                animated = false
             )
             if (showGlass) {
                 val scale = minOf(
@@ -209,7 +210,7 @@ private fun PreviewSheet(pages: List<GlassPage>) {
     }
 }
 
-private val PREVIEW_HEIGHT = 196.dp
+private val PREVIEW_HEIGHT = 152.dp
 private val CANVAS_MARGIN = 4.dp
 private const val EDGE_GAP = 16f
 private val InnerShape = RoundedCornerShape(22.dp)

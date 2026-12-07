@@ -1,5 +1,7 @@
 package com.backbar.crystal.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,11 +25,7 @@ fun BackdropScreen(
                 .fillMaxSize()
                 .layerBackdrop(layer)
         ) {
-            MeshBackground(
-                Modifier
-                    .fillMaxSize()
-                    .layerBackdrop(background)
-            )
+            Box(Modifier.fillMaxSize().layerBackdrop(background).background(Color.Black))
             CompositionLocalProvider(LocalBackdrop provides background) {
                 content()
             }

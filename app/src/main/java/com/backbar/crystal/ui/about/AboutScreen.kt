@@ -26,12 +26,12 @@ fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     PageScaffold("About", onBack) {
         item(key = "creator") {
-            Column(Modifier.fillMaxWidth().padding(vertical = 26.dp),
+            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Image(painterResource(R.drawable.liquidbar_mark), null, Modifier.size(132.dp))
+                Image(painterResource(R.drawable.liquidbar_mark), null, Modifier.size(56.dp))
                 Text("LiquidBar", color = OnInk, style = MaterialTheme.typography.headlineLarge)
                 Text("Created by", color = OnInkMuted, style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(top = 18.dp))
+                    modifier = Modifier.padding(top = 8.dp))
                 Text("S23_Hype", color = Accent, style = MaterialTheme.typography.headlineMedium)
             }
         }
