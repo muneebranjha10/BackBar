@@ -161,11 +161,11 @@ internal object SearchBarGlass {
                     clearTarget()
                 } else {
                     val next = chooseTarget(host)
-                    if (next !== target) {
+                    if (next !== target || (next != null && !surfaces.containsKey(next))) {
                         clearTarget()
                         if (next != null && installDraw(next)) {
                             target = next
-                            surfaces[next] = Surface(next, host)
+                            if (!surfaces.containsKey(next)) surfaces[next] = Surface(next, host)
                             next.invalidate()
                             val key = host.javaClass.name + "/" + next.javaClass.name
                             if (diagnostics.add(key)) Log.i(TAG, "Styled search: $key")
@@ -178,6 +178,7 @@ internal object SearchBarGlass {
         }
 
         fun invalidate() { host.postInvalidateOnAnimation() }
+        fun reset() { clearTarget() }
 
         private fun clearTarget() {
             target?.let { view ->
@@ -249,12 +250,13 @@ internal object SearchBarGlass {
         main.post {
             active = ModulePrefs.boolean(PrefKeys.ENABLED, false) &&
                 ModulePrefs.boolean(PrefKeys.SEARCH_BARS, false)
-            watches.values.toList().forEach { it.invalidate() }
             if (!active) {
+                watches.values.toList().forEach { it.reset() }
                 surfaces.values.toList().forEach { it.release() }
                 surfaces.keys.toList().forEach { it.invalidate() }
                 surfaces.clear()
             }
+            watches.values.toList().forEach { it.invalidate() }
             Log.i(TAG,"Search bars enabled=$active")
         }
     }
