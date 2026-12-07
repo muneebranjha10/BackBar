@@ -1,10 +1,7 @@
 package com.backbar.crystal.ui.about
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -13,7 +10,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.backbar.crystal.R
@@ -23,24 +19,34 @@ import com.backbar.crystal.ui.components.openUrl
 import com.backbar.crystal.ui.components.pressable
 import com.backbar.crystal.ui.theme.Accent
 import com.backbar.crystal.ui.theme.OnInk
+import com.backbar.crystal.ui.theme.OnInkMuted
 
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    PageScaffold(stringResource(R.string.about_title), onBack) {
+    PageScaffold("About", onBack) {
         item(key = "creator") {
-            GlassContainer(RoundedCornerShape(28.dp), Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier.fillMaxWidth().padding(28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Image(painterResource(R.drawable.backbar_crystal_mark), null, Modifier.size(92.dp))
-                    Text("Created by S23_Hype", style = MaterialTheme.typography.headlineSmall,
-                        color = OnInk, modifier = Modifier.padding(top = 20.dp))
-                    Text("@s23_hype", style = MaterialTheme.typography.titleMedium, color = Accent,
-                        modifier = Modifier.pressable(Role.Button) {
-                            openUrl(context, "https://t.me/s23_hype")
-                        }.padding(16.dp))
+            Column(Modifier.fillMaxWidth().padding(vertical = 26.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Image(painterResource(R.drawable.liquidbar_mark), null, Modifier.size(132.dp))
+                Text("LiquidBar", color = OnInk, style = MaterialTheme.typography.headlineLarge)
+                Text("Created by", color = OnInkMuted, style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 18.dp))
+                Text("S23_Hype", color = Accent, style = MaterialTheme.typography.headlineMedium)
+            }
+        }
+        item(key = "telegram") {
+            GlassContainer(RoundedCornerShape(18.dp), Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().pressable(Role.Button) {
+                    openUrl(context, "https://t.me/s23_hype")
+                }.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Image(painterResource(R.drawable.liquidbar_telegram), "Telegram", Modifier.size(48.dp))
+                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                        Text("S23_Hype", color = OnInk, style = MaterialTheme.typography.titleMedium)
+                        Text("@s23_hype · Telegram channel", color = OnInkMuted,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("↗", color = Accent, style = MaterialTheme.typography.titleLarge)
                 }
             }
         }

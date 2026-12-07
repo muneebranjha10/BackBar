@@ -1,62 +1,66 @@
 package com.backbar.crystal.ui.main
 
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import kotlinx.coroutines.delay
-import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.backbar.crystal.GlassLayerApp
 import com.backbar.crystal.ui.navigation.AppNavigation
 import com.backbar.crystal.ui.theme.GlassLayerTheme
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
-
     private val container by lazy { (application as GlassLayerApp).container }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         window.isNavigationBarContrastEnforced = false
+        val welcomePrefs = getSharedPreferences("liquidbar_welcome", MODE_PRIVATE)
         setContent {
-            val dark = true
-            LaunchedEffect(dark) {
-                val style = if (dark) {
-                    SystemBarStyle.dark(Color.TRANSPARENT)
-                } else {
-                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                }
-                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-                window.isNavigationBarContrastEnforced = false
-            }
-            GlassLayerTheme(dark) {
+            GlassLayerTheme(dark = true) {
                 var intro by rememberSaveable { mutableStateOf(true) }
+                var welcome by remember { mutableStateOf(!welcomePrefs.getBoolean("channel_seen", false)) }
+                fun finishWelcome(open: Boolean) {
+                    if (!welcome) return
+                    welcomePrefs.edit().putBoolean("channel_seen", true).commit()
+                    welcome = false
+                    if (open) {
+                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/s23_hype"))) }
+                    }
+                }
                 LaunchedEffect(Unit) {
-                    if (intro) {
-                        delay(850)
-                        intro = false
+                    if (intro) { delay(650); intro = false }
+                }
+                LaunchedEffect(intro, welcome) {
+                    if (!intro && welcome) {
+                        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                            delay(2500)
+                            finishWelcome(true)
+                        }
                     }
                 }
                 Box(Modifier.fillMaxSize()) {
-                    AppNavigation(container)
-                    AnimatedVisibility(visible = intro, exit = fadeOut(tween(260))) {
-                        CrystalIntro()
-                    }
+                    if (welcome) ChannelWelcome(onOpen = { finishWelcome(true) }, onSkip = { finishWelcome(false) })
+                    else AppNavigation(container)
+                    AnimatedVisibility(visible = intro, exit = fadeOut(tween(250))) { CrystalIntro() }
                 }
             }
         }

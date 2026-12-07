@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ink">#FF000000</color>
-    <color name="splash_icon_background">#FF07141D</color>
-    <color name="backbar_icon_bg">#FF050A10</color>
+    <color name="ink">#FF080C0A</color>
+    <color name="splash_icon_background">#FF16271E</color>
+    <color name="backbar_icon_bg">#FF080C0A</color>
 </resources>

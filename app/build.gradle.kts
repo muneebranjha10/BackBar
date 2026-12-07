@@ -18,8 +18,8 @@ android {
         applicationId = "com.backbar.crystal"
         minSdk = 36
         targetSdk = 37
-        versionCode = 15
-        versionName = "1.4.0-beta"
+        versionCode = 16
+        versionName = "2.0.0-beta"
     }
 
     val keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -84,7 +84,7 @@ androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
             if (output is VariantOutputImpl) {
-                output.outputFileName = "BackBar ${android.defaultConfig.versionName}.apk"
+                output.outputFileName = "LiquidBar ${android.defaultConfig.versionName}.apk"
             }
         }
     }

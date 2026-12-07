@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">BackBar</string>
+    <string name="app_name">LiquidBar</string>
     <string name="xposed_description">Liquid glass for quick settings, notifications and lockscreen</string>
 
     <string name="action_back">Back</string>
@@ -15,17 +15,17 @@
     <string name="restart_running">Restarting</string>
     <string name="restart_failed">Root access needed, restart manually</string>
     <string name="tile_label">Liquid glass</string>
-    <string name="onboarding_welcome">BackBar</string>
-    <string name="onboarding_summary">A few checks to enable the BackBar gesture effect.</string>
+    <string name="onboarding_welcome">LiquidBar</string>
+    <string name="onboarding_summary">Connect the module to enable your liquid glass effects.</string>
     <string name="onboarding_framework">Xposed framework</string>
-    <string name="onboarding_framework_missing">Install LSPosed or Vector and enable BackBar</string>
+    <string name="onboarding_framework_missing">Install LSPosed or Vector and enable LiquidBar</string>
     <string name="onboarding_scope_missing">Add System UI to the module scope</string>
     <string name="onboarding_root">Root access</string>
     <string name="onboarding_root_summary">Lets the app restart SystemUI</string>
     <string name="onboarding_root_checking">Waiting for root</string>
     <string name="onboarding_root_granted">Granted</string>
     <string name="onboarding_root_denied">Not granted, restart SystemUI yourself</string>
-    <string name="onboarding_loaded">BackBar is running</string>
+    <string name="onboarding_loaded">LiquidBar is running</string>
     <string name="onboarding_hint">You can run these checks again from Status.</string>
     <string name="onboarding_start">Get started</string>
     <string name="onboarding_skip">Continue</string>
@@ -33,7 +33,7 @@
     <string name="safe_mode_title">Glass paused</string>
     <string name="safe_mode_summary">SystemUI kept restarting, so glass was turned off. Restart to load it again.</string>
 
-    <string name="master_title">Enable BackBar</string>
+    <string name="master_title">Enable LiquidBar</string>
     <string name="master_summary">Crystal glass for gestures, notifications and launcher popups</string>
     <string name="page_enabled">Enabled</string>
     <string name="option_switch_press">Press effect</string>
@@ -101,7 +101,7 @@
     <string name="page_style_summary">Default look for every surface</string>
 
     <string name="mod_background">Notification panel background</string>
-    <string name="mod_background_summary">Original GlassLayer shade transparency and blur</string>
+    <string name="mod_background_summary">Shade transparency and blur</string>
     <string name="page_background_title">Shade background</string>
     <string name="mod_tiles">Tiles</string>
     <string name="mod_tiles_summary">Glass quick settings tiles</string>
@@ -183,7 +183,7 @@
     <string name="page_settings_cards_title">Settings cards</string>
     <string name="group_settings_app">System apps</string>
     <string name="mod_installer_dialogs">Install and uninstall dialogs</string>
-    <string name="mod_installer_dialogs_summary">GlassLayer dialog material; scope Package Installer</string>
+    <string name="mod_installer_dialogs_summary">Glass dialog material; scope Package Installer</string>
     <string name="page_installer_dialogs_title">Installer dialogs</string>
     <string name="level_installer_dialog_tint">Dialog tint</string>
     <string name="mod_keyboard">Keyboard</string>

@@ -1,4 +1,4 @@
-# BackBar — Crystal Liquid Glass (experimental)
+# LiquidBar — Crystal Liquid Glass (experimental)
 
 A Samsung SystemUI LSPosed module based on [GlassLayer v1.4.0](https://github.com/Mahmud0808/GlassLayer/tree/v1.4.0), with original credits and GPL license retained. BackBar changes the back indicator material only, not the gesture controller or its animations.
 
@@ -37,3 +37,7 @@ Restores original GlassLayer v1.4.0 ShadeGlass and WindowBlurState hooks with a 
 ## 1.4.0 beta — S23_Hype edition
 
 BackBar customization by S23_Hype — https://t.me/s23_hype (channel username supplied by creator). AMOLED/ice-blue app theme, crystal back-arrow adaptive icon, short GPU backdrop-lens opening animation, simplified creator About page. Original GlassLayer and dependency licenses remain accessible under the separate Licenses menu and bundled GPL text. Liquid Glass Optimizer exposes the existing renderer frame cap and thermal/battery policy with a one-tap adaptive preset (full display rate target, 30 FPS under thermal or battery saver constraints). Urgent backdrop requests are coalesced and share the scheduled frame budget. No shader geometry, animation controller, or existing surface preferences are reset by the branding update. Actual performance is device-dependent.
+
+## LiquidBar 2.0.0 beta
+
+Formerly BackBar. Same application ID (`com.backbar.crystal`) and repository to preserve LSPosed scope and preferences. New grouped dashboard, fixed toolbar, typography and graphite/mint theme, redesigned adaptive icon and animated opening screen. First LiquidBar launch presents the S23_Hype Telegram channel and opens it once unless skipped; the user can revisit the channel from About. Original source and license notices remain available under Open-source licenses. Existing system effects and optimizer logic are unchanged. Device validation required.
