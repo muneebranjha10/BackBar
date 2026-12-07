@@ -2,6 +2,13 @@ package com.backbar.crystal.xposed.apps
 
 import android.app.Activity
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableWrapper
+import android.graphics.drawable.LayerDrawable
+import android.graphics.Outline
+import android.graphics.Rect
 import android.graphics.Matrix
 import android.graphics.Path
 import android.graphics.RectF
@@ -9,6 +16,7 @@ import android.graphics.RenderNode
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.os.PowerManager
 import android.util.Log
 import android.view.SurfaceView
 import android.view.TextureView
@@ -25,6 +33,7 @@ import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.field
 import com.backbar.crystal.xposed.hook.findMethod
 import com.backbar.crystal.xposed.hook.intercept
+import com.backbar.crystal.xposed.hook.proceedWithArgs
 import com.backbar.crystal.xposed.prefs.ModulePrefs
 import java.lang.reflect.Method
 import java.util.WeakHashMap
@@ -40,6 +49,8 @@ internal object SearchBarGlass {
     private val main = Handler(Looper.getMainLooper())
     private var installed = false
     private var active = false
+    private var profile = 0
+    private val finderBlur = ThreadLocal<View>()
     private var recording = false
     private val hookedDraws = HashSet<Method>()
     private val watches = WeakHashMap<ViewGroup, Watch>()
@@ -81,6 +92,7 @@ internal object SearchBarGlass {
                 } != null) count++
             }
         }
+        count += installFinderTint()
         // Fallback for already inflated or inherited widgets.
         Activity::class.java.findMethod("onPostResume") { it.parameterCount == 0 }?.let { method ->
             if (method.intercept { chain ->
@@ -193,35 +205,89 @@ internal object SearchBarGlass {
         }
     }
 
+    private fun idName(view: View): String =
+        runCatching { view.resources.getResourceEntryName(view.id) }.getOrDefault("")
+
+    private fun isFinderPill(view: View): Boolean =
+        view.javaClass.name == "com.honeyspace.ui.common.pageindicator.FinderContainer" &&
+            idName(view) == "finderContainer"
+
     private fun chooseTarget(host: ViewGroup): ViewGroup? {
         val density = host.resources.displayMetrics.density
-        fun fits(v: ViewGroup) = v.isShown && v.width >= 64*density &&
-            v.height >= 22*density && v.height <= 110*density && v.width >= v.height*1.35f
+        fun fits(v: ViewGroup): Boolean = v.isShown && v.width >= 64*density &&
+            v.height >= 22*density && v.height <= 76*density && v.width >= v.height*1.7f
         val name = host.javaClass.name
+        // UYt.xml: FinderContainer is the actual WRAP_CONTENT pill; the
+        // app-screen container is a MATCH_PARENT shell and must never be styled.
+        if (isFinderPill(host)) return host.takeIf(::fits)
+        if (name.endsWith(".FinderContainer")) return null
+        val launcher = host.context.packageName == "com.sec.android.app.launcher"
+        if (launcher && (name.endsWith(".AppsSearchBar") || name.endsWith(".OverlayAppsSearchBar") ||
+                name.endsWith(".HomeSearchBar"))) {
+            // These are hosts, not necessarily visible pill backgrounds.
+            // A nested verified SearchView/FinderContainer owns its own effect.
+            return null
+        }
         val fields = when {
             name == "com.samsung.android.settings.homepage.SearchView" -> listOf("searchPlate")
             name.endsWith(".EffectSearchView") -> listOf("searchPlate", "searchPlateFrame", "searchBar", "mSearchPlate")
-            else -> listOf("mSearchPlateFrame", "mSearchPlateContainer", "mSearchPlate", "searchPlate", "mSearchEditFrame")
+            else -> listOf("mSearchPlate", "searchPlate", "mSearchPlateFrame", "mSearchPlateContainer", "mSearchEditFrame")
         }
         val candidates = fields.mapNotNull { host.field(it) as? ViewGroup }.filter(::fits)
         candidates.firstOrNull { it.background != null }?.let { return it }
-        // Exact launcher resource names observed in its resources.arsc.
-        val ids = setOf("appscreen_search_bar_container", "app_search_edit_text_container",
-            "search_plate", "search_plate_frame", "search_plate_container",
-            "open_search_view_toolbar_container", "finderContainer", "home_search_bar_finder")
+        val ids = setOf("search_plate", "search_plate_frame", "search_plate_container",
+            "app_search_edit_text_container")
         var count = 0
         fun find(v: ViewGroup): ViewGroup? {
             if (++count > 100) return null
             for (i in 0 until v.childCount) {
                 val child = v.getChildAt(i) as? ViewGroup ?: continue
-                val id = runCatching { child.resources.getResourceEntryName(child.id) }.getOrNull()
-                if (id in ids && fits(child) && child.background != null) return child
+                if (recognized(child)) continue
                 find(child)?.let { return it }
+                if (idName(child) in ids && fits(child) && child.background != null) return child
             }
             return null
         }
-        // Native search containers can have a blur layer instead of a Drawable.
-        return candidates.firstOrNull() ?: find(host) ?: host.takeIf(::fits)
+        return candidates.firstOrNull() ?: find(host) ?:
+            host.takeIf { fits(it) && it.background != null && !launcher &&
+                (name == "android.widget.SearchView" || name.endsWith(".SearchBar")) }
+    }
+
+    /**
+     * FinderContainer.applyBlur builds native SemBlurInfo for its own pill.
+     * Keep radius/blur mode/corner radius and OEM policy intact; lighten only
+     * the background tint when the existing OEM native blur call actually runs.
+     */
+    private fun installFinderTint(): Int {
+        val type = HookEnv.findClass("com.honeyspace.ui.common.pageindicator.FinderContainer") ?: return 0
+        val builder = HookEnv.findClass("android.view.SemBlurInfo\$Builder") ?: return 0
+        val apply = type.findMethod("applyBlur") {
+            it.parameterCount == 2 && it.parameterTypes[0] == Float::class.javaPrimitiveType &&
+                it.parameterTypes[1] == Boolean::class.javaPrimitiveType
+        } ?: return 0
+        val setColor = builder.findMethod("setBackgroundColor") {
+            it.parameterCount == 1 && it.parameterTypes[0] == Int::class.javaPrimitiveType
+        } ?: return 0
+        val tintHook = setColor.intercept { chain ->
+            val pill = finderBlur.get()
+            val stock = chain.args.firstOrNull() as? Int
+            if (!active || pill == null || stock == null) return@intercept chain.proceed()
+            val dark = pill.resources.configuration.uiMode and 0x30 == 0x20
+            val alpha = (Color.alpha(stock)*.42f).toInt().coerceIn(0,105)
+            val color = if (dark) Color.argb(alpha, 12, 14, 20)
+                else Color.argb(alpha, Color.red(stock), Color.green(stock), Color.blue(stock))
+            chain.proceedWithArgs { it[0] = color }
+        } ?: return 0
+        val scopeHook = apply.intercept { chain ->
+            val view = chain.thisObject as? View
+            if (!active || view == null || !isFinderPill(view)) return@intercept chain.proceed()
+            val old = finderBlur.get()
+            finderBlur.set(view)
+            try { chain.proceed() }
+            finally { if (old == null) finderBlur.remove() else finderBlur.set(old) }
+        }
+        // Without the scoped call the builder hook is inert.
+        return if (scopeHook != null) 2 else 1
     }
 
     private fun installDraw(view: ViewGroup): Boolean {
@@ -248,6 +314,7 @@ internal object SearchBarGlass {
 
     private fun refresh() {
         main.post {
+            profile = ModulePrefs.float(PrefKeys.PERFORMANCE_MODE, 0f).toInt()
             active = ModulePrefs.boolean(PrefKeys.ENABLED, false) &&
                 ModulePrefs.boolean(PrefKeys.SEARCH_BARS, false)
             if (!active) {
@@ -263,8 +330,18 @@ internal object SearchBarGlass {
 
     private class Surface(private val target: ViewGroup, val owner: ViewGroup) {
         private val node = RenderNode("LiquidBarSearchBackdrop")
-        private val style = LiquidGlassStyle(refraction = .48f, reflection = 1.65f,
-            rim = 1.65f, shadow = .45f, crystal = true, edgeScale = .45f, rimWidthScale = 1.4f)
+        // Same crystal family as the original back gesture/launcher glass,
+        // with wider optical edge and no second frosted layer.
+        private val style = LiquidGlassStyle(refraction = .92f, reflection = 1.6f,
+            rim = 1.65f, shadow = .7f, crystal = true, edgeScale = .72f, rimWidthScale = 1.4f)
+        private val edgeStyle = style.copy(overlay = true, reflection = 1.5f, rim = 1.4f)
+        private val empty = RenderNode("LiquidBarSearchCrystalEdge")
+        private val edgeMatrix = Matrix()
+        private val outline = Outline()
+        private val outlineRect = Rect()
+        private var edgeW = 0
+        private var edgeH = 0
+        private var renderProfile = -1
         private var renderer: LiquidGlassRenderer? = null
         private val transform = Matrix()
         private val path = Path()
@@ -273,6 +350,7 @@ internal object SearchBarGlass {
         private val rimRadii = FloatArray(8)
         private val location = IntArray(2)
         private var last = 0L
+        private var reportedFps = 0
         private var ready = false
         private var margin = 0
         private var renderedW = 0
@@ -291,10 +369,21 @@ internal object SearchBarGlass {
                 return
             }
             val now = SystemClock.uptimeMillis()
-            val profile = ModulePrefs.float(PrefKeys.PERFORMANCE_MODE, 0f).toInt()
-            val interval = when (profile) { 3 -> 200L; 2 -> 150L; 1 -> 100L; else -> 66L }
+            val displayHz = (target.display?.refreshRate ?: 60f).toInt().coerceIn(1,120)
+            val power = target.context.getSystemService(PowerManager::class.java)
+            val maxFps = when (profile) { 3 -> 15; 2 -> 30; 1 -> 60; else -> 120 }
+            val batteryCap = if (power?.isPowerSaveMode == true) 30 else 120
+            val thermalCap = if ((power?.currentThermalStatus ?: 0) >= PowerManager.THERMAL_STATUS_MODERATE) 30 else 120
+            val fps = minOf(displayHz,maxFps,batteryCap,thermalCap)
+            // Natural display pre-draw drives updates; floor preserves 120Hz
+            // vsync intervals (8.33ms). No self-sustaining invalidation loop.
+            val interval = (1000L/fps).coerceAtLeast(1L)
             if (now-last < interval) return
             last = now
+            if (reportedFps != fps) {
+                reportedFps = fps
+                Log.i(TAG,"Crystal search target cap=${fps}fps (display=${displayHz}Hz)")
+            }
             val width = target.width
             val height = target.height
             val density = target.resources.displayMetrics.density
@@ -305,6 +394,9 @@ internal object SearchBarGlass {
             margin = ceil(24*density).toInt()
             val captureWidth = width + 2*margin
             val captureHeight = height + 2*margin
+            val wasReady = ready
+            val geometryChanged = renderedW != width || renderedH != height ||
+                renderedX != location[0] || renderedY != location[1]
             node.setPosition(0,0,captureWidth,captureHeight)
             val canvas = node.beginRecording(captureWidth,captureHeight)
             ready = false
@@ -361,9 +453,9 @@ internal object SearchBarGlass {
             renderedH = height
             renderedX = location[0]
             renderedY = location[1]
-            // No timer/continuous capture loop: another frame is requested only
-            // after a natural pre-draw has produced a usable local backdrop.
-            if (ready) target.postInvalidateOnAnimation()
+            // Recorded GPU nodes are referenced by the display list. Refresh
+            // the target only on readiness/geometry changes, not every frame.
+            if (geometryChanged || ready != wasReady) target.invalidate()
         }
 
         private fun containsSearch(view: View): Boolean {
@@ -384,26 +476,64 @@ internal object SearchBarGlass {
             val w = target.width.toFloat()
             val h = target.height.toFloat()
             if (w <= 0f || h <= 0f) return
-            val density = target.resources.displayMetrics.density
-            val r = h/2f
+            val flags = (target.rootView.layoutParams as? WindowManager.LayoutParams)?.flags
+            val allowed = flags != null && flags and WindowManager.LayoutParams.FLAG_SECURE == 0
+            if (!allowed) return
+            // Resolve the visible native outline, not the parent layout bounds.
+            outline.setEmpty()
+            target.outlineProvider?.getOutline(target,outline)
+            val radius = if (outline.getRect(outlineRect) && outline.radius > 0f &&
+                outlineRect.width() > w*.6f && outlineRect.height() > h*.5f)
+                outline.radius.coerceAtMost(h/2f) else h/2f
             rect.set(0f,0f,w,h)
-            radii.fill(r); rimRadii.fill(r)
-            path.rewind()
-            path.addRoundRect(rect,r,r,Path.Direction.CW)
-            target.getLocationInWindow(location)
-            if (ready && renderedW == target.width && renderedH == target.height &&
-                renderedX == location[0] && renderedY == location[1] && node.hasDisplayList()) {
-                transform.setTranslate(-margin.toFloat(),-margin.toFloat())
-                val engine = renderer ?: LiquidGlassRenderer(.85f).also { renderer = it }
-                val tint = if (target.resources.configuration.uiMode and 0x30 == 0x20)
-                    0x22000000 else 0x22FFFFFF
-                engine.drawSource(canvas,path,node,transform,w,h,radii,tint,style,
-                    alpha = .78f, blurRadius = 7*density)
-            }
-            // Native SemBlurInfo remains active. Add the crystal surface/rim
-            // even if wallpaper or compositor layers cannot be locally sampled.
-            GlassRim.draw(canvas,rect,rimRadii,density,1f,
-                sheen = true, rim = 1.9f, reflection = 1.45f)
+            if (outline.radius > 0f && outline.getRect(outlineRect) &&
+                outlineRect.width() > w*.6f && outlineRect.height() > h*.5f)
+                rect.set(outlineRect)
+            val save = canvas.save()
+            try {
+                canvas.translate(rect.left,rect.top)
+                val width = rect.width()
+                val height = rect.height()
+                if (width <= 0f || height <= 0f) return
+                val r = radius.coerceAtMost(minOf(width,height)*.5f)
+                radii.fill(r); rimRadii.fill(r)
+                path.rewind()
+                path.addRoundRect(0f,0f,width,height,r,r,Path.Direction.CW)
+                target.getLocationInWindow(location)
+                val currentProfile = profile
+                if (renderProfile != currentProfile) {
+                    renderer?.release()
+                    renderer = null
+                    renderProfile = currentProfile
+                }
+                val engine = renderer ?: LiquidGlassRenderer(
+                    when (currentProfile) { 3 -> .50f; 2 -> .65f; 1 -> .85f; else -> 1f }
+                ).also { renderer = it }
+                val localReady = ready && target.hasWindowFocus() &&
+                    renderedW == target.width && renderedH == target.height &&
+                    renderedX == location[0] && renderedY == location[1] && node.hasDisplayList()
+                if (localReady) {
+                    transform.setTranslate(-margin-rect.left,-margin-rect.top)
+                    // No added white/black tint and no second blur pass. Refract
+                    // the visible local content; retain the OEM blur beneath it.
+                    engine.drawSource(canvas,path,node,transform,width,height,radii,0x00000000,
+                        style,alpha = .68f,blurRadius = 0f)
+                } else {
+                    // Wallpaper/compositor layers cannot be read from this
+                    // RenderNode. Preserve native blur and add ONLY the actual
+                    // shader's crystal edge (not a large synthetic gradient).
+                    val ew = ceil(width).toInt()
+                    val eh = ceil(height).toInt()
+                    if (edgeW != ew || edgeH != eh || !empty.hasDisplayList()) {
+                        empty.setPosition(0,0,ew,eh)
+                        empty.beginRecording(ew,eh).drawColor(Color.TRANSPARENT)
+                        empty.endRecording()
+                        edgeW=ew;edgeH=eh
+                    }
+                    engine.drawSource(canvas,path,empty,edgeMatrix,width,height,radii,0,
+                        edgeStyle,alpha = .86f)
+                }
+            } finally { canvas.restoreToCount(save) }
         }
 
         fun release() {
@@ -411,6 +541,7 @@ internal object SearchBarGlass {
             renderer?.release()
             renderer = null
             node.discardDisplayList()
+            empty.discardDisplayList()
         }
     }
 }
