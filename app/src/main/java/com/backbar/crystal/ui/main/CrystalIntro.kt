@@ -35,7 +35,7 @@ internal fun CrystalIntro() {
         spring(dampingRatio = .70f, stiffness = 300f), label = "introLift")
     val visibility by animateFloatAsState(if (entered) 1f else 0f, tween(300), label = "introAlpha")
     Box(Modifier.fillMaxSize().background(Color(0xFF000000)), contentAlignment = Alignment.Center) {
-        GlassScene(Modifier.fillMaxSize().layerBackdrop(backdrop), accent = Color(0xFF91D5FF), dim = .84f)
+        GlassScene(Modifier.fillMaxSize().layerBackdrop(backdrop), accent = Color(0xFFB5C8E8), dim = .84f)
         Column(horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.graphicsLayer { translationY = lift.dp.toPx(); alpha = visibility }) {
             Box(Modifier.size(150.dp).graphicsLayer {
@@ -49,7 +49,7 @@ internal fun CrystalIntro() {
                 Image(painterResource(R.drawable.liquidbar_mark), null, Modifier.size(144.dp))
             }
             Text("LiquidBar", color = Color.White, style = MaterialTheme.typography.headlineLarge)
-            Text("S23_HYPE  /  LIQUID ENGINE", color = Color(0xFF91D5FF),
+            Text("S23_HYPE  /  LIQUID ENGINE", color = Color(0xFFB5C8E8),
                 style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 8.dp))
         }
     }

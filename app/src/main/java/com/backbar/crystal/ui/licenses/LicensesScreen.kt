@@ -65,6 +65,8 @@ fun LicensesScreen(viewModel: LicensesViewModel, onBack: () -> Unit) {
                     color = OnInk, style = MaterialTheme.typography.bodyMedium)
                 Text("LiquidBar source code", color = OnInkMuted, modifier = Modifier
                     .clickable { openUrl(context, "https://github.com/muneebranjha10/BackBar") }.padding(vertical = 12.dp))
+                Text("Rooted iOSVolume theme source (GPLv3)", color = OnInkMuted, modifier = Modifier
+                    .clickable { openUrl(context, "https://github.com/muneebranjha10/iOSVolume") }.padding(vertical = 12.dp))
                 Text("Original GlassLayer source", color = OnInkMuted, modifier = Modifier
                     .clickable { openUrl(context, "https://github.com/Mahmud0808/GlassLayer") }.padding(vertical = 12.dp))
             }

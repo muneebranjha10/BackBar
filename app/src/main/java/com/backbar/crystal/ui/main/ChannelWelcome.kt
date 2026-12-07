@@ -33,16 +33,16 @@ internal fun ChannelWelcome(onOpen: () -> Unit, onSkip: () -> Unit) {
             Text("Welcome to LiquidBar", style = MaterialTheme.typography.headlineMedium,
                 color = Color.White, textAlign = TextAlign.Center)
             Image(painterResource(R.drawable.liquidbar_telegram), "Telegram", Modifier.size(68.dp))
-            Text("S23_Hype", style = MaterialTheme.typography.headlineSmall, color = Color(0xFF91D5FF))
-            Text("@s23_hype", color = Color(0xFFADBBD0))
+            Text("S23_Hype", style = MaterialTheme.typography.headlineSmall, color = Color(0xFFB5C8E8))
+            Text("@s23_hype", color = Color(0xFFA6A8B1))
             Text("Opening our Telegram channel shortly. You can skip and continue to the app.",
-                color = Color(0xFFADBBD0), textAlign = TextAlign.Center)
+                color = Color(0xFFA6A8B1), textAlign = TextAlign.Center)
             Button(onClick = onOpen, modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF91D5FF), contentColor = Color(0xFF000000))) {
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB5C8E8), contentColor = Color(0xFF000000))) {
                 Text("Open Telegram")
             }
-            TextButton(onClick = onSkip) { Text("Skip for now", color = Color(0xFFADBBD0)) }
+            TextButton(onClick = onSkip) { Text("Skip for now", color = Color(0xFFA6A8B1)) }
         }
     }
 }
