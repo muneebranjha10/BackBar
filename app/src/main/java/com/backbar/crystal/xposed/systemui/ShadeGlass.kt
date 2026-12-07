@@ -51,6 +51,9 @@ object ShadeGlass {
     private val panelScopes = Collections.newSetFromMap(WeakHashMap<Any, Boolean>())
 
     fun install(): Int {
+        // Samsung uses its own native blur pipeline instead of BlurUtils.applyBlur.
+        val samsungHooks = SamsungShadeGlass.install()
+        if (SamsungShadeGlass.installed) return samsungHooks
         var hooks = 0
         hooks += HookEnv.findClass(SCRIM_CONTROLLER).hookAll("updateScrimColor") { chain ->
             chain.proceedWithArgs { args ->
@@ -131,6 +134,7 @@ object ShadeGlass {
     }
 
     fun refresh() {
+        if (SamsungShadeGlass.installed) { SamsungShadeGlass.refresh(); return }
         mainHandler.post {
             panelScopes.toList().forEach { it.call("invalidateForResult", null) }
             val controller = scrimController?.get() ?: return@post

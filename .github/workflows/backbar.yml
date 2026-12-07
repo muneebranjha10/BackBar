@@ -43,6 +43,6 @@ jobs:
         run: bash gradlew assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.5.3-debug
+          name: LiquidBar-2.5.4-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
