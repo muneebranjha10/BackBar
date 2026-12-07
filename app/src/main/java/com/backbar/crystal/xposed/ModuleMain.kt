@@ -15,13 +15,15 @@ import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 class ModuleMain : XposedModule() {
 
     private var processName: String? = null
+    private val switchSettingsPackages = setOf("com.android.settings", "com.samsung.android.lool", LauncherPopupGlass.PACKAGE)
+    private var deviceCareStarted = false
 
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         processName = param.processName
     }
 
     override fun onPackageReady(param: PackageReadyParam) {
-        if (!param.isFirstPackage && !(param.packageName == "com.android.settings" && processName == param.packageName)) return
+        if (!param.isFirstPackage && !(processName == param.packageName && param.packageName in switchSettingsPackages)) return
         when (param.packageName) {
             SystemUiModule.PACKAGE -> {
                 if (processName != null && processName != SystemUiModule.PACKAGE) return
@@ -46,6 +48,19 @@ class ModuleMain : XposedModule() {
                 HookEnv.log("LiquidBarSwitch Settings: $hooks draw hooks; preferences initialized")
                 android.util.Log.i("LiquidBarSwitch", "Settings installed $hooks hooks; master=" + ModulePrefs.boolean(PrefKeys.ENABLED, false) + ", switches=" + ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false))
             }
+            "com.samsung.android.lool" -> {
+                if (processName != null && processName != param.packageName) return
+                if (deviceCareStarted) return
+                deviceCareStarted = true
+                HookEnv.init(this, param.classLoader)
+                ModulePrefs.init(this, param.applicationInfo?.deviceProtectedDataDir)
+                val hooks = NativeCrystalSwitch.install(discoverSettingsViews = true, useOriginalCompose = false) {
+                    ModulePrefs.boolean(PrefKeys.ENABLED, false) &&
+                        ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false)
+                }
+                ModulePrefs.addListener { NativeCrystalSwitch.refresh() }
+                HookEnv.log("LiquidBarSwitch Device Care: $hooks native hooks")
+            }
             "com.android.settings.intelligence" -> {
                 if (processName != null && processName != param.packageName) return
                 HookEnv.init(this, param.classLoader)
@@ -64,7 +79,7 @@ class ModuleMain : XposedModule() {
                 HookEnv.init(this, param.classLoader)
                 LauncherPopupGlass.start(param.applicationInfo)
                 SearchBarGlass.install()
-                NativeCrystalSwitch.install {
+                NativeCrystalSwitch.install(discoverSettingsViews = true, useOriginalCompose = false) {
                     ModulePrefs.boolean(PrefKeys.ENABLED, false) &&
                         ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false)
                 }

@@ -33,6 +33,7 @@ import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.field
 import com.backbar.crystal.xposed.hook.hookAllAfter
+import com.backbar.crystal.xposed.hook.hookMatchingAfter
 import com.backbar.crystal.xposed.hook.findMethod
 import com.backbar.crystal.xposed.hook.findField
 import com.backbar.crystal.xposed.hook.intercept
@@ -57,6 +58,8 @@ object NativeCrystalSwitch {
     private val retried = WeakHashMap<View, Boolean>()
     private var installed = false
     private var discover = false
+    private var originalCompose = false
+    private val rendered = WeakHashMap<View, Boolean>()
     private val hookedDraws = HashSet<Method>()
     private val discoveredTypes = HashSet<Class<*>>()
     private val hookedTouches = HashSet<Method>()
@@ -82,10 +85,12 @@ object NativeCrystalSwitch {
         } + " native hooks")
     }
 
-    fun install(discoverSettingsViews: Boolean = false, isEnabled: () -> Boolean): Int {
+    fun install(discoverSettingsViews: Boolean = false, useOriginalCompose: Boolean = discoverSettingsViews,
+        isEnabled: () -> Boolean): Int {
         if (installed) return 0
         installed = true
         discover = discoverSettingsViews
+        originalCompose = discoverSettingsViews && useOriginalCompose
         enabled = isEnabled
         active = runCatching(enabled).getOrDefault(false)
         readSwitchOptions()
@@ -102,9 +107,9 @@ object NativeCrystalSwitch {
         report("active=$active classes=" + types.joinToString { it.name })
         var count = types.sumOf { hookDraw(it) }
         if (discover) {
-            // Exact binding method confirmed in the supplied Samsung Settings classes.dex.
+            // Settings uses syncSwitchView$1; One UI Home uses syncSwitchView.
             count += HookEnv.findClass("androidx.preference.SwitchPreferenceCompat")
-                .hookAllAfter("syncSwitchView\$1") { chain, _ ->
+                .hookMatchingAfter(Regex.fromLiteral("syncSwitchView").let { Regex(it.pattern + "|" + Regex.escape("syncSwitchView\$1")) }) { chain, _ ->
                     val widget = chain.args.firstOrNull() as? View ?: return@hookAllAfter
                     if (widget is Checkable && supported(widget)) {
                         seen[widget] = true
@@ -137,7 +142,7 @@ object NativeCrystalSwitch {
         // invokes super.draw, which dispatches onDraw. Hook the outer verified path
         // rather than depending on ART dispatching the inner onDraw hook.
         val canvasMethod: (Method) -> Boolean = { it.parameterTypes.contentEquals(arrayOf(Canvas::class.java)) }
-        val outer = if (discover) type.findMethod("draw", canvasMethod)
+        val outer = if (originalCompose) type.findMethod("draw", canvasMethod)
             ?.takeIf { it.declaringClass.name in supportedNames } else null
         hookTouch(type)
         val method = outer ?: type.findMethod("onDraw", canvasMethod) ?: return 0
@@ -154,12 +159,15 @@ object NativeCrystalSwitch {
                     return@intercept chain.proceed()
                 }
                 if (!canvas.isHardwareAccelerated || view.scrollX != 0 || view.scrollY != 0) {
+                    rendered.remove(view)
                     diagnostic(view, "unsupported canvas or scroll offset")
                     return@intercept chain.proceed()
                 }
                 if (discover) SettingsToggleLayout.request(view)
                 val geometry = Guard.run("NativeCrystalSwitch.geometry", null) { geometry(view) }
                 if (geometry == null) {
+                    rendered.remove(view)
+                    if (originalCompose) runCatching { SettingsComposeToggle.remove(view) }
                     diagnostic(view, "waiting for compatible drawable bounds")
                     // Initial drawable bounds may be assigned by the stock draw itself.
                     val result = chain.proceed()
@@ -168,7 +176,7 @@ object NativeCrystalSwitch {
                 }
                 // Direct reuse of LiquidToggle in the Settings process. Only mask stock
                 // after the actual Compose component has completed a draw.
-                if (discover && runCatching { SettingsComposeToggle.update(view, geometry.left, geometry.top,
+                if (originalCompose && runCatching { SettingsComposeToggle.update(view, geometry.left, geometry.top,
                         geometry.width, geometry.height) }.getOrDefault(false)) {
                     val save = canvas.save()
                     nested.set(true)
@@ -179,6 +187,7 @@ object NativeCrystalSwitch {
                         nested.remove()
                         canvas.restoreToCount(save)
                     }
+                    rendered[view] = true
                     diagnostic(view, "original LiquidToggle Compose active")
                     return@intercept result
                 }
@@ -192,7 +201,10 @@ object NativeCrystalSwitch {
                         HookEnv.log("Native switch render failed", error)
                     }
                     null
-                } ?: return@intercept chain.proceed()
+                } ?: run {
+                    rendered.remove(view)
+                    return@intercept chain.proceed()
+                }
                 val save = canvas.save()
                 nested.set(true)
                 val result = try {
@@ -203,6 +215,7 @@ object NativeCrystalSwitch {
                     canvas.restoreToCount(save)
                 }
                 canvas.drawRenderNode(node)
+                rendered[view] = true
                 diagnostic(view, "crystal drawn via " + method.name)
                 result
         }
@@ -223,11 +236,11 @@ object NativeCrystalSwitch {
             touchNested.set(true)
             try {
                 // A successfully hosted Compose toggle owns the gesture; never click it twice.
-                if (discover && runCatching { SettingsComposeToggle.touch(view, event) }.getOrDefault(false)) {
+                if (originalCompose && runCatching { SettingsComposeToggle.touch(view, event) }.getOrDefault(false)) {
                     tapDowns.remove(view)
                     return@intercept true
                 }
-                if (!singleTap || !view.isEnabled || !seen.containsKey(view) || !SettingsToggleLayout.isLabelFree(view)) {
+                if (!singleTap || !view.isEnabled || !rendered.containsKey(view) || !SettingsToggleLayout.isLabelFree(view)) {
                     tapDowns.remove(view)
                     return@intercept chain.proceed()
                 }
@@ -312,10 +325,11 @@ object NativeCrystalSwitch {
             }
             if (!active) {
                 if (discover) {
-                    runCatching { SettingsComposeToggle.clear() }
+                    if (originalCompose) runCatching { SettingsComposeToggle.clear() }
                     SettingsToggleLayout.clear()
                 }
                 tapDowns.clear()
+                rendered.clear()
                 states.values.forEach { it.dispose() }; states.clear()
                 recordings.values.forEach { it.discardDisplayList() }; recordings.clear()
             }
@@ -410,7 +424,11 @@ object NativeCrystalSwitch {
         val width = minOf(maxWidth, ToggleSpec.TRACK_W*density,
             maxHeight*ToggleSpec.TRACK_W/ToggleSpec.TRACK_H)
         val height = width * ToggleSpec.TRACK_H / ToggleSpec.TRACK_W
-        val left = if (fullSize) (view.width-width)/2f
+        // Preserve the accessory alignment for unusually wide MATCH_PARENT widgets.
+        val centered = fullSize && view.width <= 120f*density
+        val left = if (centered) (view.width-width)/2f
+            else if (fullSize && view.layoutDirection == View.LAYOUT_DIRECTION_RTL) available.left.toFloat().coerceIn(0f, view.width-width)
+            else if (fullSize) (available.right-width).coerceIn(0f, view.width-width)
             else if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) available.left.toFloat()
             else available.right-width
         val top = if (fullSize) (view.height-height)/2f else (available.top+available.bottom-height)/2f
@@ -436,9 +454,10 @@ object NativeCrystalSwitch {
                 override fun onViewAttachedToWindow(v: View) = Unit
                 override fun onViewDetachedFromWindow(v: View) {
                     tapDowns.remove(v)
+                    rendered.remove(v)
                     states.remove(v)?.dispose()
                     recordings.remove(v)?.discardDisplayList()
-                    if (discover) SettingsComposeToggle.remove(v)
+                    if (originalCompose) SettingsComposeToggle.remove(v)
                     v.removeOnAttachStateChangeListener(this)
                 }
             })

@@ -65,7 +65,8 @@ internal object SettingsToggleLayout {
         val frame = parent?.takeIf { p ->
             val name = runCatching { p.resources.getResourceEntryName(p.id) }.getOrDefault("")
             // Standard preference accessory container. Never alter the whole row.
-            name == "widget_frame" || name == "switch_widget_frame" || name == "switch_frame"
+            name == "widget_frame" || name == "switch_widget_frame" || name == "switch_frame" ||
+                name == "switch_widget_container"
         }
         val listener = object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) = Unit

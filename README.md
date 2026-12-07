@@ -105,3 +105,7 @@ Device screenshots showed a full-width duplicate outline on the launcher and an 
 ## 2.6.2 — simplified app menu
 
 Removed the standalone Open-source licenses menu item and screen from app navigation. Existing saved license routes resolve to About to avoid upgrade navigation errors. A compact upstream credit and source link remain in About; the GPLv3 license and bundled third-party notices remain intact in the APK and repository. No rendering, preferences or SystemUI changes.
+
+## 2.6.3 — switch coverage and layout fixes
+
+One UI Home APK confirms SwitchCompat/SeslToggleSwitch, with SwitchPreferenceCompat.syncSwitchView rather than Settings' syncSwitchView$1. Enable the full-size Settings layout reservation and native drawing discovery in launcher and Device Care (com.samsung.android.lool), with the original Compose overlay restricted to Settings to avoid overlapping overlays in other hosts. Scope and preference provider allowlist explicitly include Device Care; enable its LSPosed scope and reopen/reboot. Single-tap interception now requires a successfully drawn switch; stale overlay is removed if geometry is unavailable, and unusually wide widgets retain accessory alignment. Device Care APK has not been inspected: actual widget implementation and coverage remain unverified. No changes to search or notification rendering. Previous Actions runs failed at startup, before compilation, so build success is not assumed.
