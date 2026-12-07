@@ -33,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
+import com.backbar.crystal.ui.components.openUrl
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,8 +56,19 @@ private val TEXT_HEIGHT = 360.dp
 @Composable
 fun LicensesScreen(viewModel: LicensesViewModel, onBack: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
     PageScaffold(stringResource(R.string.licenses), onBack) {
+        item(key = "upstream_notice") {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("BackBar is a modified version of GlassLayer by Mahmud0808 / DrDisagree, licensed under GPLv3.",
+                    color = OnInk, style = MaterialTheme.typography.bodyMedium)
+                Text("BackBar source code", color = OnInkMuted, modifier = Modifier
+                    .clickable { openUrl(context, "https://github.com/muneebranjha10/BackBar") }.padding(vertical = 12.dp))
+                Text("Original GlassLayer source", color = OnInkMuted, modifier = Modifier
+                    .clickable { openUrl(context, "https://github.com/Mahmud0808/GlassLayer") }.padding(vertical = 12.dp))
+            }
+        }
         items(state.licenses, key = { it.name }) { license ->
             val open = expanded == license.name
             LicenseCard(license, open, onToggle = { expanded = if (open) null else license.name })

@@ -51,6 +51,7 @@ internal fun BoxScope.HomeMenu(
     issue: Color?,
     onStatus: () -> Unit,
     onAbout: () -> Unit,
+    onLicenses: () -> Unit,
     onDismiss: () -> Unit
 ) {
     BackHandler(visible, onDismiss)
@@ -90,6 +91,10 @@ internal fun BoxScope.HomeMenu(
         MenuItem(R.drawable.ic_info, stringResource(R.string.about_title), null) {
             onDismiss()
             onAbout()
+        }
+        MenuItem(R.drawable.ic_document, stringResource(R.string.licenses), null) {
+            onDismiss()
+            onLicenses()
         }
     }
 }

@@ -23,7 +23,8 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onOpen: (GlassPage) -> Unit,
     onOpenStatus: () -> Unit,
-    onOpenAbout: () -> Unit
+    onOpenAbout: () -> Unit,
+    onOpenLicenses: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     LifecycleResumeEffect(viewModel) {
@@ -46,6 +47,7 @@ fun SettingsScreen(
                 issue = issue,
                 onStatus = onOpenStatus,
                 onAbout = onOpenAbout,
+                onLicenses = onOpenLicenses,
                 onDismiss = { menuOpen = false }
             )
         },

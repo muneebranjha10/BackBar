@@ -59,7 +59,8 @@ fun AppNavigation(container: AppContainer) {
                     viewModel = viewModel(factory = settingsViewModelFactory(container)),
                     onOpen = { page -> backStack.add(PageRoute(page)) },
                     onOpenStatus = { backStack.add(StatusRoute) },
-                    onOpenAbout = { backStack.add(AboutRoute) }
+                    onOpenAbout = { backStack.add(AboutRoute) },
+                    onOpenLicenses = { backStack.add(LicensesRoute) }
                 )
             }
             entry<PageRoute> { route ->
@@ -73,7 +74,7 @@ fun AppNavigation(container: AppContainer) {
                 StatusScreen(viewModel(factory = statusViewModelFactory(container)), onBack = { back() })
             }
             entry<AboutRoute> {
-                AboutScreen(onBack = { back() }, onOpenLicenses = { backStack.add(LicensesRoute) })
+                AboutScreen(onBack = { back() })
             }
             entry<LicensesRoute> {
                 LicensesScreen(viewModel(factory = licensesViewModelFactory(container)), onBack = { back() })

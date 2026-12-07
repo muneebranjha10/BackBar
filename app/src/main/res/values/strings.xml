@@ -353,4 +353,5 @@
     <string name="optimizer_subtitle">Frame pacing and thermal protection</string>
     <string name="optimizer_apply">Apply adaptive preset</string>
     <string name="optimizer_apply_summary">Display refresh rate in normal use; 30 FPS capture cap when hot or in battery saver</string>
+    <string name="license_glasslayer">GlassLayer (GPLv3)</string>
 </resources>
