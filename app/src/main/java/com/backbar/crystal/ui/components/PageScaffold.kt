@@ -25,6 +25,7 @@ fun PageScaffold(
     overlay: @Composable BoxScope.() -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     pinned: (@Composable () -> Unit)? = null,
+    bottomBar: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit
 ) {
     BackdropScreen(
@@ -36,18 +37,21 @@ fun PageScaffold(
                     if (onBack != null) GlassIconButton(R.drawable.ic_back, onBack,
                         size = 40.dp, description = stringResource(R.string.action_back))
                     Column(Modifier.weight(1f)) {
-                        Text("LIQUIDBAR  /  S23_HYPE", color = Accent, style = MaterialTheme.typography.labelSmall)
+                        Text("S23_HYPE  •  CRYSTAL ENGINE", color = Accent, style = MaterialTheme.typography.labelSmall)
                         Text(title, color = OnInk, style = MaterialTheme.typography.headlineSmall,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     actions()
                 }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
+                Spacer(Modifier.height(3.dp))
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (pinned != null) item(key = "preview") { pinned() }
                     content()
+                }
+                if (bottomBar != null) {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) { bottomBar() }
                 }
             }
         },

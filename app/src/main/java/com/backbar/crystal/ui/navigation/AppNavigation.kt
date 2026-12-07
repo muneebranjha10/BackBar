@@ -83,4 +83,4 @@ fun AppNavigation(container: AppContainer) {
     )
 }
 
-private val SLIDE_DISTANCE = 30.dp
+private val SLIDE_DISTANCE = 76.dp

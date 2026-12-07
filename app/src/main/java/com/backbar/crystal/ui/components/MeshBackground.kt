@@ -26,7 +26,7 @@ fun MeshBackground(modifier: Modifier = Modifier) {
     }
 }
 
-private const val DARK_STRENGTH = 0.85f
+private const val DARK_STRENGTH = 0.48f
 private const val LIGHT_STRENGTH = 0.9f
 
 private const val GLOW_SHADER = """
@@ -51,6 +51,6 @@ half4 main(float2 coord) {
     color = mix(color, c3.rgb, glow(p, float2(0.25, h * 1.05), 0.75) * strength * 0.7);
     float bandDistance = (p.x + p.y * 0.30 - 0.86) * 3.8;
     float band = exp(-bandDistance * bandDistance);
-    color += float3(0.020, 0.034, 0.025) * band;
+    color += float3(0.010, 0.016, 0.030) * band * strength;
     return half4(color, 1.0);
 }"""

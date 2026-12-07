@@ -29,6 +29,9 @@ fun Modifier.glass(
         shape = { shape },
         effects = {
             vibrancy()
+            if (!frosted) {
+                lens(5.dp.toPx(), 8.dp.toPx(), chromaticAberration = true)
+            }
             if (frosted) {
                 blur(FROST_BLUR.toPx())
                 lens(FROST_REFRACTION.toPx(), FROST_REFRACTION.toPx() * 2f, depthEffect = true)
@@ -42,6 +45,6 @@ fun Modifier.glass(
     )
 }
 
-private const val RIM_ALPHA = 0.5f
+private const val RIM_ALPHA = 0.78f
 private val FROST_BLUR = 4.dp
 private val FROST_REFRACTION = 16.dp
