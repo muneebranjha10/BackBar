@@ -29,7 +29,7 @@ private val Muted = Color(0xFFA6A8B1)
 
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
-    onOpenStatus: () -> Unit, onOpenAbout: () -> Unit, onOpenLicenses: () -> Unit) {
+    onOpenStatus: () -> Unit, onOpenAbout: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     LifecycleResumeEffect(viewModel) { viewModel.onResume(); onPauseOrDispose { } }
     val enabled = state.settings.isOn(GlassToggle.ENABLED)
@@ -113,7 +113,6 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         item(key = "optimizer") { RootedMenuRow("Liquid Glass Optimizer", "Frame pacing, battery and thermal", R.drawable.ic_section_frame_rate, onOpen = { onOpen(GlassPage.PERFORMANCE) }) }
         item(key = "status") { RootedMenuRow("Diagnostics", "Module scope and hook status", R.drawable.ic_pulse, onOpen = onOpenStatus) }
         item(key = "about") { RootedMenuRow("About", "S23_Hype · Telegram", R.drawable.ic_info, onOpen = onOpenAbout) }
-        item(key = "licenses") { RootedMenuRow("Open-source licenses", "Credits and source", R.drawable.ic_document, onOpen = onOpenLicenses) }
     }
 }
 

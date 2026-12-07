@@ -50,5 +50,17 @@ fun AboutScreen(onBack: () -> Unit) {
                 }
             }
         }
+        item(key = "source_credit") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Based on GlassLayer by Mahmud0808 / DrDisagree · GPLv3 · No warranty",
+                    color = OnInkMuted, style = MaterialTheme.typography.bodySmall)
+                Text("Source code and notices", color = Accent,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.pressable(Role.Button) {
+                        openUrl(context, "https://github.com/muneebranjha10/BackBar")
+                    }.padding(8.dp))
+            }
+        }
     }
 }

@@ -13,8 +13,6 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.backbar.crystal.di.AppContainer
 import com.backbar.crystal.ui.about.AboutScreen
-import com.backbar.crystal.ui.licenses.LicensesScreen
-import com.backbar.crystal.ui.licenses.licensesViewModelFactory
 import com.backbar.crystal.ui.onboarding.OnboardingScreen
 import com.backbar.crystal.ui.onboarding.onboardingViewModelFactory
 import com.backbar.crystal.ui.settings.GlassPageScreen
@@ -60,8 +58,7 @@ fun AppNavigation(container: AppContainer) {
                     viewModel = viewModel(factory = settingsViewModelFactory(container)),
                     onOpen = { page -> backStack.add(PageRoute(page)) },
                     onOpenStatus = { backStack.add(StatusRoute) },
-                    onOpenAbout = { backStack.add(AboutRoute) },
-                    onOpenLicenses = { backStack.add(LicensesRoute) }
+                    onOpenAbout = { backStack.add(AboutRoute) }
                 )
             }
             entry<PageRoute> { route ->
@@ -80,8 +77,10 @@ fun AppNavigation(container: AppContainer) {
             entry<AboutRoute> {
                 AboutScreen(onBack = { back() })
             }
+            // Old saved navigation state may still contain this key after upgrading.
+            // Resolve it to About rather than reviving the removed section.
             entry<LicensesRoute> {
-                LicensesScreen(viewModel(factory = licensesViewModelFactory(container)), onBack = { back() })
+                AboutScreen(onBack = { back() })
             }
         }
     )
