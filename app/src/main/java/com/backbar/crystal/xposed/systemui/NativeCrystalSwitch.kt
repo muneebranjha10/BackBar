@@ -11,6 +11,12 @@ import android.os.SystemClock
 import android.view.View
 import android.widget.Checkable
 import android.widget.Switch
+import android.animation.ValueAnimator
+import com.backbar.crystal.ui.components.liquid.ToggleSpec
+import com.backbar.crystal.ui.theme.DarkPalette
+import com.backbar.crystal.ui.theme.LightPalette
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.xposed.hook.Guard
@@ -21,7 +27,7 @@ import java.util.WeakHashMap
 
 /** Presentation only. Native click, checked state, text, haptics and accessibility stay native. */
 object NativeCrystalSwitch {
-    private val states = WeakHashMap<View, ViewSwitchMotion>()
+    private val states = WeakHashMap<View, NativeToggleMotion>()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val main = Handler(Looper.getMainLooper())
     private val nested = ThreadLocal<Boolean>()
@@ -89,6 +95,7 @@ object NativeCrystalSwitch {
         main.post {
             active = runCatching(enabled).getOrDefault(false)
             states.keys.toList().forEach { it.invalidate() }
+            if (!active) { states.values.forEach { it.dispose() }; states.clear() }
         }
     }
 
@@ -107,40 +114,52 @@ object NativeCrystalSwitch {
         if (!l.isFinite() || !t.isFinite() || !r.isFinite() || !b.isFinite() ||
             l < 0f || t < 0f || r > view.width || b > view.height ||
             r-l < 32f*density || b-t < 16f*density) return null
-        val width = minOf(r-l, 64f*density)
-        val height = minOf(b-t, 28f*density, width * 28f/64f)
+        val width = minOf(r-l, ToggleSpec.TRACK_W*density, (b-t)*ToggleSpec.TRACK_W/ToggleSpec.TRACK_H)
+        val height = width * ToggleSpec.TRACK_H / ToggleSpec.TRACK_W
         val left = if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) l else r-width
         val top = (t+b-height)/2f
         return Geometry(left, top, width, height, l, t, r, b)
     }
 
     private fun render(view: View, canvas: Canvas, g: Geometry): Boolean {
-        val density = view.resources.displayMetrics.density
         val checked = (view as Checkable).isChecked
-        val fraction = ((view.field("mThumbPosition") as? Number)?.toFloat()
+        val raw = ((view.field("mThumbPosition") as? Number)?.toFloat()
             ?: if (checked) 1f else 0f).takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: return false
         val rtl = view.layoutDirection == View.LAYOUT_DIRECTION_RTL
-        val motion = states.getOrPut(view) { ViewSwitchMotion() }
-        motion.update(fraction, view.isEnabled && (view.isPressed || (view.field("mTouchMode") as? Number)?.toInt() == 2),
-            SystemClock.uptimeMillis())
+        val dragging = view.isEnabled && (view.field("mTouchMode") as? Number)?.toInt() == 2
+        val held = view.isEnabled && (view.isPressed || dragging)
+        val animate = view.isEnabled && ValueAnimator.areAnimatorsEnabled()
+        val now = SystemClock.uptimeMillis()
+        val motion = states[view] ?: NativeToggleMotion(checked).also { state ->
+            states[view] = state
+            view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) = Unit
+                override fun onViewDetachedFromWindow(v: View) {
+                    states.remove(v)?.dispose()
+                    v.removeOnAttachStateChangeListener(this)
+                }
+            })
+        }
+        motion.update(checked, held, dragging, raw, now, animate)
+        val animation = motion.animation
+        val fraction = if (animate) animation.value.coerceIn(0f,1f) else if (checked) 1f else 0f
         val night = view.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         val resolved = SurfaceBehind.color(view)
         val base = if (Color.alpha(resolved) > 0) ColorUtils.setAlphaComponent(resolved, 255)
             else if (night) Color.BLACK else Color.WHITE
-        val off = if (night) 0x5C787880 else 0x33787878
-        val on = if (night) 0xFF8397B8.toInt() else 0xFF34C759.toInt()
-        val track = ColorUtils.blendARGB(off, on, fraction)
+        val palette = if (night) DarkPalette else LightPalette
+        val track = lerp(palette.toggleTrack, palette.toggleOn, fraction).toArgb()
         val opacity = if (view.isEnabled) 1f else .38f
         paint.color = track
         paint.alpha = (Color.alpha(track)*opacity).toInt()
         val radius = g.height / 2f
         canvas.drawRoundRect(g.left, g.top, g.left+g.width, g.top+g.height, radius, radius, paint)
-        motion.thumb.drawToggle(canvas, g.left, g.top, g.width, g.height,
-            if (rtl) 1f-fraction else fraction,
-            if (view.isEnabled) motion.press else 0f, motion.velocity, density,
-            ColorUtils.compositeColors(track, base), base, opacity,
-            0f, view.width.toFloat(), 0f, view.height.toFloat())
-        if (motion.animating && view.isEnabled) view.postInvalidateOnAnimation()
+        motion.optics.draw(canvas,g.left,g.top,g.width,g.height,fraction,
+            if (animate) animation.pressProgress else 0f,
+            if (animate) animation.scaleX else 1f, if (animate) animation.scaleY else 1f,
+            if (animate) animation.velocity else 0f, track, base, opacity, rtl,
+            view.width.toFloat(),view.height.toFloat())
+        if (animate && motion.moving(now)) view.postInvalidateOnAnimation()
         return true
     }
 

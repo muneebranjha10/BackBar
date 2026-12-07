@@ -61,7 +61,7 @@ fun LiquidToggle(
     val currentOnSelect by rememberUpdatedState(onSelect)
     val density = LocalDensity.current
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
-    val dragWidth = with(density) { 20f.dp.toPx() }
+    val dragWidth = with(density) { ToggleSpec.TRAVEL.dp.toPx() }
     val animationScope = rememberCoroutineScope()
     var didDrag by remember { mutableStateOf(false) }
     var fraction by remember { mutableFloatStateOf(if (selected) 1f else 0f) }
@@ -72,7 +72,7 @@ fun LiquidToggle(
             valueRange = 0f..1f,
             visibilityThreshold = 0.001f,
             initialScale = 1f,
-            pressedScale = 1.5f,
+            pressedScale = ToggleSpec.PRESS_SCALE,
             onDragStarted = {},
             onDragStopped = {
                 if (didDrag) {
@@ -108,13 +108,13 @@ fun LiquidToggle(
     val trackBackdrop = rememberLayerBackdrop()
     val trackColor = ToggleTrack
     val onColor = ToggleOn
-    val refracting by remember(animation) { derivedStateOf { animation.pressProgress > .001f } }
+    val refracting by remember(animation) { derivedStateOf { animation.pressProgress > ToggleSpec.VISIBLE_PRESS } }
     val combined = rememberCombinedBackdrop(backdrop, rememberBackdrop(trackBackdrop) { drawBackdrop ->
         val progress = animation.pressProgress
-        scale(lerp(2f / 3f, 0.75f, progress), lerp(0f, 0.75f, progress)) { drawBackdrop() }
+        scale(lerp(ToggleSpec.TRACK_SCALE_X_START, ToggleSpec.TRACK_SCALE_END, progress), lerp(0f, ToggleSpec.TRACK_SCALE_END, progress)) { drawBackdrop() }
     })
 
-    Box(modifier.size(64.dp, 28.dp).semantics {
+    Box(modifier.size(ToggleSpec.TRACK_W.dp, ToggleSpec.TRACK_H.dp).semantics {
         role = Role.Switch
         toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
         stateDescription = if (selected) "on" else "off"
@@ -125,31 +125,31 @@ fun LiquidToggle(
                 .layerBackdrop(trackBackdrop)
                 .clip(Capsule())
                 .drawBehind { drawRect(lerp(trackColor, onColor, animation.value)) }
-                .size(64f.dp, 28f.dp)
+                .size(ToggleSpec.TRACK_W.dp, ToggleSpec.TRACK_H.dp)
         )
         Box(
             Modifier
                 .graphicsLayer {
-                    val padding = 2f.dp.toPx()
+                    val padding = ToggleSpec.PADDING.dp.toPx()
                     translationX = if (isLtr) lerp(padding, padding + dragWidth, animation.value)
                     else lerp(-padding, -(padding + dragWidth), animation.value)
                 }
                 .graphicsLayer {
-                    val velocity = animation.velocity / 50f
-                    scaleX = animation.scaleX / (1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f))
-                    scaleY = animation.scaleY * (1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f))
+                    val velocity = animation.velocity / ToggleSpec.VELOCITY_DIVISOR
+                    scaleX = animation.scaleX / (1f - (velocity * ToggleSpec.VELOCITY_X).fastCoerceIn(-ToggleSpec.MAX_STRETCH, ToggleSpec.MAX_STRETCH))
+                    scaleY = animation.scaleY * (1f - (velocity * ToggleSpec.VELOCITY_Y).fastCoerceIn(-ToggleSpec.MAX_STRETCH, ToggleSpec.MAX_STRETCH))
                 }
                 .then(if (refracting) Modifier.drawBackdrop(
                     backdrop = combined,
                     shape = { Capsule() },
                     effects = {
                         val progress = animation.pressProgress
-                        lens(5f.dp.toPx() * progress, 10f.dp.toPx() * progress, chromaticAberration = true)
+                        lens(ToggleSpec.LENS_HEIGHT.dp.toPx() * progress, ToggleSpec.LENS_AMOUNT.dp.toPx() * progress, chromaticAberration = true)
                     },
                     highlight = { Highlight.Ambient.copy(alpha = animation.pressProgress) },
                     onDrawSurface = { drawRect(Color.White.copy(alpha = 1f - animation.pressProgress)) }
                 ) else Modifier.clip(Capsule()).drawBehind { drawRect(Color.White) })
-                .size(40f.dp, 24f.dp)
+                .size(ToggleSpec.THUMB_W.dp, ToggleSpec.THUMB_H.dp)
         )
     }
 }
