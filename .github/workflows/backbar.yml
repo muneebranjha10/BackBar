@@ -37,9 +37,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
-      - name: Install Android SDK 37
-        run: sdkmanager "platforms;android-37"
+      - name: Install Android SDK 37 using runner SDK
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          "$SDKMANAGER" --install 'platforms;android-37'
       - name: Build APK
         run: bash gradlew assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
