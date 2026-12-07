@@ -60,16 +60,18 @@ object LauncherPopupGlass {
         val background = target.background ?: return
         if (background is CrystalBackground) return
         val utils = popup.field("backgroundUtils") ?: return
-        val display = screen?.display ?: return
-        if (display.displayId != 0 || !screen.isAttachedToWindow) return
+        val host = screen ?: return
+        val display = host.display ?: return
+        if (display.displayId != 0 || !host.isAttachedToWindow) return
         val size = Point()
         display.getRealSize(size)
         if (size.x <= 0 || size.y <= 0 || size.x.toLong() * size.y > 16_000_000L) return
 
-        // Same Samsung BackgroundUtils signature and flags used by QuickOptionBlurBackground.
+        // Samsung BackgroundUtils signature confirmed in QuickOptionBlurBackground.
+        // Keep the final optional policy flag false; do not request any policy override.
         // Capture before animateOpen attaches the popup; no repeated screenshot or secure-layer override.
-        val bitmap = utils.call("takeScreenshot", display.displayId, 1000, false,
-            Rect(), size.x, size.y, true, false, false) as? Bitmap ?: return
+        val bitmap = utils.call("takeScreenshot", display.displayId, 1000, true,
+            Rect(), size.x, size.y, false, 0, false) as? Bitmap ?: return
         if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return
         val sx = bitmap.width.toFloat() / size.x
         val sy = bitmap.height.toFloat() / size.y
