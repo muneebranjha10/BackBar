@@ -15,6 +15,7 @@ object PrefKeys {
     const val BRIGHTNESS = "brightness"
     const val MEDIA = "media"
     const val SHADE_BACKGROUND = "shade_background"
+    const val ORIGINAL_SHADE_BACKGROUND = "original_shade_background"
     const val BLUR_RADIUS = "blur_radius"
     const val REFRACTION = "refraction"
     const val REFLECTION = "reflection"

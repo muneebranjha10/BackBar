@@ -14,7 +14,7 @@ object GlassPrefMapper {
         GlassToggle.FOOTER -> PrefKeys.FOOTER
         GlassToggle.BRIGHTNESS -> PrefKeys.BRIGHTNESS
         GlassToggle.MEDIA -> PrefKeys.MEDIA
-        GlassToggle.SHADE_BACKGROUND -> PrefKeys.SHADE_BACKGROUND
+        GlassToggle.SHADE_BACKGROUND -> PrefKeys.ORIGINAL_SHADE_BACKGROUND
         GlassToggle.NOTIFICATIONS -> PrefKeys.NOTIFICATIONS
         GlassToggle.HEADS_UP -> PrefKeys.HEADS_UP
         GlassToggle.LOCKSCREEN_NOTIFICATIONS -> PrefKeys.LOCKSCREEN_NOTIFICATIONS

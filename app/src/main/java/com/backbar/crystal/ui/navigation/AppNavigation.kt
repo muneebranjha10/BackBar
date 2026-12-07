@@ -65,8 +65,8 @@ fun AppNavigation(container: AppContainer) {
                 )
             }
             entry<PageRoute> { route ->
-                // Old restored routes must not expose retired notification toggles.
-                val page = if (route.page == GlassPage.NOTIFICATIONS || route.page == GlassPage.BACKGROUND)
+                // Notification cards remain retired; the original shade background is available.
+                val page = if (route.page == GlassPage.NOTIFICATIONS)
                     GlassPage.PERFORMANCE else route.page
                 GlassPageScreen(
                     page = page,

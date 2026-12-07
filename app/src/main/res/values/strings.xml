@@ -101,8 +101,8 @@
     <string name="page_style_summary">Default look for every surface</string>
 
     <string name="mod_background">Notification panel background</string>
-    <string name="mod_background_summary">Shade transparency and blur</string>
-    <string name="page_background_title">Shade background</string>
+    <string name="mod_background_summary">Original GlassLayer panel transparency and native background blur</string>
+    <string name="page_background_title">Notification panel</string>
     <string name="mod_tiles">Tiles</string>
     <string name="mod_tiles_summary">Glass quick settings tiles</string>
     <string name="page_tiles_title">Quick settings tiles</string>

@@ -91,6 +91,11 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SWITCH_SINGLE_TAP),
                 onToggle = { viewModel.onToggle(GlassToggle.SWITCH_SINGLE_TAP, it) })
         }
+        item(key = "original_shade") {
+            RootedMenuRow("Notification panel", "Original GlassLayer · native blur and transparency",
+                R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SHADE_BACKGROUND), enabled,
+                { viewModel.onToggle(GlassToggle.SHADE_BACKGROUND, it) }) { onOpen(GlassPage.BACKGROUND) }
+        }
         item(key = "launcher") {
             RootedMenuRow("Launcher menus", "Long-press app shortcuts", R.drawable.ic_section_system_apps,
                 state.settings.isOn(GlassToggle.LAUNCHER_POPUP), enabled, { viewModel.onToggle(GlassToggle.LAUNCHER_POPUP, it) }, null)

@@ -207,7 +207,8 @@ object GlassConfig {
         get() = isActive && media
 
     val shadeBackgroundActive: Boolean
-        get() = false // Retired notification shade effect.
+        // Original ShadeGlass uses native blur/scrims, not captured Compose glass.
+        get() = enabled && shadeBackground
 
     val notificationsActive: Boolean
         get() = false // Retired notification card effect.
@@ -321,7 +322,7 @@ object GlassConfig {
         footer = ModulePrefs.boolean(PrefKeys.FOOTER, PrefKeys.DEFAULT_MODULE)
         brightness = ModulePrefs.boolean(PrefKeys.BRIGHTNESS, PrefKeys.DEFAULT_MODULE)
         media = ModulePrefs.boolean(PrefKeys.MEDIA, PrefKeys.DEFAULT_MODULE)
-        shadeBackground = ModulePrefs.boolean(PrefKeys.SHADE_BACKGROUND, false)
+        shadeBackground = ModulePrefs.boolean(PrefKeys.ORIGINAL_SHADE_BACKGROUND, false)
         notifications = ModulePrefs.boolean(PrefKeys.NOTIFICATIONS, false)
         notificationTint = percent(PrefKeys.NOTIFICATION_TINT, PrefKeys.DEFAULT_NOTIFICATION_TINT)
         notificationFooterTint =
