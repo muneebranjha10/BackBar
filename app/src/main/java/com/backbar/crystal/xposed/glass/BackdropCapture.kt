@@ -13,6 +13,7 @@ import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
+import kotlin.math.ceil
 
 object BackdropCapture {
 
@@ -36,7 +37,8 @@ object BackdropCapture {
     private val clientRect = Rect()
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
-    private var running = false
+    @Volatile private var running = false
+    private var generation = 0L
 
     @Volatile
     var maxFps = 0
@@ -71,6 +73,7 @@ object BackdropCapture {
         synchronized(clients) { clients.remove(client) }
     }
 
+    @Synchronized
     private fun start() {
         if (running) return
         running = true
@@ -88,8 +91,11 @@ object BackdropCapture {
         if (delay >= 0L && !Guard.isBroken(TAG)) {
             worker.postDelayed(::safeTick, delay)
         } else {
-            running = false
-            Guard.run(TAG, Unit) { blur.release() }
+            synchronized(this) {
+                running = false
+                Guard.run(TAG, Unit) { blur.release() }
+                if (!Guard.isBroken(TAG) && synchronized(clients) { clients.isNotEmpty() }) start()
+            }
         }
     }
 
@@ -103,6 +109,7 @@ object BackdropCapture {
 
         val startedAt = SystemClock.uptimeMillis()
         if (inFlight.get() && startedAt - inFlightSince > CAPTURE_TIMEOUT_MS) {
+            generation++
             ScreenCaptureBridge.reset()
             inFlight.set(false)
         }
@@ -166,7 +173,7 @@ object BackdropCapture {
         val cap = maxFps
         if (cap > 0) refreshRate = if (refreshRate > 0f) minOf(refreshRate, cap.toFloat()) else cap.toFloat()
         if (refreshRate > 0f) {
-            frameIntervalMs = (1000f / refreshRate).toLong().coerceAtLeast(MIN_FRAME_INTERVAL_MS)
+            frameIntervalMs = ceil(1000.0 / refreshRate).toLong().coerceAtLeast(MIN_FRAME_INTERVAL_MS)
         }
         if (crop.isEmpty) return
         crop.inset(-CAPTURE_MARGIN, -CAPTURE_MARGIN)
@@ -184,6 +191,7 @@ object BackdropCapture {
         lastRequestAt = startedAt
         inFlightSince = startedAt
         inFlight.set(true)
+        val request = ++generation
         val captureScale = scale.coerceIn(MIN_SCALE, MAX_SCALE)
         val captureRect = if (fullDisplay) Rect() else Rect(crop)
         val started = ScreenCaptureBridge.capture(
@@ -193,32 +201,25 @@ object BackdropCapture {
             exclude.toTypedArray(),
             displayCapture
         ) { bitmap ->
-            if (bitmap == null) {
+            handler?.post {
+                if (request != generation) return@post
                 inFlight.set(false)
-                return@capture
-            }
-            val worker = handler
-            if (worker == null) {
-                inFlight.set(false)
-                return@capture
-            }
-            inFlight.set(false)
-            if (exclusive) {
-                val screenRect = if (fullDisplay) {
-                    Rect(0, 0, (bitmap.width / captureScale).roundToInt(), (bitmap.height / captureScale).roundToInt())
+                if (bitmap == null) return@post
+                if (exclusive) {
+                    val screenRect = if (fullDisplay) {
+                        Rect(0, 0, (bitmap.width / captureScale).roundToInt(), (bitmap.height / captureScale).roundToInt())
+                    } else Rect(captureRect)
+                    val frame = BackdropFrame(bitmap, screenRect, captureScale, null, 0f, startedAt, token)
+                    mainHandler.post {
+                        val targets = synchronized(clients) { clients.toList() }.filter { it.wantsDisplayCapture }
+                        targets.forEach { client -> Guard.run(CLIENT_TAG, Unit) { client.onBackdrop(frame) } }
+                    }
                 } else {
-                    Rect(captureRect)
+                    val pending = PendingCapture(bitmap, captureRect, captureScale, blurRadius, fullDisplay, startedAt, token, exclusive)
+                    if (latestCapture.getAndSet(pending) == null) handler?.post(::safeProcessLatest)
                 }
-                val frame = BackdropFrame(bitmap, screenRect, captureScale, null, 0f, startedAt, token)
-                mainHandler.post {
-                    val targets = synchronized(clients) { clients.toList() }.filter { it.wantsDisplayCapture }
-                    targets.forEach { client -> Guard.run(CLIENT_TAG, Unit) { client.onBackdrop(frame) } }
-                }
-                return@capture
             }
-            val pending = PendingCapture(bitmap, captureRect, captureScale, blurRadius, fullDisplay, startedAt, token, exclusive)
-            if (latestCapture.getAndSet(pending) == null) worker.post(::safeProcessLatest)
         }
-        if (!started) inFlight.set(false)
+        if (!started) { generation++; inFlight.set(false) }
     }
 }

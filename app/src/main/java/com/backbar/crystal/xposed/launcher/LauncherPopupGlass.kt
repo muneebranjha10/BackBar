@@ -70,8 +70,11 @@ object LauncherPopupGlass {
         // Samsung BackgroundUtils signature confirmed in QuickOptionBlurBackground.
         // Keep the final optional policy flag false; do not request any policy override.
         // Capture before animateOpen attaches the popup; no repeated screenshot or secure-layer override.
+        val profile = ModulePrefs.float(PrefKeys.PERFORMANCE_MODE, 0f).toInt()
+        val captureScale = when (profile) { 2, 3 -> .40f; 1 -> .60f; else -> .75f }
         val bitmap = utils.call("takeScreenshot", display.displayId, 1000, true,
-            Rect(), size.x, size.y, false, 0, false) as? Bitmap ?: return
+            Rect(), (size.x * captureScale).toInt().coerceAtLeast(1),
+            (size.y * captureScale).toInt().coerceAtLeast(1), false, 0, false) as? Bitmap ?: return
         if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return
         val sx = bitmap.width.toFloat() / size.x
         val sy = bitmap.height.toFloat() / size.y
@@ -106,6 +109,8 @@ object LauncherPopupGlass {
         private val point = FloatArray(4)
         private val location = IntArray(2)
         private val radii = FloatArray(4)
+        private val material = LiquidGlassStyle(refraction = 0.46f, reflection = 1.6f, rim = 1.65f,
+            shadow = 0.7f, crystal = true, edgeScale = 0.45f, rimWidthScale = 1.4f)
         private var drawAlpha = 255
 
         override fun draw(canvas: Canvas) {
@@ -148,10 +153,7 @@ object LauncherPopupGlass {
                 try {
                     canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
                     renderer.drawDirect(canvas, path, frame, frame.bitmap, left, top, width, height,
-                        radii, 0x12000000, LiquidGlassStyle(
-                            refraction = 0.46f, reflection = 1.6f, rim = 1.65f,
-                            shadow = 0.7f, crystal = true, edgeScale = 0.45f, rimWidthScale = 1.4f
-                        ),
+                        radii, 0x12000000, material,
                         drawAlpha / 255f, screenScaleX = scaleX, screenScaleY = scaleY)
                 } finally {
                     canvas.restoreToCount(save)

@@ -47,7 +47,12 @@ object BackGestureGlass {
             }
             val paint = panel.field("arrowBackgroundPaint") as? Paint
                 ?: return@hookAll chain.proceed()
-            panels.add(panel)
+            if (panels.add(panel)) {
+                panel.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: View) = Unit
+                    override fun onViewDetachedFromWindow(v: View) { ComposeLiquidGlass.stopCrystalView(v) }
+                })
+            }
             val saveCount = canvas.save()
             val drawn = try {
                 Guard.run("BackGestureGlass.panel", false) { drawPanel(panel, canvas) }
@@ -67,7 +72,10 @@ object BackGestureGlass {
     }
 
     fun refresh() {
-        mainHandler.post { panels.toList().forEach { it.invalidate() } }
+        mainHandler.post { panels.toList().forEach { panel ->
+            if (!GlassConfig.backGestureActive) ComposeLiquidGlass.stopCrystalView(panel)
+            panel.invalidate()
+        } }
     }
 
     private fun drawPanel(panel: View, canvas: Canvas): Boolean {

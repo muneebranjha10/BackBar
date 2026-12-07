@@ -102,7 +102,11 @@ object ComposeLiquidGlass : BackdropClient {
     private var scaleHint = 0.5f
 
     override val preferredScale: Float
-        get() = if (crystalOnlyCapture) 0.75f else scaleHint
+        get() = if (crystalOnlyCapture) when (BackdropCapture.maxFps) {
+            in 1..30 -> 0.40f
+            in 31..60 -> 0.55f
+            else -> 0.75f
+        } else scaleHint
 
     @Volatile
     private var blurHint = 0f
@@ -608,6 +612,7 @@ object ComposeLiquidGlass : BackdropClient {
     }
 
     override fun onBackdrop(frame: BackdropFrame) {
+        if (!registered) return
         this.frame = frame
         val root = (frame.token as? WeakReference<*>)?.get() as? View
         val previous = topRoot?.get()
@@ -647,6 +652,7 @@ object ComposeLiquidGlass : BackdropClient {
         if (removed) {
             views.remove(view)
             pendingViews.remove(view)
+            stopIfIdle()
         }
     }
 

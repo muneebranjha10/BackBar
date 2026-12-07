@@ -105,7 +105,7 @@ class SettingsViewModel(
 
     fun applyOptimizerPreset() {
         viewModelScope.launch {
-            setPerformanceMode(PerformanceMode.FULL)
+            setPerformanceMode(PerformanceMode.BALANCED)
             setBatterySaverAction(BatterySaverAction.SAVER)
             setThermalAction(ThermalAction.SAVER)
         }

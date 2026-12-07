@@ -207,10 +207,10 @@ object GlassConfig {
         get() = isActive && media
 
     val shadeBackgroundActive: Boolean
-        get() = enabled && shadeBackground
+        get() = false // Retired notification shade effect.
 
     val notificationsActive: Boolean
-        get() = enabled && notifications && ComposeLiquidGlass.isViewCaptureAvailable
+        get() = false // Retired notification card effect.
 
     val headsUpActive: Boolean
         get() = isActive && headsUp
@@ -264,7 +264,7 @@ object GlassConfig {
         get() = isActive && toasts
 
     val backGestureActive: Boolean
-        get() = isActive && backGesture
+        get() = enabled && backGesture && !powerPaused && ComposeLiquidGlass.isViewCaptureAvailable
 
     val statusBarChipsActive: Boolean
         get() = isActive && statusBarChips
