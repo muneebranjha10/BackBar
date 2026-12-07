@@ -18,4 +18,13 @@ internal object ToggleSpec {
     const val TRACK_SCALE_X_START = 2f / 3f
     const val TRACK_SCALE_END = .75f
     const val VISIBLE_PRESS = .001f
+    const val VALUE_DAMPING = 1f
+    const val VALUE_STIFFNESS = 1000f
+    const val VELOCITY_DAMPING = .5f
+    const val VELOCITY_STIFFNESS = 300f
+    const val PRESS_DAMPING = 1f
+    const val PRESS_STIFFNESS = 1000f
+    const val X_DAMPING = .6f
+    const val Y_DAMPING = .7f
+    const val SCALE_STIFFNESS = 250f
 }

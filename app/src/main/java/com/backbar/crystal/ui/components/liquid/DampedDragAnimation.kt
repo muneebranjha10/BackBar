@@ -30,11 +30,11 @@ class DampedDragAnimation(
     private val onDrag: DampedDragAnimation.(size: IntSize, dragAmount: Offset) -> Unit
 ) {
 
-    private val valueSpec = spring(1f, 1000f, visibilityThreshold)
-    private val velocitySpec = spring(0.5f, 300f, visibilityThreshold * 10f)
-    private val pressSpec = spring(1f, 1000f, 0.001f)
-    private val scaleXSpec = spring(0.6f, 250f, 0.001f)
-    private val scaleYSpec = spring(0.7f, 250f, 0.001f)
+    private val valueSpec = spring(ToggleSpec.VALUE_DAMPING, ToggleSpec.VALUE_STIFFNESS, visibilityThreshold)
+    private val velocitySpec = spring(ToggleSpec.VELOCITY_DAMPING, ToggleSpec.VELOCITY_STIFFNESS, visibilityThreshold * 10f)
+    private val pressSpec = spring(ToggleSpec.PRESS_DAMPING, ToggleSpec.PRESS_STIFFNESS, 0.001f)
+    private val scaleXSpec = spring(ToggleSpec.X_DAMPING, ToggleSpec.SCALE_STIFFNESS, 0.001f)
+    private val scaleYSpec = spring(ToggleSpec.Y_DAMPING, ToggleSpec.SCALE_STIFFNESS, 0.001f)
 
     private val valueAnimation = Animatable(initialValue, visibilityThreshold)
     private val velocityAnimation = Animatable(0f, 5f)

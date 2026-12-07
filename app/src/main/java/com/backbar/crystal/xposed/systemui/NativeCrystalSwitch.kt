@@ -6,6 +6,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RenderNode
+import android.text.Layout
 import android.graphics.drawable.Drawable
 import com.backbar.crystal.xposed.hook.call
 import android.os.Handler
@@ -35,6 +37,7 @@ import java.util.WeakHashMap
 /** Presentation only. Native click, checked state, text, haptics and accessibility stay native. */
 object NativeCrystalSwitch {
     private val states = WeakHashMap<View, NativeToggleMotion>()
+    private val recordings = WeakHashMap<View, RenderNode>()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val main = Handler(Looper.getMainLooper())
     private val nested = ThreadLocal<Boolean>()
@@ -75,6 +78,7 @@ object NativeCrystalSwitch {
         active = runCatching(enabled).getOrDefault(false)
         val types = listOfNotNull(
             Switch::class.java,
+            HookEnv.findClass("com.android.settings.widget.ToggleSwitch"),
             HookEnv.findClass("androidx.appcompat.widget.SwitchCompat"),
             HookEnv.findClass("androidx.appcompat.widget.SeslSwitchCompat"),
             HookEnv.findClass("androidx.appcompat.widget.SeslToggleSwitch"),
@@ -85,6 +89,19 @@ object NativeCrystalSwitch {
         report("active=$active classes=" + types.joinToString { it.name })
         var count = types.sumOf { hookDraw(it) }
         if (discover) {
+            // Exact binding method confirmed in the supplied Samsung Settings classes.dex.
+            count += HookEnv.findClass("androidx.preference.SwitchPreferenceCompat")
+                .hookAllAfter("syncSwitchView\$1") { chain, _ ->
+                    val widget = chain.args.firstOrNull() as? View ?: return@hookAllAfter
+                    if (widget is Checkable && supported(widget)) {
+                        seen[widget] = true
+                        if (discoveredTypes.add(widget.javaClass)) {
+                            hookDraw(widget.javaClass)
+                            report("Preference bound " + widget.javaClass.name)
+                        }
+                        if (active) widget.invalidate()
+                    }
+                }
             count += View::class.java.hookAllAfter("onAttachedToWindow") { chain, _ ->
                 val view = chain.thisObject as? View ?: return@hookAllAfter
                 if (view !is Checkable || Looper.myLooper() != Looper.getMainLooper()) return@hookAllAfter
@@ -99,7 +116,13 @@ object NativeCrystalSwitch {
     }
 
     private fun hookDraw(type: Class<*>): Int {
-        val method = type.findMethod("onDraw") { it.parameterTypes.contentEquals(arrayOf(Canvas::class.java)) } ?: return 0
+        // Settings' actual SwitchCompat.draw establishes track/thumb bounds and then
+        // invokes super.draw, which dispatches onDraw. Hook the outer verified path
+        // rather than depending on ART dispatching the inner onDraw hook.
+        val canvasMethod: (Method) -> Boolean = { it.parameterTypes.contentEquals(arrayOf(Canvas::class.java)) }
+        val outer = if (discover) type.findMethod("draw", canvasMethod)
+            ?.takeIf { it.declaringClass.name in supportedNames } else null
+        val method = outer ?: type.findMethod("onDraw", canvasMethod) ?: return 0
         if (method.declaringClass == View::class.java || !hookedDraws.add(method)) return 0
         val handle = method.intercept { chain ->
                 val view = chain.thisObject as? View ?: return@intercept chain.proceed()
@@ -124,27 +147,42 @@ object NativeCrystalSwitch {
                     if (retried.put(view, true) == null) view.postInvalidateOnAnimation()
                     return@intercept result
                 }
-                val drawn = Guard.run("NativeCrystalSwitch.render", false) { render(view, canvas, geometry) }
-                if (!drawn) {
-                    diagnostic(view, "renderer fallback to stock")
-                    return@intercept chain.proceed()
-                }
-                diagnostic(view, "crystal drawn")
-                // Keep the native draw call for labels, layout state and other content, but
-                // clip out only the original track/thumb. No mutation of stock drawable alpha.
+                // Record the replacement before touching the stock canvas. If initialization
+                // or shader compilation fails, the native switch is drawn unmodified.
+                val node = try {
+                    prepare(view, geometry)
+                } catch (error: Throwable) {
+                    if (diagnostics.add("render:" + error.javaClass.name)) {
+                        android.util.Log.e("LiquidBarSwitch", "Native switch render failed", error)
+                        HookEnv.log("Native switch render failed", error)
+                    }
+                    null
+                } ?: return@intercept chain.proceed()
                 val save = canvas.save()
                 nested.set(true)
-                try {
+                val result = try {
                     canvas.clipOutRect(geometry.stockLeft, geometry.stockTop, geometry.stockRight, geometry.stockBottom)
                     chain.proceed()
                 } finally {
                     nested.remove()
                     canvas.restoreToCount(save)
                 }
+                canvas.drawRenderNode(node)
+                diagnostic(view, "crystal drawn via " + method.name)
+                result
         }
         if (handle == null) { hookedDraws.remove(method); return 0 }
-        report("Hooked ${method.declaringClass.name}.onDraw")
+        report("Hooked ${method.declaringClass.name}.${method.name}")
         return 1
+    }
+
+    private fun prepare(view: View, geometry: Geometry): RenderNode? {
+        if (view.width <= 0 || view.height <= 0) return null
+        val node = recordings.getOrPut(view) { RenderNode("LiquidBarSwitch") }
+        node.setPosition(0, 0, view.width, view.height)
+        val recording = node.beginRecording()
+        val ok = try { render(view, recording, geometry) } finally { node.endRecording() }
+        return if (ok) node else null
     }
 
     fun refresh() {
@@ -152,7 +190,10 @@ object NativeCrystalSwitch {
             active = runCatching(enabled).getOrDefault(false)
             report("preference refresh active=$active")
             seen.keys.toList().forEach { it.invalidate() }
-            if (!active) { states.values.forEach { it.dispose() }; states.clear() }
+            if (!active) {
+                states.values.forEach { it.dispose() }; states.clear()
+                recordings.values.forEach { it.discardDisplayList() }; recordings.clear()
+            }
         }
     }
 
@@ -193,10 +234,14 @@ object NativeCrystalSwitch {
 
     private fun geometry(view: View): Geometry? {
         if (view !is Checkable) return null
-        val showText = view.field("mShowText") == true || view.call("getShowText") == true
-        if (showText && listOf(view.call("getTextOn"), view.call("getTextOff"),
-                view.field("mTextOn"), view.field("mTextOff"))
-                .any { it is CharSequence && it.isNotBlank() }) return null
+        // syncSwitchView$1 sets text/state descriptions even when the thumb
+        // draws no text. Samsung onDraw actually consults mOnLayout/mOffLayout.
+        val onLayout = view.field("mOnLayout") as? Layout
+        val offLayout = view.field("mOffLayout") as? Layout
+        if (listOfNotNull(onLayout, offLayout).any { it.text.isNotBlank() && it.width > 0 }) {
+            diagnostic(view, "visible thumb text; stock preserved")
+            return null
+        }
         val tracks = listOfNotNull(
             view.field("mTrackDrawable") as? Drawable,
             view.field("mTrackOnDrawable") as? Drawable,
@@ -205,7 +250,10 @@ object NativeCrystalSwitch {
         ).distinct()
         val thumb = (view.field("mThumbDrawable") ?: view.call("getThumbDrawable")) as? Drawable
             ?: return null
-        if (tracks.isEmpty()) return null
+        if (tracks.isEmpty()) {
+            diagnostic(view, "no native track drawables")
+            return null
+        }
         fun number(name: String) = (view.field(name) as? Number)?.toInt()
         val fieldBounds = listOf(number("mSwitchLeft"), number("mSwitchTop"),
             number("mSwitchRight"), number("mSwitchBottom"))
@@ -217,12 +265,18 @@ object NativeCrystalSwitch {
         val drawableBounds = Rect()
         tracks.forEach { if (valid(it.bounds)) drawableBounds.union(it.bounds) }
         // Samsung may use separate on/off tracks and set bounds only in draw().
-        val available = if (valid(stock)) stock else drawableBounds.takeIf(::valid) ?: return null
+        val available = if (valid(stock)) stock else drawableBounds.takeIf(::valid) ?: run {
+            diagnostic(view, "invalid native bounds")
+            return null
+        }
         val mask = Rect(available)
         if (valid(drawableBounds)) mask.union(drawableBounds)
         if (valid(thumb.bounds)) mask.union(thumb.bounds)
         val density = view.resources.displayMetrics.density
-        if (available.width() < 18f*density || available.height() < 8f*density) return null
+        if (available.width() < 18f*density || available.height() < 8f*density) {
+            diagnostic(view, "native switch too small")
+            return null
+        }
         val width = minOf(available.width().toFloat(), ToggleSpec.TRACK_W*density,
             available.height()*ToggleSpec.TRACK_W/ToggleSpec.TRACK_H)
         val height = width * ToggleSpec.TRACK_H / ToggleSpec.TRACK_W
@@ -248,19 +302,26 @@ object NativeCrystalSwitch {
                 override fun onViewAttachedToWindow(v: View) = Unit
                 override fun onViewDetachedFromWindow(v: View) {
                     states.remove(v)?.dispose()
+                    recordings.remove(v)?.discardDisplayList()
                     v.removeOnAttachStateChangeListener(this)
                 }
             })
         }
         motion.update(checked, held, dragging, raw, now, animate)
-        val animation = motion.animation
+        val animation = motion.sample()
         val fraction = if (animate) animation.value.coerceIn(0f,1f) else if (checked) 1f else 0f
         val night = view.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        val resolved = SurfaceBehind.color(view)
+        val resolved = runCatching { SurfaceBehind.color(view) }.getOrDefault(Color.TRANSPARENT)
         val base = if (Color.alpha(resolved) > 0) ColorUtils.setAlphaComponent(resolved, 255)
             else if (night) Color.BLACK else Color.WHITE
-        val palette = if (night) DarkPalette else LightPalette
-        val track = lerp(palette.toggleTrack, palette.toggleOn, fraction).toArgb()
+        val track = runCatching {
+            val palette = if (night) DarkPalette else LightPalette
+            lerp(palette.toggleTrack, palette.toggleOn, fraction).toArgb()
+        }.getOrElse {
+            // Host Compose libraries may differ; use the same endpoint colors.
+            ColorUtils.blendARGB(if (night) 0x5C787880 else 0x33787878,
+                if (night) 0xFF8397B8.toInt() else 0xFF34C759.toInt(), fraction)
+        }
         val opacity = if (view.isEnabled) 1f else .38f
         paint.color = track
         paint.alpha = (Color.alpha(track)*opacity).toInt()
@@ -278,5 +339,5 @@ object NativeCrystalSwitch {
     private val supportedNames = setOf("android.widget.Switch", "android.widget.SeslSwitch",
         "androidx.appcompat.widget.SwitchCompat", "androidx.appcompat.widget.SeslSwitchCompat",
         "androidx.appcompat.widget.SeslToggleSwitch", "com.samsung.android.widget.SemSwitch",
-        "com.samsung.android.settings.widget.SecSwitch")
+        "com.samsung.android.settings.widget.SecSwitch", "com.android.settings.widget.ToggleSwitch")
 }

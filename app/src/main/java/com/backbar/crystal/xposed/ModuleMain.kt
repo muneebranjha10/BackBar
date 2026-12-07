@@ -20,7 +20,7 @@ class ModuleMain : XposedModule() {
     }
 
     override fun onPackageReady(param: PackageReadyParam) {
-        if (!param.isFirstPackage) return
+        if (!param.isFirstPackage && !(param.packageName == "com.android.settings" && processName == param.packageName)) return
         when (param.packageName) {
             SystemUiModule.PACKAGE -> {
                 if (processName != null && processName != SystemUiModule.PACKAGE) return
@@ -33,8 +33,9 @@ class ModuleMain : XposedModule() {
                 if (processName != null && processName != param.packageName) return
                 HookEnv.init(this, param.classLoader)
                 // Settings uses the same provider/remote preference path as SystemUI.
-                ModulePrefs.init(this, param.applicationInfo?.deviceProtectedDataDir)
                 android.util.Log.i("LiquidBarSwitch", "Settings package ready; process=$processName")
+                runCatching { ModulePrefs.init(this, param.applicationInfo?.deviceProtectedDataDir) }
+                    .onFailure { android.util.Log.e("LiquidBarSwitch", "Settings prefs init failed", it) }
                 val hooks = NativeCrystalSwitch.install(discoverSettingsViews = true) {
                     ModulePrefs.boolean(PrefKeys.ENABLED, false) &&
                         ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false)
