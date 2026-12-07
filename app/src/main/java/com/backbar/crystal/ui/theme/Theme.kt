@@ -31,7 +31,9 @@ fun GlassLayerTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable 
         background = palette.ink,
         surface = palette.ink,
         onBackground = palette.onInk,
-        onSurface = palette.onInk
+        onSurface = palette.onInk,
+        primary = palette.accent,
+        onPrimary = palette.ink
     )
     CompositionLocalProvider(LocalPalette provides palette) {
         MaterialTheme(colorScheme = scheme, typography = Typography, content = content)
