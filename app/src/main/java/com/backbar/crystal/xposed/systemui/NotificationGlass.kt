@@ -22,6 +22,7 @@ import com.backbar.crystal.xposed.hook.HostApplication
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.extra
 import com.backbar.crystal.xposed.hook.field
+import com.backbar.crystal.xposed.hook.hookAll
 import com.backbar.crystal.xposed.hook.hookAllAfter
 import com.backbar.crystal.xposed.hook.hookAllBefore
 import com.backbar.crystal.xposed.hook.hookMatchingAfter
@@ -57,6 +58,92 @@ object NotificationGlass {
     private val tintPath = Path()
     private var colorLayerId: Int? = null
 
+    // Samsung's NotificationBackgroundView computes the exact clipped bounds before
+    // calling SeslRecoilDrawable.draw. Keep that native path, replacing only the
+    // material draw, not the notification row/content or gesture animations.
+    private val drawingRow = ThreadLocal<View?>()
+    private val crystalRows = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
+
+    fun installCrystal(): Int {
+        val recoil = HookEnv.findClass("androidx.appcompat.graphics.drawable.SeslRecoilDrawable")
+            ?: return 0
+        val rowType = HookEnv.findClass("${SystemUiModule.PACKAGE}.statusbar.notification.row.ExpandableNotificationRow")
+            ?: return 0
+        val materialHooks = recoil.hookAll("draw") { chain ->
+            val view = drawingRow.get() ?: return@hookAll chain.proceed()
+            val stock = chain.thisObject as? Drawable ?: return@hookAll chain.proceed()
+            val canvas = chain.args.firstOrNull() as? Canvas ?: return@hookAll chain.proceed()
+            if (stock !== view.field("mBackground")) return@hookAll chain.proceed()
+            val drawn = Guard.run("NotificationGlass.crystal_material", false) {
+                drawCrystalMaterial(view, stock, canvas)
+            }
+            if (drawn) null else chain.proceed()
+        }
+        if (materialHooks == 0) return 0
+        val rowHooks = HookEnv.findClass(BACKGROUND_VIEW).hookAll("onDraw") { chain ->
+            val view = chain.thisObject as? View ?: return@hookAll chain.proceed()
+            if (!rowType.isInstance(view.parent)) return@hookAll chain.proceed()
+            crystalRows.add(view)
+            val previous = drawingRow.get()
+            drawingRow.set(view)
+            try {
+                chain.proceed()
+            } finally {
+                if (previous == null) drawingRow.remove() else drawingRow.set(previous)
+            }
+        }
+        DozeTracker.addListener(::refreshCrystal)
+        return if (rowHooks > 0) rowHooks + materialHooks else 0
+    }
+
+    fun refreshCrystal() {
+        mainHandler.post {
+            crystalRows.toList().forEach { view ->
+                if (!GlassConfig.notificationsActive) ComposeLiquidGlass.stopCrystalView(view)
+                if (view.isAttachedToWindow) view.invalidate()
+            }
+        }
+    }
+
+    private fun drawCrystalMaterial(view: View, stock: Drawable, canvas: Canvas): Boolean {
+        val row = view.parent as? View ?: return false
+        val onKeyguard = view.field("mOnKeyguard") == true || row.field("mOnKeyguard") == true
+        val animator = stock.field("mAnimator") as? android.animation.ValueAnimator
+        // Leave Samsung's native press/recoil animation and lockscreen privacy UI stock.
+        if (!GlassConfig.notificationsActive || onKeyguard || DozeTracker.isDozing ||
+            !canvas.isHardwareAccelerated || !view.isShown ||
+            view.field("mExpandAnimationRunning") == true ||
+            view.isPressed || row.isPressed || stock.field("mIsPressed") == true ||
+            animator?.isRunning == true) {
+            ComposeLiquidGlass.stopCrystalView(view)
+            return false
+        }
+        val alpha = ((view.field("mDrawableAlpha") as? Number)?.toInt() ?: stock.alpha)
+            .coerceIn(0, 255)
+        val bounds = stock.bounds
+        val radii = view.field("mCornerRadii") as? FloatArray
+        if (alpha == 0 || bounds.isEmpty || radii == null || radii.size < 8 ||
+            radii.any { !it.isFinite() || it < 0f }) {
+            ComposeLiquidGlass.stopCrystalView(view)
+            return false
+        }
+        val surface = GlassConfig.surface(PrefKeys.NOTIFICATIONS)
+        val saved = canvas.save()
+        return try {
+            // Original GlassLayer notification drawView geometry and radii, with the
+            // same zero-blur, transparent crystal mode as the BackBar gesture.
+            ComposeLiquidGlass.drawView(
+                view, canvas, bounds.left.toFloat(), bounds.top.toFloat(),
+                bounds.width().toFloat(), bounds.height().toFloat(), radii,
+                0f, Color.TRANSPARENT, surface.style.copy(crystal = true, overlay = false),
+                alpha / 255f, openSmallEdges = true
+            )
+        } finally {
+            canvas.restoreToCount(saved)
+        }
+    }
+
+    // Upstream implementation retained for attribution and future non-Samsung support.
     fun install(): Int {
         var hooks = 0
         hooks += HookEnv.findClass(BACKGROUND_VIEW).hookAllBefore("onDraw") { chain ->

@@ -34,7 +34,7 @@
     <string name="safe_mode_summary">SystemUI kept restarting, so glass was turned off. Restart to load it again.</string>
 
     <string name="master_title">Enable BackBar</string>
-    <string name="master_summary">Crystal glass for back gestures and launcher popups</string>
+    <string name="master_summary">Crystal glass for gestures, notifications and launcher popups</string>
     <string name="page_enabled">Enabled</string>
     <string name="option_switch_press">Press effect</string>
     <string name="option_switch_press_summary">Thumb swells into a lens on tap</string>
@@ -115,8 +115,8 @@
     <string name="mod_media">Media player</string>
     <string name="mod_media_summary">Glass media card</string>
     <string name="page_media_title">Media player</string>
-    <string name="mod_notifications">Notifications</string>
-    <string name="mod_notifications_summary">Glass notification cards</string>
+    <string name="mod_notifications">Notification crystal glass</string>
+    <string name="mod_notifications_summary">Crystal notification cards and heads-up banners</string>
     <string name="page_notifications_title">Notifications</string>
     <string name="mod_heads_up">Heads-up</string>
     <string name="mod_heads_up_summary">Glass pop-up notifications</string>

@@ -18,12 +18,14 @@ object SystemUiModule {
         "DisplayRootTracker" to DisplayRootTracker::install,
         "WindowDimTracker" to WindowDimTracker::install,
         "DozeTracker" to DozeTracker::install,
-        "BackGestureGlass" to BackGestureGlass::install
+        "BackGestureGlass" to BackGestureGlass::install,
+        "NotificationGlass" to NotificationGlass::installCrystal
     )
 
     private val refreshers: List<() -> Unit> = listOf(
         CapturePacing::refresh,
-        BackGestureGlass::refresh
+        BackGestureGlass::refresh,
+        NotificationGlass::refreshCrystal
     )
 
     fun claim(): Boolean = started.compareAndSet(false, true)

@@ -47,7 +47,7 @@ object GlassConfig {
         private set
     var shadeBackground = PrefKeys.DEFAULT_MODULE
         private set
-    var notifications = PrefKeys.DEFAULT_MODULE
+    var notifications = false
         private set
     var notificationTint = PrefKeys.DEFAULT_NOTIFICATION_TINT / 100f
         private set
@@ -322,7 +322,7 @@ object GlassConfig {
         brightness = ModulePrefs.boolean(PrefKeys.BRIGHTNESS, PrefKeys.DEFAULT_MODULE)
         media = ModulePrefs.boolean(PrefKeys.MEDIA, PrefKeys.DEFAULT_MODULE)
         shadeBackground = ModulePrefs.boolean(PrefKeys.SHADE_BACKGROUND, PrefKeys.DEFAULT_MODULE)
-        notifications = ModulePrefs.boolean(PrefKeys.NOTIFICATIONS, PrefKeys.DEFAULT_MODULE)
+        notifications = ModulePrefs.boolean(PrefKeys.NOTIFICATIONS, false)
         notificationTint = percent(PrefKeys.NOTIFICATION_TINT, PrefKeys.DEFAULT_NOTIFICATION_TINT)
         notificationFooterTint =
             percent(PrefKeys.NOTIFICATION_FOOTER_TINT, PrefKeys.DEFAULT_NOTIFICATION_FOOTER_TINT)

@@ -71,6 +71,17 @@ fun SettingsScreen(
                 ) { onOpen(page) }
             }
         }
+        item(key = "notifications") {
+            GlassContainer(CardShape, dimmed.animateItem(), enabled = enabled) {
+                val page = GlassPage.NOTIFICATIONS
+                SplitToggleRow(
+                    stringResource(page.title),
+                    stringResource(page.summary),
+                    state.settings.isOn(GlassToggle.NOTIFICATIONS),
+                    { viewModel.onToggle(GlassToggle.NOTIFICATIONS, it) }
+                ) { onOpen(page) }
+            }
+        }
         item(key = "launcher_popup") {
             GlassContainer(CardShape, dimmed.animateItem(), enabled = enabled) {
                 ToggleRow(
