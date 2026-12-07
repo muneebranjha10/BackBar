@@ -29,6 +29,18 @@ class ModuleMain : XposedModule() {
                 SystemUiModule.start(param.applicationInfo)
             }
 
+            "com.android.settings" -> {
+                if (processName != null && processName != param.packageName) return
+                HookEnv.init(this, param.classLoader)
+                // Settings uses the same provider/remote preference path as SystemUI.
+                ModulePrefs.init(this, param.applicationInfo?.deviceProtectedDataDir)
+                val hooks = NativeCrystalSwitch.install {
+                    ModulePrefs.boolean(PrefKeys.ENABLED, false) &&
+                        ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false)
+                }
+                ModulePrefs.addListener { NativeCrystalSwitch.refresh() }
+                HookEnv.log("LiquidBarSwitch Settings: $hooks draw hooks; preferences initialized")
+            }
             in AppModule.PACKAGES -> {
                 if (processName != null && processName != param.packageName) return
                 if (!AppModule.claim()) return

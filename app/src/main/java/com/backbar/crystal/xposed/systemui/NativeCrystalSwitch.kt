@@ -5,6 +5,9 @@ import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.drawable.Drawable
+import com.backbar.crystal.xposed.hook.call
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -32,6 +35,9 @@ object NativeCrystalSwitch {
     private val main = Handler(Looper.getMainLooper())
     private val nested = ThreadLocal<Boolean>()
     private var active = false
+    private val diagnostics = HashSet<String>()
+    private val seen = WeakHashMap<View, Boolean>()
+    private val retried = WeakHashMap<View, Boolean>()
     private var installed = false
     private var enabled: () -> Boolean = { false }
     private var remote: SharedPreferences? = null
@@ -41,7 +47,10 @@ object NativeCrystalSwitch {
 
     fun startStandalone() {
         remote = runCatching { HookEnv.module.getRemotePreferences(PrefKeys.GROUP) }.getOrNull()
-        if (remote == null) return
+        if (remote == null) {
+            HookEnv.log("LiquidBarSwitch: remote preferences unavailable; native switches unchanged")
+            return
+        }
         remote?.registerOnSharedPreferenceChangeListener(listener)
         HookEnv.log("NativeCrystalSwitch: " + install {
             runCatching {
@@ -60,22 +69,40 @@ object NativeCrystalSwitch {
             Switch::class.java,
             HookEnv.findClass("androidx.appcompat.widget.SwitchCompat"),
             HookEnv.findClass("androidx.appcompat.widget.SeslSwitchCompat"),
-            HookEnv.findClass("android.widget.SeslSwitch")
+            HookEnv.findClass("androidx.appcompat.widget.SeslToggleSwitch"),
+            HookEnv.findClass("android.widget.SeslSwitch"),
+            HookEnv.findClass("com.samsung.android.widget.SemSwitch"),
+            HookEnv.findClass("com.samsung.android.settings.widget.SecSwitch")
         ).distinct()
+        HookEnv.log("LiquidBarSwitch: active=$active classes=" + types.joinToString { it.name })
         return types.sumOf { type ->
             type.hookAll("onDraw") { chain ->
                 val view = chain.thisObject as? View ?: return@hookAll chain.proceed()
                 val canvas = chain.args.firstOrNull() as? Canvas ?: return@hookAll chain.proceed()
-                if (!active || nested.get() == true || !canvas.isHardwareAccelerated ||
-                    Looper.myLooper() != Looper.getMainLooper() || !view.isShown ||
-                    view.scrollX != 0 || view.scrollY != 0) return@hookAll chain.proceed()
-                // Do not override custom material controls or subclasses with unrelated drawing.
-                if (view.javaClass.name !in supportedNames && !view.javaClass.name.startsWith("com.android.settings.widget."))
+                if (nested.get() == true || Looper.myLooper() != Looper.getMainLooper() ||
+                    !view.isShown) return@hookAll chain.proceed()
+                if (view !is Checkable || !supported(view)) return@hookAll chain.proceed()
+                seen[view] = true
+                if (!active) {
+                    diagnostic(view, "disabled: preference or master off")
+                    return@hookAll chain.proceed()
+                }
+                if (!canvas.isHardwareAccelerated || view.scrollX != 0 || view.scrollY != 0)
                     return@hookAll chain.proceed()
                 val geometry = Guard.run("NativeCrystalSwitch.geometry", null) { geometry(view) }
-                    ?: return@hookAll chain.proceed()
+                if (geometry == null) {
+                    diagnostic(view, "waiting for compatible drawable bounds")
+                    // Initial drawable bounds may be assigned by the stock draw itself.
+                    val result = chain.proceed()
+                    if (retried.put(view, true) == null) view.postInvalidateOnAnimation()
+                    return@hookAll result
+                }
                 val drawn = Guard.run("NativeCrystalSwitch.render", false) { render(view, canvas, geometry) }
-                if (!drawn) return@hookAll chain.proceed()
+                if (!drawn) {
+                    diagnostic(view, "renderer fallback to stock")
+                    return@hookAll chain.proceed()
+                }
+                diagnostic(view, "crystal drawn")
                 // Keep the native draw call for labels, layout state and other content, but
                 // clip out only the original track/thumb. No mutation of stock drawable alpha.
                 val save = canvas.save()
@@ -94,7 +121,8 @@ object NativeCrystalSwitch {
     fun refresh() {
         main.post {
             active = runCatching(enabled).getOrDefault(false)
-            states.keys.toList().forEach { it.invalidate() }
+            HookEnv.log("LiquidBarSwitch: preference refresh active=$active")
+            seen.keys.toList().forEach { it.invalidate() }
             if (!active) { states.values.forEach { it.dispose() }; states.clear() }
         }
     }
@@ -102,23 +130,60 @@ object NativeCrystalSwitch {
     private data class Geometry(val left: Float, val top: Float, val width: Float, val height: Float,
         val stockLeft: Float, val stockTop: Float, val stockRight: Float, val stockBottom: Float)
 
+    private fun diagnostic(view: View, reason: String) {
+        val key = view.javaClass.name + ": " + reason
+        if (diagnostics.add(key)) HookEnv.log("LiquidBarSwitch: $key")
+    }
+
+    private fun supported(view: View): Boolean {
+        var type: Class<*>? = view.javaClass
+        var recognized = false
+        while (type != null) {
+            if (type.name in supportedNames) { recognized = true; break }
+            type = type.superclass
+        }
+        if (!recognized) return false
+        val name = view.javaClass.name
+        return name in supportedNames || name.startsWith("com.android.settings.") ||
+            name.startsWith("com.samsung.android.settings.") ||
+            name.startsWith("androidx.appcompat.widget.Sesl") ||
+            name.startsWith("com.samsung.android.widget.")
+    }
+
     private fun geometry(view: View): Geometry? {
-        if (view !is Checkable || view.field("mShowText") == true) return null
-        if (view.field("mTrackDrawable") == null || view.field("mThumbDrawable") == null) return null
-        fun number(name: String) = (view.field(name) as? Number)?.toFloat()
-        val l = number("mSwitchLeft") ?: return null
-        val t = number("mSwitchTop") ?: return null
-        val r = number("mSwitchRight") ?: return null
-        val b = number("mSwitchBottom") ?: return null
+        if (view !is Checkable) return null
+        val showText = view.field("mShowText") == true || view.call("getShowText") == true
+        if (showText && listOf(view.call("getTextOn"), view.call("getTextOff"),
+                view.field("mTextOn"), view.field("mTextOff"))
+                .any { it is CharSequence && it.isNotBlank() }) return null
+        val track = (view.field("mTrackDrawable") ?: view.call("getTrackDrawable")) as? Drawable
+            ?: return null
+        val thumb = (view.field("mThumbDrawable") ?: view.call("getThumbDrawable")) as? Drawable
+            ?: return null
+        fun number(name: String) = (view.field(name) as? Number)?.toInt()
+        val fieldBounds = listOf(number("mSwitchLeft"), number("mSwitchTop"),
+            number("mSwitchRight"), number("mSwitchBottom"))
+        fun valid(rect: Rect): Boolean = !rect.isEmpty && rect.left >= 0 && rect.top >= 0 &&
+            rect.right <= view.width && rect.bottom <= view.height
+        val stock = if (fieldBounds.all { it != null }) Rect(
+            fieldBounds[0]!!, fieldBounds[1]!!, fieldBounds[2]!!, fieldBounds[3]!!)
+            else Rect()
+        val drawableBounds = Rect(track.bounds)
+        // Samsung may use a smaller track and assign its bounds only in onDraw.
+        val available = if (valid(stock)) stock else drawableBounds.takeIf(::valid) ?: return null
+        val mask = Rect(available)
+        if (valid(drawableBounds)) mask.union(drawableBounds)
+        if (valid(thumb.bounds)) mask.union(thumb.bounds)
         val density = view.resources.displayMetrics.density
-        if (!l.isFinite() || !t.isFinite() || !r.isFinite() || !b.isFinite() ||
-            l < 0f || t < 0f || r > view.width || b > view.height ||
-            r-l < 32f*density || b-t < 16f*density) return null
-        val width = minOf(r-l, ToggleSpec.TRACK_W*density, (b-t)*ToggleSpec.TRACK_W/ToggleSpec.TRACK_H)
+        if (available.width() < 18f*density || available.height() < 8f*density) return null
+        val width = minOf(available.width().toFloat(), ToggleSpec.TRACK_W*density,
+            available.height()*ToggleSpec.TRACK_W/ToggleSpec.TRACK_H)
         val height = width * ToggleSpec.TRACK_H / ToggleSpec.TRACK_W
-        val left = if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) l else r-width
-        val top = (t+b-height)/2f
-        return Geometry(left, top, width, height, l, t, r, b)
+        val left = if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL)
+            available.left.toFloat() else available.right-width
+        val top = (available.top+available.bottom-height)/2f
+        return Geometry(left, top, width, height, mask.left.toFloat(), mask.top.toFloat(),
+            mask.right.toFloat(), mask.bottom.toFloat())
     }
 
     private fun render(view: View, canvas: Canvas, g: Geometry): Boolean {
@@ -165,5 +230,6 @@ object NativeCrystalSwitch {
 
     private val supportedNames = setOf("android.widget.Switch", "android.widget.SeslSwitch",
         "androidx.appcompat.widget.SwitchCompat", "androidx.appcompat.widget.SeslSwitchCompat",
-        "com.samsung.android.widget.SemSwitch")
+        "androidx.appcompat.widget.SeslToggleSwitch", "com.samsung.android.widget.SemSwitch",
+        "com.samsung.android.settings.widget.SecSwitch")
 }

@@ -59,9 +59,14 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 state.settings.isOn(GlassToggle.BACK_GESTURE), enabled, { viewModel.onToggle(GlassToggle.BACK_GESTURE, it) }) { onOpen(GlassPage.BACK_GESTURE) }
         }
         item(key = "crystal_switches") {
-            RootedMenuRow("Liquid Glass switches", "Settings and compatible LSPosed-scoped apps",
+            val switchSummary = when {
+                !state.status.frameworkActive -> "LSPosed service unavailable · check module scope"
+                !state.status.settingsScoped -> "Enable Settings in LSPosed, then reopen Settings"
+                else -> "Settings scope selected · compatible native switches"
+            }
+            RootedMenuRow("Liquid Glass switches", switchSummary,
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SWITCHES), enabled,
-                { viewModel.onToggle(GlassToggle.SWITCHES, it) }, null)
+                { viewModel.onToggle(GlassToggle.SWITCHES, it) }, onOpenStatus)
         }
         item(key = "launcher") {
             RootedMenuRow("Launcher menus", "Long-press app shortcuts", R.drawable.ic_section_system_apps,

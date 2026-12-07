@@ -11,7 +11,8 @@ class ObserveModuleStatusUseCase(private val repository: StatusRepository) {
         ModuleStatus(
             frameworkActive = active,
             restartNeeded = active && (report == null || report.isStale(repository.installedApkPath())),
-            safeMode = active && report?.safeMode == true
+            safeMode = active && report?.safeMode == true,
+            settingsScoped = framework?.scope?.contains("com.android.settings") == true
         )
     }
 }
