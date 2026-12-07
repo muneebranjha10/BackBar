@@ -24,7 +24,7 @@ import com.backbar.crystal.R
 @Composable
 internal fun ChannelWelcome(onOpen: () -> Unit, onSkip: () -> Unit) {
     BackHandler { onSkip() }
-    Box(Modifier.fillMaxSize().background(Color(0xFF080C0A)).systemBarsPadding(),
+    Box(Modifier.fillMaxSize().background(Color(0xFF000000)).systemBarsPadding(),
         contentAlignment = Alignment.Center) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -33,16 +33,16 @@ internal fun ChannelWelcome(onOpen: () -> Unit, onSkip: () -> Unit) {
             Text("Welcome to LiquidBar", style = MaterialTheme.typography.headlineMedium,
                 color = Color.White, textAlign = TextAlign.Center)
             Image(painterResource(R.drawable.liquidbar_telegram), "Telegram", Modifier.size(68.dp))
-            Text("S23_Hype", style = MaterialTheme.typography.headlineSmall, color = Color(0xFFAEF5CD))
-            Text("@s23_hype", color = Color(0xFFB1BCB4))
+            Text("S23_Hype", style = MaterialTheme.typography.headlineSmall, color = Color(0xFF91D5FF))
+            Text("@s23_hype", color = Color(0xFFADBBD0))
             Text("Opening our Telegram channel shortly. You can skip and continue to the app.",
-                color = Color(0xFFB1BCB4), textAlign = TextAlign.Center)
+                color = Color(0xFFADBBD0), textAlign = TextAlign.Center)
             Button(onClick = onOpen, modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFAEF5CD), contentColor = Color(0xFF080C0A))) {
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF91D5FF), contentColor = Color(0xFF000000))) {
                 Text("Open Telegram")
             }
-            TextButton(onClick = onSkip) { Text("Skip for now", color = Color(0xFFB1BCB4)) }
+            TextButton(onClick = onSkip) { Text("Skip for now", color = Color(0xFFADBBD0)) }
         }
     }
 }

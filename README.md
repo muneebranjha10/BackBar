@@ -41,3 +41,7 @@ BackBar customization by S23_Hype — https://t.me/s23_hype (channel username su
 ## LiquidBar 2.0.0 beta
 
 Formerly BackBar. Same application ID (`com.backbar.crystal`) and repository to preserve LSPosed scope and preferences. New grouped dashboard, fixed toolbar, typography and graphite/mint theme, redesigned adaptive icon and animated opening screen. First LiquidBar launch presents the S23_Hype Telegram channel and opens it once unless skipped; the user can revisit the channel from About. Original source and license notices remain available under Open-source licenses. Existing system effects and optimizer logic are unchanged. Device validation required.
+
+## LiquidBar 2.1.0 beta — AMOLED Prism
+
+Pure-black base with localized ice-blue and violet light, color-coded surface tiles (single column on narrow displays), floating quick-access dock, new crystal engine hero, matching launch and Telegram colors, and more visible in-app edge refraction. Forward and reverse navigation use spring translation, scale and opacity, with the existing predictive-back transition entry and transition input protection retained. Pressable controls use a spring scale response. System gesture animations, hooks, package ID, settings and optimizer policy are unchanged. In-app effects use the existing AndroidLiquidGlass library; actual visual quality and frame timing require device testing.
