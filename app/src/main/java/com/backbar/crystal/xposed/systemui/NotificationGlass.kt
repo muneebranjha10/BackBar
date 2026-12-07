@@ -91,7 +91,10 @@ object NotificationGlass {
                 }
                 parent = candidate.parent
             }
-            val owner = row ?: return@hookAll result
+            val owner = row ?: run {
+                diagnostic("row parent not matched")
+                return@hookAll result
+            }
             crystalRows.add(view)
             Guard.run("NotificationGlass.crystal_material", Unit) {
                 val stock = view.field("mBackground") as? Drawable
@@ -131,16 +134,23 @@ object NotificationGlass {
         }
         val alpha = ((view.field("mDrawableAlpha") as? Number)?.toInt() ?: stock.alpha)
             .coerceIn(0, 255)
-        val bounds = stock.bounds
+        val bounds = android.graphics.Rect(stock.bounds)
         val radii = view.field("mCornerRadii") as? FloatArray
         val clipTop = ((view.field("mClipTopAmount") as? Number)?.toInt() ?: 0).coerceAtLeast(0)
         val clipBottom = ((view.field("mClipBottomAmount") as? Number)?.toInt() ?: 0).coerceAtLeast(0)
-        val actualHeight = (view.call("getActualHeight") as? Number)?.toInt() ?: view.height
+        val actualHeight = (view.field("mActualHeight") as? Number)?.toInt()?.takeIf { it > 0 }
+            ?: (view.call("getActualHeight") as? Number)?.toInt()?.takeIf { it > 0 } ?: view.height
+        if (bounds.isEmpty) {
+            val width = (view.field("mActualWidth") as? Number)?.toInt()?.takeIf { it > 0 } ?: view.width
+            val left = if (view.call("isAlignedToRight") == true) view.width - width else 0
+            bounds.set(left, 0, left + width, actualHeight)
+        }
         val visibleBottom = (actualHeight - clipBottom).coerceAtMost(bounds.bottom)
         val visibleTop = clipTop.coerceAtLeast(bounds.top)
         if (alpha == 0 || bounds.isEmpty || visibleTop >= visibleBottom ||
-            radii == null || radii.size != 8 || radii.any { !it.isFinite() || it < 0f } ||
+            radii == null || radii.size < 8 || radii.any { !it.isFinite() || it < 0f } ||
             (row.call("isSummaryWithChildren") == true && row.field("mShowNoBackground") == true)) {
+            diagnostic("card geometry unavailable or hidden")
             ComposeLiquidGlass.stopCrystalView(view)
             return false
         }
@@ -152,7 +162,7 @@ object NotificationGlass {
             // the native card; the row's separate text/icons are still drawn later.
             val drawn = ComposeLiquidGlass.drawView(
                 view, canvas, bounds.left.toFloat(), bounds.top.toFloat(),
-                bounds.width().toFloat(), bounds.height().toFloat(), radii,
+                bounds.width().toFloat(), bounds.height().toFloat(), if (radii.size == 8) radii else radii.copyOf(8),
                 0f, 0x20000000, surface.style.copy(
                     crystal = true, overlay = false, edgeScale = 0.70f,
                     refraction = surface.style.refraction * 0.80f,

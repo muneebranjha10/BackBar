@@ -138,14 +138,7 @@ object InstallerDialogGlass {
 
     private fun update(decor: View) {
         val active = GlassConfig.installerDialogsActive
-        windows[decor]?.get()?.let { window ->
-            if (active && dimmed[decor] != true && window.attributes.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0) {
-                dimmed[decor] = true
-                window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            } else if (!active && dimmed.remove(decor) == true) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            }
-        }
+        // Keep the native modal dim and security affordances intact.
         applyFillColor(decor, active)
         val blur = blurs[decor] ?: return
         val background = decor.background

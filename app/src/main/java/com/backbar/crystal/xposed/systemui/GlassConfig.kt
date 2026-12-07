@@ -45,7 +45,7 @@ object GlassConfig {
         private set
     var media = PrefKeys.DEFAULT_MODULE
         private set
-    var shadeBackground = PrefKeys.DEFAULT_MODULE
+    var shadeBackground = false
         private set
     var notifications = false
         private set
@@ -176,7 +176,7 @@ object GlassConfig {
         private set
     var settingsAccentTint = PrefKeys.DEFAULT_SETTINGS_ACCENT_TINT / 100f
         private set
-    var installerDialogs = PrefKeys.DEFAULT_MODULE
+    var installerDialogs = false
         private set
     var installerDialogTint = PrefKeys.DEFAULT_INSTALLER_DIALOG_TINT / 100f
     var keyboard = PrefKeys.DEFAULT_MODULE
@@ -207,10 +207,10 @@ object GlassConfig {
         get() = isActive && media
 
     val shadeBackgroundActive: Boolean
-        get() = isActive && shadeBackground
+        get() = enabled && shadeBackground
 
     val notificationsActive: Boolean
-        get() = isActive && notifications
+        get() = enabled && notifications && ComposeLiquidGlass.isViewCaptureAvailable
 
     val headsUpActive: Boolean
         get() = isActive && headsUp
@@ -321,7 +321,7 @@ object GlassConfig {
         footer = ModulePrefs.boolean(PrefKeys.FOOTER, PrefKeys.DEFAULT_MODULE)
         brightness = ModulePrefs.boolean(PrefKeys.BRIGHTNESS, PrefKeys.DEFAULT_MODULE)
         media = ModulePrefs.boolean(PrefKeys.MEDIA, PrefKeys.DEFAULT_MODULE)
-        shadeBackground = ModulePrefs.boolean(PrefKeys.SHADE_BACKGROUND, PrefKeys.DEFAULT_MODULE)
+        shadeBackground = ModulePrefs.boolean(PrefKeys.SHADE_BACKGROUND, false)
         notifications = ModulePrefs.boolean(PrefKeys.NOTIFICATIONS, false)
         notificationTint = percent(PrefKeys.NOTIFICATION_TINT, PrefKeys.DEFAULT_NOTIFICATION_TINT)
         notificationFooterTint =
@@ -398,8 +398,8 @@ object GlassConfig {
         settingsCardTint = percent(PrefKeys.SETTINGS_CARD_TINT, PrefKeys.DEFAULT_SETTINGS_CARD_TINT)
         settingsIconTint = percent(PrefKeys.SETTINGS_ICON_TINT, PrefKeys.DEFAULT_SETTINGS_ICON_TINT)
         settingsAccentTint = percent(PrefKeys.SETTINGS_ACCENT_TINT, PrefKeys.DEFAULT_SETTINGS_ACCENT_TINT)
-        installerDialogs = ModulePrefs.boolean(PrefKeys.INSTALLER_DIALOGS, PrefKeys.DEFAULT_MODULE)
-        installerDialogTint = percent(PrefKeys.INSTALLER_DIALOG_TINT, PrefKeys.DEFAULT_INSTALLER_DIALOG_TINT)
+        installerDialogs = ModulePrefs.boolean(PrefKeys.INSTALLER_DIALOGS, false)
+        installerDialogTint = percent(PrefKeys.INSTALLER_DIALOG_TINT, 24f)
         keyboard = ModulePrefs.boolean(PrefKeys.KEYBOARD, PrefKeys.DEFAULT_MODULE)
         keyboardTint = percent(PrefKeys.KEYBOARD_TINT, PrefKeys.DEFAULT_KEYBOARD_TINT)
         keyboardKeyTint = percent(PrefKeys.KEYBOARD_KEY_TINT, PrefKeys.DEFAULT_KEYBOARD_KEY_TINT)

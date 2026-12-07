@@ -82,6 +82,28 @@ fun SettingsScreen(
                 ) { onOpen(page) }
             }
         }
+        item(key = "shade_background") {
+            GlassContainer(CardShape, dimmed.animateItem(), enabled = enabled) {
+                val page = GlassPage.BACKGROUND
+                SplitToggleRow(
+                    stringResource(page.title),
+                    stringResource(page.summary),
+                    state.settings.isOn(GlassToggle.SHADE_BACKGROUND),
+                    { viewModel.onToggle(GlassToggle.SHADE_BACKGROUND, it) }
+                ) { onOpen(page) }
+            }
+        }
+        item(key = "installer_dialog") {
+            GlassContainer(CardShape, dimmed.animateItem(), enabled = enabled) {
+                val page = GlassPage.INSTALLER_DIALOGS
+                SplitToggleRow(
+                    stringResource(page.title),
+                    stringResource(page.summary),
+                    state.settings.isOn(GlassToggle.INSTALLER_DIALOGS),
+                    { viewModel.onToggle(GlassToggle.INSTALLER_DIALOGS, it) }
+                ) { onOpen(page) }
+            }
+        }
         item(key = "launcher_popup") {
             GlassContainer(CardShape, dimmed.animateItem(), enabled = enabled) {
                 ToggleRow(

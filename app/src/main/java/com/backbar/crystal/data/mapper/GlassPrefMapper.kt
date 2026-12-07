@@ -46,7 +46,8 @@ object GlassPrefMapper {
 
     fun default(toggle: GlassToggle): Boolean = when (toggle) {
         GlassToggle.ENABLED -> PrefKeys.DEFAULT_ENABLED
-        GlassToggle.LAUNCHER_POPUP, GlassToggle.NOTIFICATIONS -> false
+        GlassToggle.LAUNCHER_POPUP, GlassToggle.NOTIFICATIONS,
+        GlassToggle.SHADE_BACKGROUND, GlassToggle.INSTALLER_DIALOGS -> false
         GlassToggle.LOCKSCREEN_NOTIFICATIONS, GlassToggle.LOCKSCREEN_SHORTCUTS, GlassToggle.LOCKSCREEN_CLOCK, GlassToggle.FINGERPRINT, GlassToggle.BOUNCER -> PrefKeys.DEFAULT_LOCKSCREEN
         else -> PrefKeys.DEFAULT_MODULE
     }

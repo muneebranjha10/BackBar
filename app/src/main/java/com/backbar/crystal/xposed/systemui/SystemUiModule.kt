@@ -19,13 +19,15 @@ object SystemUiModule {
         "WindowDimTracker" to WindowDimTracker::install,
         "DozeTracker" to DozeTracker::install,
         "BackGestureGlass" to BackGestureGlass::install,
-        "NotificationGlass" to NotificationGlass::installCrystal
+        "NotificationGlass" to NotificationGlass::installCrystal,
+        "ShadeGlass" to ShadeGlass::install
     )
 
     private val refreshers: List<() -> Unit> = listOf(
         CapturePacing::refresh,
         BackGestureGlass::refresh,
-        NotificationGlass::refreshCrystal
+        NotificationGlass::refreshCrystal,
+        ShadeGlass::refresh
     )
 
     fun claim(): Boolean = started.compareAndSet(false, true)
@@ -58,6 +60,7 @@ object SystemUiModule {
         }
         HookEnv.owner = ""
         CapturePacing.start(::refreshAll)
+        WindowBlurState.start(ShadeGlass::onBlurChanged)
         startReporter()
     }
 

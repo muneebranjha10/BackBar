@@ -126,6 +126,9 @@ object ComposeLiquidGlass : BackdropClient {
     val isAvailable: Boolean
         get() = BackdropCapture.isAvailable && localToScreen != null
 
+    val isViewCaptureAvailable: Boolean
+        get() = BackdropCapture.isAvailable
+
     private val light = FloatArray(2)
 
     private val localToScreen: Method? by lazy {

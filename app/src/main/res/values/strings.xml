@@ -100,8 +100,8 @@
     <string name="page_style_title">Glass style</string>
     <string name="page_style_summary">Default look for every surface</string>
 
-    <string name="mod_background">Background</string>
-    <string name="mod_background_summary">Scrim tint and blur behind the shade</string>
+    <string name="mod_background">Notification panel background</string>
+    <string name="mod_background_summary">Original GlassLayer shade transparency and blur</string>
     <string name="page_background_title">Shade background</string>
     <string name="mod_tiles">Tiles</string>
     <string name="mod_tiles_summary">Glass quick settings tiles</string>
@@ -182,8 +182,8 @@
     <string name="mod_settings_cards_summary">Glass cards and icons in Settings</string>
     <string name="page_settings_cards_title">Settings cards</string>
     <string name="group_settings_app">System apps</string>
-    <string name="mod_installer_dialogs">Installer dialogs</string>
-    <string name="mod_installer_dialogs_summary">Glass install and uninstall dialogs</string>
+    <string name="mod_installer_dialogs">Install and uninstall dialogs</string>
+    <string name="mod_installer_dialogs_summary">GlassLayer dialog material; scope Package Installer</string>
     <string name="page_installer_dialogs_title">Installer dialogs</string>
     <string name="level_installer_dialog_tint">Dialog tint</string>
     <string name="mod_keyboard">Keyboard</string>
