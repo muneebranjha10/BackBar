@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.View
+import android.view.MotionEvent
 import android.widget.Checkable
 import android.widget.Switch
 import android.animation.ValueAnimator
@@ -49,6 +50,7 @@ object NativeCrystalSwitch {
     private var discover = false
     private val hookedDraws = HashSet<Method>()
     private val discoveredTypes = HashSet<Class<*>>()
+    private val hookedTouches = HashSet<Method>()
     private var enabled: () -> Boolean = { false }
     private var remote: SharedPreferences? = null
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -122,6 +124,7 @@ object NativeCrystalSwitch {
         val canvasMethod: (Method) -> Boolean = { it.parameterTypes.contentEquals(arrayOf(Canvas::class.java)) }
         val outer = if (discover) type.findMethod("draw", canvasMethod)
             ?.takeIf { it.declaringClass.name in supportedNames } else null
+        if (discover) hookTouch(type)
         val method = outer ?: type.findMethod("onDraw", canvasMethod) ?: return 0
         if (method.declaringClass == View::class.java || !hookedDraws.add(method)) return 0
         val handle = method.intercept { chain ->
@@ -145,6 +148,22 @@ object NativeCrystalSwitch {
                     // Initial drawable bounds may be assigned by the stock draw itself.
                     val result = chain.proceed()
                     if (retried.put(view, true) == null) view.postInvalidateOnAnimation()
+                    return@intercept result
+                }
+                // Direct reuse of LiquidToggle in the Settings process. Only mask stock
+                // after the actual Compose component has completed a draw.
+                if (discover && SettingsComposeToggle.update(view, geometry.left, geometry.top,
+                        geometry.width, geometry.height)) {
+                    val save = canvas.save()
+                    nested.set(true)
+                    val result = try {
+                        canvas.clipOutRect(geometry.stockLeft, geometry.stockTop, geometry.stockRight, geometry.stockBottom)
+                        chain.proceed()
+                    } finally {
+                        nested.remove()
+                        canvas.restoreToCount(save)
+                    }
+                    diagnostic(view, "original LiquidToggle Compose active")
                     return@intercept result
                 }
                 // Record the replacement before touching the stock canvas. If initialization
@@ -176,6 +195,19 @@ object NativeCrystalSwitch {
         return 1
     }
 
+    private fun hookTouch(type: Class<*>) {
+        val method = type.findMethod("onTouchEvent") {
+            it.parameterTypes.contentEquals(arrayOf(MotionEvent::class.java))
+        } ?: return
+        if (method.declaringClass == View::class.java || !hookedTouches.add(method)) return
+        if (method.intercept { chain ->
+            val view = chain.thisObject as? View ?: return@intercept chain.proceed()
+            val event = chain.args.firstOrNull() as? MotionEvent ?: return@intercept chain.proceed()
+            if (active && supported(view) && SettingsComposeToggle.touch(view, event)) true
+            else chain.proceed()
+        } == null) hookedTouches.remove(method)
+    }
+
     private fun prepare(view: View, geometry: Geometry): RenderNode? {
         if (view.width <= 0 || view.height <= 0) return null
         val node = recordings.getOrPut(view) { RenderNode("LiquidBarSwitch") }
@@ -185,12 +217,15 @@ object NativeCrystalSwitch {
         return if (ok) node else null
     }
 
+    internal fun directSettingsEnabled(): Boolean = discover && active
+
     fun refresh() {
         main.post {
             active = runCatching(enabled).getOrDefault(false)
             report("preference refresh active=$active")
             seen.keys.toList().forEach { it.invalidate() }
             if (!active) {
+                if (discover) SettingsComposeToggle.clear()
                 states.values.forEach { it.dispose() }; states.clear()
                 recordings.values.forEach { it.discardDisplayList() }; recordings.clear()
             }
@@ -303,6 +338,7 @@ object NativeCrystalSwitch {
                 override fun onViewDetachedFromWindow(v: View) {
                     states.remove(v)?.dispose()
                     recordings.remove(v)?.discardDisplayList()
+                    if (discover) SettingsComposeToggle.remove(v)
                     v.removeOnAttachStateChangeListener(this)
                 }
             })
