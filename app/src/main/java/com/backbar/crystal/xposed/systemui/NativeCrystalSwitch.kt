@@ -17,6 +17,7 @@ import android.view.View
 import android.view.MotionEvent
 import android.widget.Checkable
 import android.widget.Switch
+import android.widget.TextView
 import android.animation.ValueAnimator
 import com.backbar.crystal.ui.components.liquid.ToggleSpec
 import com.backbar.crystal.ui.theme.DarkPalette
@@ -101,7 +102,10 @@ object NativeCrystalSwitch {
                             hookDraw(widget.javaClass)
                             report("Preference bound " + widget.javaClass.name)
                         }
-                        if (active) widget.invalidate()
+                        if (active) {
+                            SettingsToggleLayout.request(widget)
+                            widget.invalidate()
+                        }
                     }
                 }
             count += View::class.java.hookAllAfter("onAttachedToWindow") { chain, _ ->
@@ -112,6 +116,7 @@ object NativeCrystalSwitch {
                     report("Attached widget ${view.javaClass.name}; supported=${supported(view)}")
                     if (supported(view)) hookDraw(view.javaClass)
                 }
+                if (active && supported(view)) SettingsToggleLayout.request(view)
             }
         }
         return count
@@ -142,6 +147,7 @@ object NativeCrystalSwitch {
                     diagnostic(view, "unsupported canvas or scroll offset")
                     return@intercept chain.proceed()
                 }
+                if (discover) SettingsToggleLayout.request(view)
                 val geometry = Guard.run("NativeCrystalSwitch.geometry", null) { geometry(view) }
                 if (geometry == null) {
                     diagnostic(view, "waiting for compatible drawable bounds")
@@ -152,8 +158,8 @@ object NativeCrystalSwitch {
                 }
                 // Direct reuse of LiquidToggle in the Settings process. Only mask stock
                 // after the actual Compose component has completed a draw.
-                if (discover && SettingsComposeToggle.update(view, geometry.left, geometry.top,
-                        geometry.width, geometry.height)) {
+                if (discover && runCatching { SettingsComposeToggle.update(view, geometry.left, geometry.top,
+                        geometry.width, geometry.height) }.getOrDefault(false)) {
                     val save = canvas.save()
                     nested.set(true)
                     val result = try {
@@ -223,9 +229,15 @@ object NativeCrystalSwitch {
         main.post {
             active = runCatching(enabled).getOrDefault(false)
             report("preference refresh active=$active")
-            seen.keys.toList().forEach { it.invalidate() }
+            seen.keys.toList().forEach { view ->
+                if (discover && active && view.isAttachedToWindow) SettingsToggleLayout.request(view)
+                view.invalidate()
+            }
             if (!active) {
-                if (discover) SettingsComposeToggle.clear()
+                if (discover) {
+                    runCatching { SettingsComposeToggle.clear() }
+                    SettingsToggleLayout.clear()
+                }
                 states.values.forEach { it.dispose() }; states.clear()
                 recordings.values.forEach { it.discardDisplayList() }; recordings.clear()
             }
@@ -312,12 +324,21 @@ object NativeCrystalSwitch {
             diagnostic(view, "native switch too small")
             return null
         }
-        val width = minOf(available.width().toFloat(), ToggleSpec.TRACK_W*density,
-            available.height()*ToggleSpec.TRACK_W/ToggleSpec.TRACK_H)
+        // In Settings the stock drawable is only a mask, not the sizing authority.
+        // A label-free switch reserves space independently of Samsung's mSwitchWidth.
+        val fullSize = discover && SettingsToggleLayout.isLabelFree(view)
+        val maxWidth = if (fullSize) view.width.toFloat() else available.width().toFloat()
+        val maxHeight = if (fullSize) view.height.toFloat() else available.height().toFloat()
+        val width = minOf(maxWidth, ToggleSpec.TRACK_W*density,
+            maxHeight*ToggleSpec.TRACK_W/ToggleSpec.TRACK_H)
         val height = width * ToggleSpec.TRACK_H / ToggleSpec.TRACK_W
-        val left = if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL)
-            available.left.toFloat() else available.right-width
-        val top = (available.top+available.bottom-height)/2f
+        val left = if (fullSize) (view.width-width)/2f
+            else if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) available.left.toFloat()
+            else available.right-width
+        val top = if (fullSize) (view.height-height)/2f else (available.top+available.bottom-height)/2f
+        if (fullSize && width >= ToggleSpec.TRACK_W*density-1f) {
+            diagnostic(view, "full 64x28dp layout")
+        }
         return Geometry(left, top, width, height, mask.left.toFloat(), mask.top.toFloat(),
             mask.right.toFloat(), mask.bottom.toFloat())
     }
@@ -351,12 +372,12 @@ object NativeCrystalSwitch {
         val base = if (Color.alpha(resolved) > 0) ColorUtils.setAlphaComponent(resolved, 255)
             else if (night) Color.BLACK else Color.WHITE
         val track = runCatching {
-            val palette = if (night) DarkPalette else LightPalette
+            val palette = if (discover || night) DarkPalette else LightPalette
             lerp(palette.toggleTrack, palette.toggleOn, fraction).toArgb()
         }.getOrElse {
             // Host Compose libraries may differ; use the same endpoint colors.
-            ColorUtils.blendARGB(if (night) 0x5C787880 else 0x33787878,
-                if (night) 0xFF8397B8.toInt() else 0xFF34C759.toInt(), fraction)
+            ColorUtils.blendARGB(if (discover || night) 0x5C787880 else 0x33787878,
+                if (discover || night) 0xFF8397B8.toInt() else 0xFF34C759.toInt(), fraction)
         }
         val opacity = if (view.isEnabled) 1f else .38f
         paint.color = track

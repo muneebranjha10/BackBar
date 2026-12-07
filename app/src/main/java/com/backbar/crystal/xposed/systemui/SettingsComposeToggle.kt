@@ -54,7 +54,6 @@ internal object SettingsComposeToggle {
     private val entries = WeakHashMap<View, Entry>()
     private val failures = WeakHashMap<View, Boolean>()
     private val pending = WeakHashMap<View, Boolean>()
-    private val resized = WeakHashMap<View, Reservation>()
     private var unavailable = false
     private var session: Session? = null
 
@@ -122,8 +121,6 @@ internal object SettingsComposeToggle {
         }
     }
 
-    private data class Reservation(val width: Int, val minimum: Int)
-
     fun update(host: View, left: Float, top: Float, width: Float, height: Float): Boolean {
         if (unavailable || failures.containsKey(host) || !host.isAttachedToWindow ||
             host !is Checkable || !host.isHardwareAccelerated) return false
@@ -131,28 +128,8 @@ internal object SettingsComposeToggle {
         val density = host.resources.displayMetrics.density
         val w = (ToggleSpec.TRACK_W*density).roundToInt()
         val h = (ToggleSpec.TRACK_H*density).roundToInt()
-        if (host.width < w) {
-            // Samsung switch-only widgets are often 48dp wide. Reserve 64dp, only
-            // for a label-free widget whose parent can accommodate the wider view.
-            val lp = host.layoutParams
-            if (host is TextView && host.text.isNullOrEmpty() && lp != null &&
-                lp.width != ViewGroup.LayoutParams.MATCH_PARENT && parent.width >= w &&
-                !resized.containsKey(host) && pending.put(host, true) == null) {
-                host.post {
-                    pending.remove(host)
-                    if (unavailable || failures.containsKey(host) || !host.isAttachedToWindow ||
-                        !NativeCrystalSwitch.directSettingsEnabled()) return@post
-                    val current = host.layoutParams ?: return@post
-                    resized[host] = Reservation(current.width, host.minimumWidth)
-                    host.minimumWidth = w
-                    if (current.width >= 0) current.width = maxOf(current.width, w)
-                    host.layoutParams = current
-                    host.requestLayout()
-                    host.invalidate()
-                }
-            }
-            return false
-        }
+        // Layout reservation is managed independently, including the native fallback.
+        if (host.width < w) return false
         if (host.height < h) return false
         // Preserve exact dp size; align within the original accessible hit area.
         val x = (left+width/2f-w/2f).coerceIn(0f,(host.width-w).toFloat())
@@ -295,16 +272,12 @@ internal object SettingsComposeToggle {
             runCatching { e.parent.overlay.remove(e.frame) }
             runCatching { e.owner.end() }
         }
-        resized.remove(host)?.let { old ->
-            host.minimumWidth = old.minimum
-            host.layoutParams?.let { it.width=old.width; host.layoutParams=it }
-        }
         host.invalidate()
         if (entries.isEmpty()) { session?.close(); session=null }
     }
 
     fun clear() {
-        (entries.keys.toList()+resized.keys.toList()).distinct().forEach { remove(it) }
+        entries.keys.toList().forEach { remove(it) }
         pending.clear()
         failures.clear()
     }
