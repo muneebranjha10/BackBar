@@ -1,4 +1,5 @@
 name: LiquidBar debug APK
+run-name: LiquidBar APK · ${{ github.sha }}
 on:
   workflow_dispatch:
   push:
