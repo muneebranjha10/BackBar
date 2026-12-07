@@ -6,5 +6,7 @@ data class LiquidGlassStyle(
     val rim: Float = 1f,
     val shadow: Float = 1f,
     val overlay: Boolean = false,
-    val crystal: Boolean = false
+    val crystal: Boolean = false,
+    val edgeScale: Float = 1f,
+    val rimWidthScale: Float = 1f
 )

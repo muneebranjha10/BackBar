@@ -57,8 +57,8 @@ object LauncherPopupGlass {
     @Suppress("DEPRECATION")
     private fun prepare(popup: ViewGroup, screen: View?) {
         val target = popup.field("quickOptionContainer") as? View ?: return
-        val background = target.background ?: return
-        if (background is CrystalBackground) return
+        val current = target.background ?: return
+        val background = if (current is CrystalBackground) current.stock else current
         val utils = popup.field("backgroundUtils") ?: return
         val host = screen ?: return
         val display = host.display ?: return
@@ -79,13 +79,21 @@ object LauncherPopupGlass {
         val frame = BackdropFrame(bitmap, Rect(0, 0, size.x, size.y), sx)
         val wrapper = CrystalBackground(target, background, frame)
         target.background = wrapper
+        target.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) {
+                v.removeOnAttachStateChangeListener(this)
+                if (v.background === wrapper) v.background = background
+                wrapper.release()
+            }
+        })
         // Native child content, arrow, clipping, touch and animations stay untouched.
         // The original drawable is still used whenever the GPU renderer cannot draw.
     }
 
     private class CrystalBackground(
         view: View,
-        private val stock: Drawable,
+        val stock: Drawable,
         private val frame: BackdropFrame
     ) : Drawable() {
         private val viewRef = WeakReference(view)
@@ -140,7 +148,10 @@ object LauncherPopupGlass {
                 try {
                     canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
                     renderer.drawDirect(canvas, path, frame, frame.bitmap, left, top, width, height,
-                        radii, Color.TRANSPARENT, LiquidGlassStyle(crystal = true),
+                        radii, 0x12000000, LiquidGlassStyle(
+                            refraction = 0.46f, reflection = 1.6f, rim = 1.65f,
+                            shadow = 0.7f, crystal = true, edgeScale = 0.45f, rimWidthScale = 1.4f
+                        ),
                         drawAlpha / 255f, screenScaleX = scaleX, screenScaleY = scaleY)
                 } finally {
                     canvas.restoreToCount(save)
@@ -148,6 +159,8 @@ object LauncherPopupGlass {
             }
             if (!drawn) stock.draw(canvas)
         }
+
+        fun release() { renderer.release() }
 
         override fun onBoundsChange(bounds: Rect) { stock.bounds = bounds }
         override fun getPadding(padding: Rect): Boolean = stock.getPadding(padding)

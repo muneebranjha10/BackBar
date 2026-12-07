@@ -18,8 +18,8 @@ android {
         applicationId = "com.backbar.crystal"
         minSdk = 36
         targetSdk = 37
-        versionCode = 12
-        versionName = "1.2.0-beta"
+        versionCode = 13
+        versionName = "1.2.1-beta"
     }
 
     val keystorePropertiesFile = rootProject.file("keystore.properties")

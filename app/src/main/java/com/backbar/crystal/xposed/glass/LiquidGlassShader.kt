@@ -131,7 +131,8 @@ object LiquidGlassShader {
         lightY: Float = GlassLight.defaultY
     ) {
         shader.setFloatUniform("lightDir", lightX, lightY)
-        val base = (minOf(width, height) * REFRACTION_RATIO).coerceAtMost(MAX_EDGE_PX * resolution)
+        val base = (minOf(width, height) * REFRACTION_RATIO).coerceAtMost(MAX_EDGE_PX * resolution) *
+            style.edgeScale.coerceIn(0.15f, 1f)
         shader.setFloatUniform("origin", originX, originY)
         shader.setFloatUniform("size", width, height)
         val topLeft = radii[0].coerceAtLeast(0f)
@@ -145,7 +146,7 @@ object LiquidGlassShader {
         shader.setFloatUniform("dispersion", if (style.crystal) 0.035f else DISPERSION)
         shader.setFloatUniform("rim", style.rim)
         shader.setFloatUniform("overlay", if (style.overlay) 1f else 0f)
-        shader.setFloatUniform("rimWidth", ((if (style.crystal) 1.6f else RIM_WIDTH) * resolution).coerceAtLeast(1f))
+        shader.setFloatUniform("rimWidth", ((if (style.crystal) 1.6f else RIM_WIDTH) * resolution * style.rimWidthScale).coerceAtLeast(1f))
         shader.setFloatUniform("reflection", style.reflection)
         shader.setFloatUniform("shadow", style.shadow * (if (style.crystal) 0.35f else 1f))
         shader.setFloatUniform("saturation", if (style.crystal) 1f else SATURATION)
