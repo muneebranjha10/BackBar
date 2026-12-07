@@ -16,7 +16,7 @@
     <string name="restart_failed">Root access needed, restart manually</string>
     <string name="tile_label">Liquid glass</string>
     <string name="onboarding_welcome">BackBar</string>
-    <string name="onboarding_summary">A few checks and your system turns to glass.</string>
+    <string name="onboarding_summary">A few checks to enable the BackBar gesture effect.</string>
     <string name="onboarding_framework">Xposed framework</string>
     <string name="onboarding_framework_missing">Install LSPosed or Vector and enable BackBar</string>
     <string name="onboarding_scope_missing">Add System UI to the module scope</string>
@@ -33,8 +33,8 @@
     <string name="safe_mode_title">Glass paused</string>
     <string name="safe_mode_summary">SystemUI kept restarting, so glass was turned off. Restart to load it again.</string>
 
-    <string name="master_title">Liquid glass</string>
-    <string name="master_summary">Turn system surfaces into glass</string>
+    <string name="master_title">Enable BackBar</string>
+    <string name="master_summary">Crystal glass for the back gesture indicator</string>
     <string name="page_enabled">Enabled</string>
     <string name="option_switch_press">Press effect</string>
     <string name="option_switch_press_summary">Thumb swells into a lens on tap</string>
@@ -161,7 +161,7 @@
     <string name="page_dialogs_title">System dialogs</string>
     <string name="mod_toasts">Toasts</string>
     <string name="mod_back_gesture">Back gesture</string>
-    <string name="mod_back_gesture_summary">Glass back arrow pill</string>
+    <string name="mod_back_gesture_summary">Live crystal refraction and reflective edges</string>
     <string name="page_back_gesture_title">Back gesture indicator</string>
     <string name="level_back_gesture_tint">Indicator tint</string>
     <string name="mod_toasts_summary">Glass toast messages</string>

@@ -6,7 +6,7 @@ A Samsung SystemUI LSPosed module based on [GlassLayer v1.4.0](https://github.co
 - Existing GPU RuntimeShader live refraction, transparent tint, zero blur, rim highlights and subtle dispersion.
 - Cropped background sampling and display-vsync invalidation targeting up to 120 Hz; thermal and battery caps remain active.
 - Stock fallback when capture is missing, stale, self-including or unavailable.
-- SystemUI-only scope, distinct package com.backbar.crystal. The inherited settings UI may display controls for other surfaces; their hooks are not installed.
+- SystemUI-only scope, distinct package com.backbar.crystal. The settings home only exposes BackBar's active back-gesture switch and dedicated material controls. Unrelated surfaces and unsupported tint/blur controls are hidden. Status and credits remain available.
 
 ## Build and test
 

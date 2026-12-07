@@ -223,7 +223,8 @@ enum class GlassPage(
         GlassToggle.BACK_GESTURE,
         GlassSurface.BACK_GESTURE,
         true,
-        listOf(GlassLevel.BACK_GESTURE_TINT)
+        emptyList(),
+        listOf(StyleParam.REFRACTION, StyleParam.REFLECTION, StyleParam.RIM, StyleParam.SHADOW)
     ),
     TOASTS(
         R.string.mod_toasts,

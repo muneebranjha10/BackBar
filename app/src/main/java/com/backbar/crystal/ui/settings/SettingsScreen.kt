@@ -60,38 +60,15 @@ fun SettingsScreen(
         item(key = "master") {
             MasterCard(enabled) { viewModel.onToggle(GlassToggle.ENABLED, it) }
         }
-        item(key = "tiles") {
-            HomeTiles(
-                settings = state.settings,
-                enabled = enabled,
-                onOpenStyle = { onOpen(GlassPage.STYLE) },
-                onOpenPerformance = { onOpen(GlassPage.PERFORMANCE) },
-                modifier = dimmed.animateItem()
-            )
-        }
-        ModGroup.entries.forEach { group ->
-            item(key = "label_${group.name}") { SectionLabel(stringResource(group.title), Modifier.animateItem(), group.icon) }
-            item(key = "group_${group.name}") {
-                GlassContainer(CardShape, dimmed.animateItem(), enabled = enabled) {
-                    group.pages.forEachIndexed { index, page ->
-                        if (index > 0) RowDivider()
-                        val toggle = page.toggle ?: return@forEachIndexed
-                        if (page.hasSettings) {
-                            SplitToggleRow(
-                                stringResource(page.title),
-                                stringResource(page.summary),
-                                state.settings.isOn(toggle),
-                                { viewModel.onToggle(toggle, it) }
-                            ) { onOpen(page) }
-                        } else {
-                            ToggleRow(
-                                stringResource(page.title),
-                                stringResource(page.summary),
-                                state.settings.isOn(toggle)
-                            ) { viewModel.onToggle(toggle, it) }
-                        }
-                    }
-                }
+        item(key = "backbar") {
+            GlassContainer(CardShape, dimmed.animateItem(), enabled = enabled) {
+                val page = GlassPage.BACK_GESTURE
+                SplitToggleRow(
+                    stringResource(page.title),
+                    stringResource(page.summary),
+                    state.settings.isOn(GlassToggle.BACK_GESTURE),
+                    { viewModel.onToggle(GlassToggle.BACK_GESTURE, it) }
+                ) { onOpen(page) }
             }
         }
     }
