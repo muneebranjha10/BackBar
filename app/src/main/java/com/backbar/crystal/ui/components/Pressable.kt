@@ -3,6 +3,7 @@ package com.backbar.crystal.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,8 +21,8 @@ fun Modifier.pressable(role: Role, onClick: () -> Unit): Modifier {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val overlay by animateFloatAsState(if (pressed) PRESSED_ALPHA else 0f, tween(PRESS_MS), label = "press")
-    val scale by animateFloatAsState(if (pressed) .975f else 1f,
-        spring(dampingRatio = .66f, stiffness = 520f), label = "floatingPress")
+    val scale by animateFloatAsState(if (pressed) .965f else 1f,
+        if (pressed) tween(90, easing = CubicBezierEasing(.2f,.7f,.25f,1f)) else spring(dampingRatio = .68f, stiffness = 260f), label = "floatingPress")
     val ink = OnInk
     return this
         .graphicsLayer { scaleX = scale; scaleY = scale }

@@ -1,9 +1,13 @@
 package com.backbar.crystal.ui.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
 import com.backbar.crystal.ui.theme.Surface
 import com.kyant.backdrop.Backdrop
@@ -13,38 +17,54 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
+import kotlin.math.roundToInt
+
+private class CardCache {
+    var radius = -1f
+    var density = -1f
+    var drawable: RootedGlassCard? = null
+    fun obtain(d: Float, r: Float, raised: Boolean): RootedGlassCard {
+        if (drawable == null || radius != r || density != d) {
+            radius = r; density = d
+            drawable = RootedGlassCard(d, r, raised)
+        }
+        return checkNotNull(drawable)
+    }
+}
 
 @Composable
-fun Modifier.glass(
-    backdrop: Backdrop,
-    shape: Shape,
-    tint: (() -> Color)? = null,
-    frosted: Boolean = false,
-    exported: LayerBackdrop? = null
-): Modifier {
+fun Modifier.glass(backdrop: Backdrop, shape: Shape, tint: (() -> Color)? = null,
+    frosted: Boolean = false, exported: LayerBackdrop? = null): Modifier {
+    val cache = remember(shape, tint != null) { CardCache() }
     val surface = Surface
-    val surfaceTint = tint ?: { surface }
     return drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
         effects = {
-            vibrancy()
-            if (!frosted) {
-                lens(5.dp.toPx(), 8.dp.toPx(), chromaticAberration = true)
-            }
             if (frosted) {
-                blur(FROST_BLUR.toPx())
-                lens(FROST_REFRACTION.toPx(), FROST_REFRACTION.toPx() * 2f, depthEffect = true)
+                vibrancy()
+                blur(4.dp.toPx())
+                lens(16.dp.toPx(), 32.dp.toPx(), depthEffect = true)
             }
         },
-        highlight = { Highlight.Default.copy(alpha = RIM_ALPHA) },
+        highlight = { Highlight.Default.copy(alpha = if (frosted) .5f else 0f) },
         exportedBackdrop = exported,
         onDrawSurface = {
-            drawRect(surfaceTint())
+            if (frosted) drawRect(tint?.invoke() ?: surface)
+            else {
+                val outline = shape.createOutline(size, layoutDirection, this)
+                val radius = when (outline) {
+                    is Outline.Rounded -> outline.roundRect.topLeftCornerRadius.x / density
+                    else -> 0f
+                }
+                val drawable = cache.obtain(density, radius, tint != null)
+                val w = size.width.roundToInt()
+                val h = size.height.roundToInt()
+                if (drawable.bounds.width() != w || drawable.bounds.height() != h)
+                    drawable.setBounds(0, 0, w, h)
+                drawIntoCanvas { drawable.draw(it.nativeCanvas) }
+                tint?.let { drawRect(it().copy(alpha = .10f)) }
+            }
         }
     )
 }
-
-private const val RIM_ALPHA = 0.78f
-private val FROST_BLUR = 4.dp
-private val FROST_REFRACTION = 16.dp

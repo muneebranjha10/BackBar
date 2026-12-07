@@ -26,7 +26,7 @@ fun MeshBackground(modifier: Modifier = Modifier) {
     }
 }
 
-private const val DARK_STRENGTH = 0.48f
+private const val DARK_STRENGTH = 0f
 private const val LIGHT_STRENGTH = 0.9f
 
 private const val GLOW_SHADER = """

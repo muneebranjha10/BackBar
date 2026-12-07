@@ -31,22 +31,25 @@ fun PageScaffold(
     BackdropScreen(
         content = {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (onBack != null) GlassIconButton(R.drawable.ic_back, onBack,
-                        size = 40.dp, description = stringResource(R.string.action_back))
-                    Column(Modifier.weight(1f)) {
-                        Text("S23_HYPE  •  CRYSTAL ENGINE", color = Accent, style = MaterialTheme.typography.labelSmall)
-                        Text(title, color = OnInk, style = MaterialTheme.typography.headlineSmall,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color.Black)
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                        if (onBack != null) GlassIconButton(R.drawable.ic_back, onBack,
+                            size = 44.dp, description = stringResource(R.string.action_back))
                     }
-                    actions()
+                    Text(title, color = OnInk, style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Box(Modifier.widthIn(min = 44.dp), contentAlignment = Alignment.CenterEnd) {
+                        Row { actions() }
+                    }
                 }
                 Spacer(Modifier.height(3.dp))
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(11.dp)) {
                     if (pinned != null) item(key = "preview") { pinned() }
                     content()
                 }
