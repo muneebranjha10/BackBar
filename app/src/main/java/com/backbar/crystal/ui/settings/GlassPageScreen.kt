@@ -255,6 +255,14 @@ fun GlassPageScreen(page: GlassPage, viewModel: SettingsViewModel, onBack: () ->
             }
         }
         if (page == GlassPage.PERFORMANCE) {
+            item(key = "adaptive_preset") {
+                GlassContainer(CardShape, Modifier.fillMaxWidth().animateItem()) {
+                    ChoiceRow(
+                        stringResource(R.string.optimizer_apply),
+                        stringResource(R.string.optimizer_apply_summary)
+                    ) { viewModel.applyOptimizerPreset() }
+                }
+            }
             item(key = "performance_hero") {
                 PerformanceHero(settings.performance, settings.batterySaver, dimmed.animateItem())
             }

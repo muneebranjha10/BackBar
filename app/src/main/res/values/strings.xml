@@ -60,8 +60,8 @@
     <string name="performance_ultra">Ultra saver</string>
     <string name="performance_ultra_summary">Up to 15 fps, glass may trail fast motion</string>
     <string name="section_battery_saver">In battery saver</string>
-    <string name="page_performance">Performance</string>
-    <string name="page_performance_summary">How often glass refreshes</string>
+    <string name="page_performance">Liquid Glass Optimizer</string>
+    <string name="page_performance_summary">Manage rendering frame rates, battery and heat</string>
     <string name="tile_style_value">Blur %1$d%%</string>
     <string name="tile_performance_value">%1$s · %2$d fps</string>
     <string name="performance_hero_fps">Up to %1$d fps</string>
@@ -349,4 +349,8 @@
     <string name="support_url" translatable="false">https://buymeacoffee.com/drdisagree</string>
     <string name="launcher_popup_title">One UI Home popup (beta)</string>
     <string name="launcher_popup_summary">Crystal app long-press menu. Scope One UI Home in LSPosed, then restart launcher.</string>
+    <string name="optimizer_title">Liquid Glass Optimizer</string>
+    <string name="optimizer_subtitle">Frame pacing and thermal protection</string>
+    <string name="optimizer_apply">Apply adaptive preset</string>
+    <string name="optimizer_apply_summary">Display refresh rate in normal use; 30 FPS capture cap when hot or in battery saver</string>
 </resources>

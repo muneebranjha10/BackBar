@@ -27,6 +27,8 @@ object BackdropCapture {
     private val clients: MutableSet<BackdropClient> = Collections.newSetFromMap(WeakHashMap())
     private val mainHandler = Handler(Looper.getMainLooper())
     private val inFlight = AtomicBoolean(false)
+    private val urgentQueued = AtomicBoolean(false)
+    private var lastRequestAt = Long.MIN_VALUE
 
     @Volatile
     private var inFlightSince = 0L
@@ -53,13 +55,16 @@ object BackdropCapture {
 
     fun captureNow() {
         val worker = handler ?: return
-        worker.post {
+        if (!urgentQueued.compareAndSet(false, true)) return
+        val posted = worker.post {
+            urgentQueued.set(false)
             Guard.run(TAG, Unit) {
                 if (inFlight.get()) return@run
                 val snapshot = synchronized(clients) { clients.toList() }
                 if (snapshot.isNotEmpty()) captureFor(snapshot)
             }
         }
+        if (!posted) urgentQueued.set(false)
     }
 
     fun unregister(client: BackdropClient) {
@@ -92,6 +97,7 @@ object BackdropCapture {
         val snapshot = synchronized(clients) { clients.toList() }
 
         if (snapshot.isEmpty()) {
+            lastRequestAt = Long.MIN_VALUE
             return -1L
         }
 
@@ -173,6 +179,9 @@ object BackdropCapture {
             }
         }
         val startedAt = SystemClock.uptimeMillis()
+        // Both periodic and urgent captures share a frame budget.
+        if (lastRequestAt != Long.MIN_VALUE && startedAt - lastRequestAt < frameIntervalMs) return
+        lastRequestAt = startedAt
         inFlightSince = startedAt
         inFlight.set(true)
         val captureScale = scale.coerceIn(MIN_SCALE, MAX_SCALE)

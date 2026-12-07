@@ -60,6 +60,15 @@ fun SettingsScreen(
         item(key = "master") {
             MasterCard(enabled) { viewModel.onToggle(GlassToggle.ENABLED, it) }
         }
+        item(key = "optimizer") {
+            GlassContainer(CardShape, Modifier.fillMaxWidth().animateItem()) {
+                ChoiceRow(
+                    stringResource(R.string.optimizer_title),
+                    stringResource(modeTitle(state.settings.performance)) + " · " +
+                        stringResource(R.string.optimizer_subtitle)
+                ) { onOpen(GlassPage.PERFORMANCE) }
+            }
+        }
         item(key = "backbar") {
             GlassContainer(CardShape, dimmed.animateItem(), enabled = enabled) {
                 val page = GlassPage.BACK_GESTURE
