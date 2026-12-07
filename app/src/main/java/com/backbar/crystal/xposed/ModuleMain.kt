@@ -4,6 +4,9 @@ import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.apps.AppModule
 import com.backbar.crystal.xposed.launcher.LauncherPopupGlass
 import com.backbar.crystal.xposed.systemui.SystemUiModule
+import com.backbar.crystal.xposed.systemui.NativeCrystalSwitch
+import com.backbar.crystal.data.source.PrefKeys
+import com.backbar.crystal.xposed.prefs.ModulePrefs
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
@@ -37,6 +40,19 @@ class ModuleMain : XposedModule() {
                 if (!LauncherPopupGlass.claim()) return
                 HookEnv.init(this, param.classLoader)
                 LauncherPopupGlass.start(param.applicationInfo)
+                NativeCrystalSwitch.install {
+                    ModulePrefs.boolean(PrefKeys.ENABLED, false) &&
+                        ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false)
+                }
+                ModulePrefs.addListener { NativeCrystalSwitch.refresh() }
+            }
+            else -> {
+                // Only packages explicitly selected by the user in LSPosed reach this path.
+                if (param.packageName == "android" || param.packageName == "com.backbar.crystal" ||
+                    param.applicationInfo?.uid == 1000 && param.packageName != "com.android.settings") return
+                if (processName != null && processName != param.packageName) return
+                HookEnv.init(this, param.classLoader)
+                NativeCrystalSwitch.startStandalone()
             }
         }
     }

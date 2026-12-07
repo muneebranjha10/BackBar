@@ -18,12 +18,14 @@ object SystemUiModule {
         "DisplayRootTracker" to DisplayRootTracker::install,
         "WindowDimTracker" to WindowDimTracker::install,
         "DozeTracker" to DozeTracker::install,
-        "BackGestureGlass" to BackGestureGlass::install
+        "BackGestureGlass" to BackGestureGlass::install,
+        "NativeCrystalSwitch" to { NativeCrystalSwitch.install { GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false) } }
     )
 
     private val refreshers: List<() -> Unit> = listOf(
         CapturePacing::refresh,
-        BackGestureGlass::refresh
+        BackGestureGlass::refresh,
+        NativeCrystalSwitch::refresh
     )
 
     fun claim(): Boolean = started.compareAndSet(false, true)

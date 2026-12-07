@@ -44,9 +44,12 @@ internal class KyantThumb {
     ) {
         if (width <= 0f || height <= 0f) return
         val margin = height
-        record(-margin, -margin, width + margin * 2f, height + margin * 2f) { recording ->
-            fillPaint.color = ColorUtils.setAlphaComponent(trackColor, OPAQUE)
-            recording.drawRoundRect(margin, margin, margin + width, margin + height, height / 2f, height / 2f, fillPaint)
+        if (press > VISIBLE_PRESS) {
+            record(-margin, -margin, width + margin * 2f, height + margin * 2f) { recording ->
+                recording.drawColor(surfaceColor.opaque())
+                fillPaint.color = ColorUtils.setAlphaComponent(trackColor, OPAQUE)
+                recording.drawRoundRect(margin, margin, margin + width, margin + height, height / 2f, height / 2f, fillPaint)
+            }
         }
         val padding = PADDING_DP * density
         val thumbHeight = height - padding * 2f

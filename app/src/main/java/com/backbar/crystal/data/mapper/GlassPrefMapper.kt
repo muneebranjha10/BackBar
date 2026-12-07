@@ -24,7 +24,7 @@ object GlassPrefMapper {
         GlassToggle.BOUNCER -> PrefKeys.BOUNCER
         GlassToggle.VOLUME -> PrefKeys.VOLUME
         GlassToggle.POWER_MENU -> PrefKeys.POWER_MENU
-        GlassToggle.SWITCHES -> PrefKeys.SWITCHES
+        GlassToggle.SWITCHES -> PrefKeys.CRYSTAL_SWITCHES
         GlassToggle.SLIDERS -> PrefKeys.SLIDERS
         GlassToggle.BUTTONS -> PrefKeys.BUTTONS
         GlassToggle.VOLUME_PANEL -> PrefKeys.VOLUME_PANEL
@@ -46,7 +46,7 @@ object GlassPrefMapper {
 
     fun default(toggle: GlassToggle): Boolean = when (toggle) {
         GlassToggle.ENABLED -> PrefKeys.DEFAULT_ENABLED
-        GlassToggle.LAUNCHER_POPUP, GlassToggle.NOTIFICATIONS,
+        GlassToggle.SWITCHES, GlassToggle.LAUNCHER_POPUP, GlassToggle.NOTIFICATIONS,
         GlassToggle.SHADE_BACKGROUND, GlassToggle.INSTALLER_DIALOGS -> false
         GlassToggle.LOCKSCREEN_NOTIFICATIONS, GlassToggle.LOCKSCREEN_SHORTCUTS, GlassToggle.LOCKSCREEN_CLOCK, GlassToggle.FINGERPRINT, GlassToggle.BOUNCER -> PrefKeys.DEFAULT_LOCKSCREEN
         else -> PrefKeys.DEFAULT_MODULE

@@ -58,6 +58,11 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             RootedMenuRow("Back gesture", "Crystal glass and refraction", R.drawable.ic_section_navigation,
                 state.settings.isOn(GlassToggle.BACK_GESTURE), enabled, { viewModel.onToggle(GlassToggle.BACK_GESTURE, it) }) { onOpen(GlassPage.BACK_GESTURE) }
         }
+        item(key = "crystal_switches") {
+            RootedMenuRow("Liquid Glass switches", "Settings and compatible LSPosed-scoped apps",
+                R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SWITCHES), enabled,
+                { viewModel.onToggle(GlassToggle.SWITCHES, it) }, null)
+        }
         item(key = "launcher") {
             RootedMenuRow("Launcher menus", "Long-press app shortcuts", R.drawable.ic_section_system_apps,
                 state.settings.isOn(GlassToggle.LAUNCHER_POPUP), enabled, { viewModel.onToggle(GlassToggle.LAUNCHER_POPUP, it) }, null)

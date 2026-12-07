@@ -54,6 +54,7 @@ object PrefKeys {
     const val POWER_MENU_BUTTON_TINT = "power_menu_button_tint"
     const val POWER_MENU_ACCENT_TINT = "power_menu_accent_tint"
     const val SWITCHES = "switches"
+    const val CRYSTAL_SWITCHES = "native_crystal_switches"
     const val SWITCH_PRESS = "switch_press"
     const val BUTTON_PRESS = "button_press"
     const val SWITCH_TINT = "switch_tint"
