@@ -4,7 +4,6 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.View
-import com.backbar.crystal.domain.model.BatterySaverBackground
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.field
@@ -119,11 +118,16 @@ internal object SamsungShadeGlass {
         installed = handles.size == 4
         Log.i(TAG, "Samsung shade adapter hooks=${handles.size}/4; installed=$installed")
         HookEnv.log("SamsungShadeGlass hooks=${handles.size}/4; installed=$installed")
+        if (installed) refresh()
         return if (installed) handles.size else 0
     }
 
     private fun canStyle(): Boolean {
-        if (!GlassConfig.shadeBackgroundActive || DozeTracker.isDozing) return false
+        return GlassConfig.shadeBackgroundActive && isUnlockedShade()
+    }
+
+    private fun isUnlockedShade(): Boolean {
+        if (DozeTracker.isDozing) return false
         val c = controller?.get()
         val state = c?.call("getStatusBarState\$2") as? Int
         // State 0 is unlocked SHADE. Preserve stock in keyguard, bouncer, doze,
@@ -159,10 +163,9 @@ internal object SamsungShadeGlass {
             Log.i(TAG, config)
             // Restore/refresh only views previously modified, plus attached views
             // while unlocked. Do not replay old panel expansion on the lockscreen.
-            val unlocked = canStyle()
-            rawAlpha.entries.toList().forEach { (view, stock) ->
-                if (!view.isAttachedToWindow) return@forEach
-                if (unlocked || changedViews.containsKey(view)) {
+            if (isUnlockedShade()) {
+                rawAlpha.entries.toList().forEach { (view, stock) ->
+                    if (!view.isAttachedToWindow || view.field("mCurrentAlpha") != stock) return@forEach
                     runCatching { view.alpha = stock }
                 }
             }
