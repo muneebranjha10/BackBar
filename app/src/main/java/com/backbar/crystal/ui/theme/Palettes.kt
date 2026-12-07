@@ -20,12 +20,12 @@ val DarkPalette = Palette(
     isDark = true,
     ink = Color(0xFF000000),
     onInk = Color(0xFFF2F2F7),
-    onInkMuted = Color(0x99EBEBF5),
+    onInkMuted = Color(0xCCB9CFDF),
     onInkFaint = Color(0x4DEBEBF5),
-    container = Color.White.copy(alpha = 0.1f),
+    container = Color(0xFFB9E8FF).copy(alpha = 0.065f),
     hairline = Color(0x1FFFFFFF),
-    accent = Color(0xFF0091FF),
+    accent = Color(0xFF8CE4FF),
     toggleTrack = Color(0xFF787880).copy(alpha = 0.36f),
     toggleOn = Color(0xFF30D158),
-    mesh = listOf(Color(0xFF0B0D10), Color(0xFF0F3B44), Color(0xFF12304F), Color(0xFF0E3A2C))
+    mesh = listOf(Color.Black, Color(0xFF07141D), Color(0xFF10202D), Color(0xFF090C18))
 )

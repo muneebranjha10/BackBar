@@ -6,7 +6,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
 import com.backbar.crystal.GlassLayerApp
 import com.backbar.crystal.ui.navigation.AppNavigation
@@ -24,7 +34,7 @@ class MainActivity : ComponentActivity() {
         )
         window.isNavigationBarContrastEnforced = false
         setContent {
-            val dark = isSystemInDarkTheme()
+            val dark = true
             LaunchedEffect(dark) {
                 val style = if (dark) {
                     SystemBarStyle.dark(Color.TRANSPARENT)
@@ -35,7 +45,19 @@ class MainActivity : ComponentActivity() {
                 window.isNavigationBarContrastEnforced = false
             }
             GlassLayerTheme(dark) {
-                AppNavigation(container)
+                var intro by rememberSaveable { mutableStateOf(true) }
+                LaunchedEffect(Unit) {
+                    if (intro) {
+                        delay(850)
+                        intro = false
+                    }
+                }
+                Box(Modifier.fillMaxSize()) {
+                    AppNavigation(container)
+                    AnimatedVisibility(visible = intro, exit = fadeOut(tween(260))) {
+                        CrystalIntro()
+                    }
+                }
             }
         }
     }
