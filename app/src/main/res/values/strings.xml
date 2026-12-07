@@ -34,7 +34,7 @@
     <string name="safe_mode_summary">SystemUI kept restarting, so glass was turned off. Restart to load it again.</string>
 
     <string name="master_title">Enable BackBar</string>
-    <string name="master_summary">Crystal glass for the back gesture indicator</string>
+    <string name="master_summary">Crystal glass for back gestures and launcher popups</string>
     <string name="page_enabled">Enabled</string>
     <string name="option_switch_press">Press effect</string>
     <string name="option_switch_press_summary">Thumb swells into a lens on tap</string>
@@ -347,4 +347,6 @@
     <string name="developer_url" translatable="false">https://github.com/Mahmud0808</string>
     <string name="source_url" translatable="false">https://github.com/Mahmud0808/GlassLayer</string>
     <string name="support_url" translatable="false">https://buymeacoffee.com/drdisagree</string>
+    <string name="launcher_popup_title">One UI Home popup (beta)</string>
+    <string name="launcher_popup_summary">Crystal app long-press menu. Scope One UI Home in LSPosed, then restart launcher.</string>
 </resources>

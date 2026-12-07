@@ -71,6 +71,15 @@ fun SettingsScreen(
                 ) { onOpen(page) }
             }
         }
+        item(key = "launcher_popup") {
+            GlassContainer(CardShape, dimmed.animateItem(), enabled = enabled) {
+                ToggleRow(
+                    stringResource(R.string.launcher_popup_title),
+                    stringResource(R.string.launcher_popup_summary),
+                    state.settings.isOn(GlassToggle.LAUNCHER_POPUP)
+                ) { viewModel.onToggle(GlassToggle.LAUNCHER_POPUP, it) }
+            }
+        }
     }
 }
 

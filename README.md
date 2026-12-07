@@ -17,3 +17,7 @@ Install the APK, enable it in a compatible LSPosed/libxposed manager (API 101+),
 Test both edges, cancellation, rotation, bright and moving backgrounds. Android 16+ base requirement; compatibility, build and actual FPS are not yet verified. Protected content is not captured. If unstable, disable BackBar and reboot. 120 Hz is a target, not a guaranteed measured capture or render rate.
 
 Credits: GlassLayer by Mahmud0808 / DrDisagree, AndroidLiquidGlass by Kyant, and other original contributors; see upstream README and license after import.
+
+## One UI Home popup (1.1.0 beta)
+
+Optional, off by default. Scope `com.sec.android.app.launcher` in LSPosed alongside SystemUI, enable the new toggle, and restart the launcher. APK analysis identified `com.honeyspace.ui.common.quickoption.QuickOptionPopup.animateOpen`, `quickOptionContainer`, and Samsung's `BackgroundUtils.takeScreenshot` signature. The shader draws only the container material using a fresh in-memory pre-open backdrop, with stock icons, text, pointer, layout, touch, and animations retained. This is real GPU refraction of a captured background, not continuous live background capture; opening a new menu refreshes the sample. DeX, separate panel windows and unsupported firmware remain stock. No images are stored or transmitted. Test on device before release; disable the toggle or remove the launcher scope to revert.

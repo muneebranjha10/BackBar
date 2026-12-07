@@ -74,6 +74,7 @@ object PrefKeys {
     const val TOASTS = "toasts"
     const val TOAST_TINT = "toast_tint"
     const val BACK_GESTURE = "back_gesture"
+    const val LAUNCHER_POPUP = "launcher_popup"
     const val QS_MOTION = "qs_motion"
     const val UNLOCK_RIPPLE = "unlock_ripple"
     const val UNLOCK_RIPPLE_DURATION = "unlock_ripple_duration"

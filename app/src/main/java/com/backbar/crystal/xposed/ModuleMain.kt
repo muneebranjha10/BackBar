@@ -1,7 +1,7 @@
 package com.backbar.crystal.xposed
 
 import com.backbar.crystal.xposed.hook.HookEnv
-import com.backbar.crystal.xposed.apps.AppModule
+import com.backbar.crystal.xposed.launcher.LauncherPopupGlass
 import com.backbar.crystal.xposed.systemui.SystemUiModule
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
@@ -25,11 +25,11 @@ class ModuleMain : XposedModule() {
                 SystemUiModule.start(param.applicationInfo)
             }
 
-            in AppModule.PACKAGES -> {
+            LauncherPopupGlass.PACKAGE -> {
                 if (processName != null && processName != param.packageName) return
-                if (!AppModule.claim()) return
+                if (!LauncherPopupGlass.claim()) return
                 HookEnv.init(this, param.classLoader)
-                AppModule.start(param.applicationInfo)
+                LauncherPopupGlass.start(param.applicationInfo)
             }
         }
     }
