@@ -49,7 +49,8 @@ half4 main(float2 coord) {
     color = mix(color, c1.rgb, glow(p, float2(0.08, 0.1), 0.8) * strength);
     color = mix(color, c2.rgb, glow(p, float2(1.0, h * 0.58), 0.85) * strength * 0.8);
     color = mix(color, c3.rgb, glow(p, float2(0.25, h * 1.05), 0.75) * strength * 0.7);
-    float band = exp(-pow((p.x + p.y * 0.30 - 0.86) * 3.8, 2.0));
+    float bandDistance = (p.x + p.y * 0.30 - 0.86) * 3.8;
+    float band = exp(-bandDistance * bandDistance);
     color += float3(0.020, 0.034, 0.025) * band;
     return half4(color, 1.0);
 }"""

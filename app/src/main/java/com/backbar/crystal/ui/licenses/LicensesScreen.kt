@@ -61,9 +61,9 @@ fun LicensesScreen(viewModel: LicensesViewModel, onBack: () -> Unit) {
     PageScaffold(stringResource(R.string.licenses), onBack) {
         item(key = "upstream_notice") {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                Text("BackBar is a modified version of GlassLayer by Mahmud0808 / DrDisagree, licensed under GPLv3.",
+                Text("LiquidBar is a modified version of GlassLayer by Mahmud0808 / DrDisagree, licensed under GPLv3.",
                     color = OnInk, style = MaterialTheme.typography.bodyMedium)
-                Text("BackBar source code", color = OnInkMuted, modifier = Modifier
+                Text("LiquidBar source code", color = OnInkMuted, modifier = Modifier
                     .clickable { openUrl(context, "https://github.com/muneebranjha10/BackBar") }.padding(vertical = 12.dp))
                 Text("Original GlassLayer source", color = OnInkMuted, modifier = Modifier
                     .clickable { openUrl(context, "https://github.com/Mahmud0808/GlassLayer") }.padding(vertical = 12.dp))

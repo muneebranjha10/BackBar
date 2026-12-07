@@ -1,4 +1,4 @@
-name: BackBar debug APK
+name: LiquidBar debug APK
 on:
   workflow_dispatch:
   push:
@@ -43,6 +43,6 @@ jobs:
         run: bash gradlew assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: BackBar-1.0.0-beta-debug
+          name: LiquidBar-2.0.0-beta-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
