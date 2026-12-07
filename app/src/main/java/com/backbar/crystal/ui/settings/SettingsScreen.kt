@@ -21,6 +21,7 @@ import com.backbar.crystal.R
 import com.backbar.crystal.domain.model.GlassToggle
 import com.backbar.crystal.ui.components.*
 import com.backbar.crystal.ui.components.liquid.LiquidToggle
+import com.backbar.crystal.ui.components.liquid.ToggleSpec
 
 private val Panel = RoundedCornerShape(20.dp)
 private val Silver = Color(0xFFD5E0F7)
@@ -67,6 +68,28 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             RootedMenuRow("Liquid Glass switches", switchSummary,
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SWITCHES), enabled,
                 { viewModel.onToggle(GlassToggle.SWITCHES, it) }, onOpenStatus)
+        }
+        item(key = "switch_color") {
+            val green = state.settings.isOn(GlassToggle.SWITCH_COLOR_GREEN)
+            GlassContainer(Panel, Modifier.fillMaxWidth(), exportForControls = false) {
+                Column(Modifier.fillMaxWidth().padding(13.dp)) {
+                    Text("Switch ON colour", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                    Text("Applies to LiquidBar and compatible glass switches", color = Muted, fontSize = 12.sp)
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SwitchColorChoice("Blue", Color(ToggleSpec.BLUE_ON), !green, Modifier.weight(1f)) {
+                            viewModel.onToggle(GlassToggle.SWITCH_COLOR_GREEN, false)
+                        }
+                        SwitchColorChoice("Green", Color(ToggleSpec.GREEN_ON), green, Modifier.weight(1f)) {
+                            viewModel.onToggle(GlassToggle.SWITCH_COLOR_GREEN, true)
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "switch_single_tap") {
+            RootedMenuRow("Single-tap activation", "Tap once to toggle; dragging still works",
+                R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SWITCH_SINGLE_TAP),
+                onToggle = { viewModel.onToggle(GlassToggle.SWITCH_SINGLE_TAP, it) })
         }
         item(key = "launcher") {
             RootedMenuRow("Launcher menus", "Long-press app shortcuts", R.drawable.ic_section_system_apps,
@@ -118,4 +141,15 @@ private fun RootedMenuRow(title: String, subtitle: String, icon: Int, checked: B
 private fun SectionLabel(title: String) {
     Text(title, color = Color(0xFF91D5FF), style = MaterialTheme.typography.labelSmall,
         modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 2.dp))
+}
+
+@Composable
+private fun SwitchColorChoice(label: String, color: Color, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Row(modifier.background(if (selected) Color(0xFF293342) else Color(0xFF181D26),
+        RoundedCornerShape(13.dp)).pressable(Role.RadioButton, onClick).padding(horizontal = 10.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Box(Modifier.size(18.dp).background(color, RoundedCornerShape(9.dp)))
+        Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        if (selected) Text("✓", color = Silver, fontSize = 14.sp)
+    }
 }

@@ -18,6 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.backbar.crystal.domain.model.GlassToggle
 import com.backbar.crystal.GlassLayerApp
 import com.backbar.crystal.ui.navigation.AppNavigation
 import com.backbar.crystal.ui.theme.GlassLayerTheme
@@ -35,7 +37,11 @@ class MainActivity : ComponentActivity() {
         window.isNavigationBarContrastEnforced = false
         val welcomePrefs = getSharedPreferences("liquidbar_welcome", MODE_PRIVATE)
         setContent {
-            GlassLayerTheme(dark = true) {
+            val settingsFlow = remember { container.observeSettings() }
+            val switchSettings by settingsFlow.collectAsStateWithLifecycle(initialValue = container.getDefaultSettings())
+            GlassLayerTheme(dark = true,
+                greenSwitches = switchSettings.isOn(GlassToggle.SWITCH_COLOR_GREEN),
+                singleTap = switchSettings.isOn(GlassToggle.SWITCH_SINGLE_TAP)) {
                 var intro by rememberSaveable { mutableStateOf(android.animation.ValueAnimator.areAnimatorsEnabled()) }
                 var welcome by remember { mutableStateOf(!welcomePrefs.getBoolean("channel_seen", false)) }
                 fun finishWelcome(open: Boolean) {

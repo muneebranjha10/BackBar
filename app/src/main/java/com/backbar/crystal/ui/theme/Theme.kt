@@ -10,9 +10,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import com.backbar.crystal.ui.components.liquid.ToggleSpec
+import com.backbar.crystal.ui.components.liquid.LocalToggleSingleTap
 
 @Composable
-fun GlassLayerTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+fun GlassLayerTheme(dark: Boolean = isSystemInDarkTheme(), greenSwitches: Boolean = false,
+    singleTap: Boolean = true, content: @Composable () -> Unit) {
     val target = if (dark) DarkPalette else LightPalette
     val palette = target.copy(
         ink = animated(target.ink),
@@ -23,7 +26,7 @@ fun GlassLayerTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable 
         hairline = animated(target.hairline),
         accent = animated(target.accent),
         toggleTrack = animated(target.toggleTrack),
-        toggleOn = animated(target.toggleOn),
+        toggleOn = animated(Color(if (greenSwitches) ToggleSpec.GREEN_ON else ToggleSpec.BLUE_ON)),
         mesh = target.mesh.map { animated(it) }
     )
     val context = LocalContext.current
@@ -35,7 +38,7 @@ fun GlassLayerTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable 
         primary = palette.accent,
         onPrimary = palette.ink
     )
-    CompositionLocalProvider(LocalPalette provides palette) {
+    CompositionLocalProvider(LocalPalette provides palette, LocalToggleSingleTap provides singleTap) {
         MaterialTheme(colorScheme = scheme, typography = Typography, content = content)
     }
 }

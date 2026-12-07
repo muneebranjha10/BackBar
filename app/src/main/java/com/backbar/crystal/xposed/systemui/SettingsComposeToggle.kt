@@ -31,6 +31,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.backbar.crystal.ui.components.liquid.LiquidToggle
+import com.backbar.crystal.ui.components.liquid.LocalToggleSingleTap
 import com.backbar.crystal.ui.components.liquid.ToggleSpec
 import com.backbar.crystal.ui.theme.DarkPalette
 import com.backbar.crystal.ui.theme.LocalPalette
@@ -103,6 +104,8 @@ internal object SettingsComposeToggle {
     private class Entry(val host: View, val parent: ViewGroup, val owner: Owner) {
         val selected = mutableStateOf((host as Checkable).isChecked)
         val enabled = mutableStateOf(host.isEnabled)
+        val green = mutableStateOf(NativeCrystalSwitch.greenSwitches())
+        val singleTap = mutableStateOf(NativeCrystalSwitch.singleTapEnabled())
         val reset = mutableStateOf(0)
         val backdropColor = mutableStateOf(AndroidColor.BLACK)
         val frame = Surface(host.context, this)
@@ -175,7 +178,9 @@ internal object SettingsComposeToggle {
             e.compose.setContent {
                 // LiquidBar always uses its dark palette. The component itself is
                 // unchanged. The actual Settings card color is the lens backdrop.
-                CompositionLocalProvider(LocalPalette provides DarkPalette) {
+                CompositionLocalProvider(LocalPalette provides DarkPalette.copy(
+                    toggleOn = Color(if (e.green.value) ToggleSpec.GREEN_ON else ToggleSpec.BLUE_ON)),
+                    LocalToggleSingleTap provides e.singleTap.value) {
                     val backdrop = rememberCanvasBackdrop { drawRect(Color(e.backdropColor.value)) }
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         key(e.reset.value) {
@@ -213,6 +218,8 @@ internal object SettingsComposeToggle {
     private fun sync(e: Entry) {
         e.selected.value = (e.host as Checkable).isChecked
         e.enabled.value = e.host.isEnabled
+        e.green.value = NativeCrystalSwitch.greenSwitches()
+        e.singleTap.value = NativeCrystalSwitch.singleTapEnabled()
         e.compose.alpha = if (e.host.isEnabled) 1f else .38f
         val color = runCatching { SurfaceBehind.color(e.host) }.getOrDefault(AndroidColor.TRANSPARENT)
         e.backdropColor.value = if (AndroidColor.alpha(color)>0)

@@ -15,6 +15,9 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.view.MotionEvent
+import android.view.ViewConfiguration
+import com.backbar.crystal.xposed.hook.proceedWithArgs
+import com.backbar.crystal.xposed.prefs.ModulePrefs
 import android.widget.Checkable
 import android.widget.Switch
 import android.widget.TextView
@@ -44,6 +47,11 @@ object NativeCrystalSwitch {
     private val main = Handler(Looper.getMainLooper())
     private val nested = ThreadLocal<Boolean>()
     private var active = false
+    private var green = false
+    private var singleTap = true
+    private val tapDowns = WeakHashMap<View, TapDown>()
+    private val touchNested = ThreadLocal<Boolean>()
+    private data class TapDown(val x: Float, val y: Float, val pointer: Int, var moved: Boolean = false)
     private val diagnostics = HashSet<String>()
     private val seen = WeakHashMap<View, Boolean>()
     private val retried = WeakHashMap<View, Boolean>()
@@ -55,7 +63,8 @@ object NativeCrystalSwitch {
     private var enabled: () -> Boolean = { false }
     private var remote: SharedPreferences? = null
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == null || key == PrefKeys.ENABLED || key == PrefKeys.CRYSTAL_SWITCHES) refresh()
+        if (key == null || key == PrefKeys.ENABLED || key == PrefKeys.CRYSTAL_SWITCHES ||
+            key == PrefKeys.SWITCH_COLOR_GREEN || key == PrefKeys.SWITCH_SINGLE_TAP) refresh()
     }
 
     fun startStandalone() {
@@ -79,6 +88,7 @@ object NativeCrystalSwitch {
         discover = discoverSettingsViews
         enabled = isEnabled
         active = runCatching(enabled).getOrDefault(false)
+        readSwitchOptions()
         val types = listOfNotNull(
             Switch::class.java,
             HookEnv.findClass("com.android.settings.widget.ToggleSwitch"),
@@ -129,7 +139,7 @@ object NativeCrystalSwitch {
         val canvasMethod: (Method) -> Boolean = { it.parameterTypes.contentEquals(arrayOf(Canvas::class.java)) }
         val outer = if (discover) type.findMethod("draw", canvasMethod)
             ?.takeIf { it.declaringClass.name in supportedNames } else null
-        if (discover) hookTouch(type)
+        hookTouch(type)
         val method = outer ?: type.findMethod("onDraw", canvasMethod) ?: return 0
         if (method.declaringClass == View::class.java || !hookedDraws.add(method)) return 0
         val handle = method.intercept { chain ->
@@ -209,8 +219,63 @@ object NativeCrystalSwitch {
         if (method.intercept { chain ->
             val view = chain.thisObject as? View ?: return@intercept chain.proceed()
             val event = chain.args.firstOrNull() as? MotionEvent ?: return@intercept chain.proceed()
-            if (active && supported(view) && SettingsComposeToggle.touch(view, event)) true
-            else chain.proceed()
+            if (touchNested.get() == true || !active || !supported(view)) return@intercept chain.proceed()
+            touchNested.set(true)
+            try {
+                // A successfully hosted Compose toggle owns the gesture; never click it twice.
+                if (discover && runCatching { SettingsComposeToggle.touch(view, event) }.getOrDefault(false)) {
+                    tapDowns.remove(view)
+                    return@intercept true
+                }
+                if (!singleTap || !view.isEnabled || !seen.containsKey(view) || !SettingsToggleLayout.isLabelFree(view)) {
+                    tapDowns.remove(view)
+                    return@intercept chain.proceed()
+                }
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        tapDowns.remove(view)
+                        if (event.x >= 0f && event.x < view.width && event.y >= 0f && event.y < view.height) {
+                            tapDowns[view] = TapDown(event.x, event.y, event.getPointerId(0))
+                        }
+                        val result = chain.proceed()
+                        if (tapDowns.containsKey(view)) true else result
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val tap = tapDowns[view]
+                        if (tap != null) {
+                            val i = event.findPointerIndex(tap.pointer)
+                            val slop = ViewConfiguration.get(view.context).scaledTouchSlop.toFloat()
+                            if (i < 0 || kotlin.math.abs(event.getX(i)-tap.x) > slop ||
+                                kotlin.math.abs(event.getY(i)-tap.y) > slop) tap.moved = true
+                        }
+                        chain.proceed()
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> {
+                        tapDowns[view]?.moved = true
+                        chain.proceed()
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val tap = tapDowns.remove(view)
+                        val slop = ViewConfiguration.get(view.context).scaledTouchSlop.toFloat()
+                        if (tap != null && !tap.moved && event.getPointerId(0) == tap.pointer &&
+                            kotlin.math.abs(event.x-tap.x) <= slop && kotlin.math.abs(event.y-tap.y) <= slop &&
+                            event.x >= 0f && event.x < view.width && event.y >= 0f && event.y < view.height) {
+                            // Cancel the stock gesture, then dispatch exactly one native click.
+                            // This also covers the expanded space outside the stock thumb.
+                            val cancel = MotionEvent.obtain(event)
+                            try {
+                                cancel.action = MotionEvent.ACTION_CANCEL
+                                chain.proceedWithArgs { it[0] = cancel }
+                            } finally { cancel.recycle() }
+                            view.performClick()
+                            view.postInvalidateOnAnimation()
+                            true
+                        } else chain.proceed()
+                    }
+                    MotionEvent.ACTION_CANCEL -> { tapDowns.remove(view); chain.proceed() }
+                    else -> chain.proceed()
+                }
+            } finally { touchNested.remove() }
         } == null) hookedTouches.remove(method)
     }
 
@@ -224,10 +289,22 @@ object NativeCrystalSwitch {
     }
 
     internal fun directSettingsEnabled(): Boolean = discover && active
+    internal fun greenSwitches(): Boolean = green
+    internal fun singleTapEnabled(): Boolean = singleTap
+
+    private fun readSwitchOptions() {
+        fun option(key: String, default: Boolean): Boolean = runCatching {
+            remote?.getBoolean(key, default) ?: ModulePrefs.boolean(key, default)
+        }.getOrDefault(default)
+        green = option(PrefKeys.SWITCH_COLOR_GREEN, false)
+        singleTap = option(PrefKeys.SWITCH_SINGLE_TAP, true)
+        if (!singleTap) tapDowns.clear()
+    }
 
     fun refresh() {
         main.post {
             active = runCatching(enabled).getOrDefault(false)
+            readSwitchOptions()
             report("preference refresh active=$active")
             seen.keys.toList().forEach { view ->
                 if (discover && active && view.isAttachedToWindow) SettingsToggleLayout.request(view)
@@ -238,6 +315,7 @@ object NativeCrystalSwitch {
                     runCatching { SettingsComposeToggle.clear() }
                     SettingsToggleLayout.clear()
                 }
+                tapDowns.clear()
                 states.values.forEach { it.dispose() }; states.clear()
                 recordings.values.forEach { it.discardDisplayList() }; recordings.clear()
             }
@@ -357,6 +435,7 @@ object NativeCrystalSwitch {
             view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(v: View) = Unit
                 override fun onViewDetachedFromWindow(v: View) {
+                    tapDowns.remove(v)
                     states.remove(v)?.dispose()
                     recordings.remove(v)?.discardDisplayList()
                     if (discover) SettingsComposeToggle.remove(v)
@@ -373,11 +452,11 @@ object NativeCrystalSwitch {
             else if (night) Color.BLACK else Color.WHITE
         val track = runCatching {
             val palette = if (discover || night) DarkPalette else LightPalette
-            lerp(palette.toggleTrack, palette.toggleOn, fraction).toArgb()
+            lerp(palette.toggleTrack, androidx.compose.ui.graphics.Color(if (green) ToggleSpec.GREEN_ON else ToggleSpec.BLUE_ON), fraction).toArgb()
         }.getOrElse {
             // Host Compose libraries may differ; use the same endpoint colors.
             ColorUtils.blendARGB(if (discover || night) 0x5C787880 else 0x33787878,
-                if (discover || night) 0xFF8397B8.toInt() else 0xFF34C759.toInt(), fraction)
+                if (green) ToggleSpec.GREEN_ON else ToggleSpec.BLUE_ON, fraction)
         }
         val opacity = if (view.isEnabled) 1f else .38f
         paint.color = track

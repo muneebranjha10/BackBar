@@ -2,6 +2,8 @@ package com.backbar.crystal.ui.components.liquid
 
 /** Shared exact dimensions and optics for the Compose toggle and native adapter. */
 internal object ToggleSpec {
+    const val BLUE_ON = -8153160
+    const val GREEN_ON = -13318311
     const val TRACK_W = 64f
     const val TRACK_H = 28f
     const val THUMB_W = 40f

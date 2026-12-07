@@ -13,6 +13,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalViewConfiguration
+import kotlin.math.abs
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +53,8 @@ import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
 import kotlinx.coroutines.flow.collectLatest
 
+internal val LocalToggleSingleTap = staticCompositionLocalOf { true }
+
 @Composable
 fun LiquidToggle(
     selected: Boolean,
@@ -63,6 +68,9 @@ fun LiquidToggle(
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val dragWidth = with(density) { ToggleSpec.TRAVEL.dp.toPx() }
     val animationScope = rememberCoroutineScope()
+    val singleTap by rememberUpdatedState(LocalToggleSingleTap.current)
+    val touchSlop by rememberUpdatedState(LocalViewConfiguration.current.touchSlop)
+    var travel by remember { mutableFloatStateOf(0f) }
     var didDrag by remember { mutableStateOf(false) }
     var fraction by remember { mutableFloatStateOf(if (selected) 1f else 0f) }
     val animation = remember(animationScope) {
@@ -73,10 +81,10 @@ fun LiquidToggle(
             visibilityThreshold = 0.001f,
             initialScale = 1f,
             pressedScale = ToggleSpec.PRESS_SCALE,
-            onDragStarted = {},
+            onDragStarted = { didDrag = false; travel = 0f },
             onDragStopped = {
                 if (didDrag) {
-                    fraction = if (targetValue >= 0.5f) 1f else 0f
+                    fraction = if ((if (singleTap) fraction else targetValue) >= 0.5f) 1f else 0f
                     didDrag = false
                 } else {
                     fraction = if (currentSelected) 0f else 1f
@@ -85,11 +93,19 @@ fun LiquidToggle(
             },
             onDragCancelled = {
                 didDrag = false
+                travel = 0f
                 fraction = if (currentSelected) 1f else 0f
             },
             onDrag = { _, dragAmount ->
-                if (!didDrag) didDrag = dragAmount.x != 0f
-                val delta = dragAmount.x / dragWidth
+                var dx = dragAmount.x
+                if (singleTap && !didDrag) {
+                    travel += dx
+                    if (abs(travel) <= touchSlop) return@DampedDragAnimation
+                    didDrag = true
+                    // Ignore tap jitter, but retain movement beyond the threshold.
+                    dx = travel - if (travel > 0f) touchSlop else -touchSlop
+                } else if (!didDrag) didDrag = dx != 0f
+                val delta = dx / dragWidth
                 fraction = (if (isLtr) fraction + delta else fraction - delta).fastCoerceIn(0f, 1f)
             }
         )
