@@ -21,7 +21,8 @@ object SystemUiModule {
         "ShadeGlass" to ShadeGlass::install,
         "BackGestureGlass" to BackGestureGlass::install,
         "LockscreenCrystalSurfaces" to LockscreenCrystalSurfaces::install,
-        "NativeCrystalSwitch" to { NativeCrystalSwitch.install { GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false) } }
+        "NativeCrystalSwitch" to { NativeCrystalSwitch.install(quickPanelDetails = true) { GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false) } },
+        "QuickPanelComposeSwitch" to QuickPanelComposeSwitch::install
     )
 
     private val refreshers: List<() -> Unit> = listOf(
@@ -29,7 +30,8 @@ object SystemUiModule {
         ShadeGlass::refresh,
         BackGestureGlass::refresh,
         LockscreenCrystalSurfaces::refresh,
-        NativeCrystalSwitch::refresh
+        NativeCrystalSwitch::refresh,
+        QuickPanelComposeSwitch::refresh
     )
 
     fun claim(): Boolean = started.compareAndSet(false, true)

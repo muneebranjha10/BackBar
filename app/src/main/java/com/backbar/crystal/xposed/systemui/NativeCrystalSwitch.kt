@@ -70,6 +70,7 @@ object NativeCrystalSwitch {
     private var discover = false
     private var originalCompose = false
     private var deviceCareHost = false
+    private var systemUiDetails = false
     private val rendered = WeakHashMap<View, Boolean>()
     private val hookedDraws = HashSet<Method>()
     private val discoveredTypes = HashSet<Class<*>>()
@@ -97,12 +98,13 @@ object NativeCrystalSwitch {
     }
 
     fun install(discoverSettingsViews: Boolean = false, useOriginalCompose: Boolean = discoverSettingsViews,
-        deviceCare: Boolean = false, isEnabled: () -> Boolean): Int {
+        deviceCare: Boolean = false, quickPanelDetails: Boolean = false, isEnabled: () -> Boolean): Int {
         if (installed) return 0
         installed = true
         discover = discoverSettingsViews
         originalCompose = discoverSettingsViews && useOriginalCompose
         deviceCareHost = deviceCare
+        systemUiDetails = quickPanelDetails
         enabled = isEnabled
         active = runCatching(enabled).getOrDefault(false)
         readSwitchOptions()
@@ -110,6 +112,7 @@ object NativeCrystalSwitch {
             Switch::class.java,
             HookEnv.findClass("com.android.settings.widget.ToggleSwitch"),
             HookEnv.findClass("androidx.appcompat.widget.SwitchCompat"),
+            if (systemUiDetails) HookEnv.findClass("com.android.systemui.qs.SecQSSwitch") else null,
             HookEnv.findClass("androidx.appcompat.widget.SeslSwitchCompat"),
             HookEnv.findClass("androidx.appcompat.widget.SeslToggleSwitch"),
             HookEnv.findClass("android.widget.SeslSwitch"),
@@ -120,6 +123,17 @@ object NativeCrystalSwitch {
         ).distinct()
         report("active=$active classes=" + types.joinToString { it.name })
         var count = types.sumOf { hookDraw(it) }
+        if (systemUiDetails) {
+            // Verified legacy SystemUI detail header and nested Bluetooth preference.
+            count += HookEnv.findClass("com.android.systemui.qs.SecQSDetailController")
+                .hookAllAfter("setupDetailHeader") { chain, _ ->
+                    (chain.thisObject.field("qsDetailHeaderSwitch") as? View)?.let(::onPreferenceWidget)
+                }
+            count += HookEnv.findClass("com.android.systemui.qs.SecQSSwitchPreference")
+                .hookAllAfter("inflateSwitch") { _, result ->
+                    (result as? View)?.let { scanRow(it, 80) }
+                }
+        }
         if (discover) {
             count += installRowDiscovery()
             // Verified Device Care DEX: both preference classes bind through Q(View).
@@ -294,7 +308,7 @@ object NativeCrystalSwitch {
         // invokes super.draw, which dispatches onDraw. Hook the outer verified path
         // rather than depending on ART dispatching the inner onDraw hook.
         val canvasMethod: (Method) -> Boolean = { it.parameterTypes.contentEquals(arrayOf(Canvas::class.java)) }
-        val outer = if (discover) type.findMethod("draw", canvasMethod)
+        val outer = if (discover || systemUiDetails) type.findMethod("draw", canvasMethod)
             ?.takeIf { isSwitchClass(it.declaringClass) } else null
         hookTouch(type)
         val inner = type.findMethod("onDraw", canvasMethod)
@@ -323,7 +337,7 @@ object NativeCrystalSwitch {
                     diagnostic(view, "unsupported canvas or scroll offset")
                     return@intercept chain.proceed()
                 }
-                if (discover) SettingsToggleLayout.request(view)
+                if (reserveFullSize(view)) SettingsToggleLayout.request(view)
                 val geometry = Guard.run("NativeCrystalSwitch.geometry", null) { geometry(view) }
                 if (geometry == null) {
                     rendered.remove(view)
@@ -399,6 +413,9 @@ object NativeCrystalSwitch {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> visualTouches[view] = false
             }
             try {
+                // SecQSSwitch implements its own click and touch policy. Observe
+                // presentation state only, never dispatch a synthetic click here.
+                if (systemUiDetails && isQuickPanelDetail(view)) return@intercept chain.proceed()
                 // A successfully hosted Compose toggle owns the gesture; never click it twice.
                 if (originalCompose && runCatching { SettingsComposeToggle.touch(view, event) }.getOrDefault(false)) {
                     tapDowns.remove(view)
@@ -470,7 +487,20 @@ object NativeCrystalSwitch {
         return if (ok) node else null
     }
 
-    internal fun directSettingsEnabled(): Boolean = discover && active
+    internal fun directSettingsEnabled(): Boolean = (discover || systemUiDetails) && active
+    internal fun switchesEnabled(): Boolean = active
+    private fun reserveFullSize(view: View): Boolean = discover || (systemUiDetails && isQuickPanelDetail(view))
+
+    private fun isQuickPanelDetail(view: View): Boolean {
+        if (!systemUiDetails) return false
+        if (view.javaClass.name == "com.android.systemui.qs.SecQSSwitch") return true
+        var parent = view.parent
+        while (parent is View) {
+            if (parent.javaClass.name in setOf("com.android.systemui.qs.SecQSDetail", "com.android.systemui.qs.SecQSDetailContentView", "com.android.systemui.qs.SecQSSwitchPreference")) return true
+            parent = parent.parent
+        }
+        return false
+    }
     internal fun greenSwitches(): Boolean = green
     internal fun singleTapEnabled(): Boolean = singleTap
     internal fun glassTintAmount(): Float = glassTint
@@ -493,11 +523,11 @@ object NativeCrystalSwitch {
             readSwitchOptions()
             report("preference refresh active=$active")
             seen.keys.toList().forEach { view ->
-                if (discover && active && view.isAttachedToWindow) SettingsToggleLayout.request(view)
+                if (reserveFullSize(view) && active && view.isAttachedToWindow) SettingsToggleLayout.request(view)
                 view.invalidate()
             }
             if (!active) {
-                if (discover) {
+                if (discover || systemUiDetails) {
                     if (originalCompose) runCatching { SettingsComposeToggle.clear() }
                     SettingsToggleLayout.clear()
                 }
@@ -547,7 +577,8 @@ object NativeCrystalSwitch {
             if (cls.findField("mThumbDrawable") == null ||
                 listOf("mTrackDrawable", "mTrackOnDrawable", "mTrackOffDrawable").none { cls.findField(it) != null }) return false
         }
-        return (discover && (recognized || isSwitchClass(view.javaClass))) || name in supportedNames || name.startsWith("com.android.settings.") ||
+        return (discover && (recognized || isSwitchClass(view.javaClass))) ||
+            (systemUiDetails && recognized && isQuickPanelDetail(view)) || name in supportedNames || name.startsWith("com.android.settings.") ||
             name.startsWith("com.android.settingslib.") ||
             name.startsWith("com.samsung.android.settings.") ||
             name.startsWith("androidx.appcompat.widget.Sesl") ||
@@ -610,7 +641,7 @@ object NativeCrystalSwitch {
         }
         // In Settings the stock drawable is only a mask, not the sizing authority.
         // A label-free switch reserves space independently of Samsung's mSwitchWidth.
-        val fullSize = discover && SettingsToggleLayout.isLabelFree(view)
+        val fullSize = reserveFullSize(view) && SettingsToggleLayout.isLabelFree(view)
         // Wait for the reserved layout instead of painting a tiny replacement
         // during the first native measure pass. Stock remains fully visible.
         if (fullSize && view.width < ToggleSpec.TRACK_W*density-1f) {
@@ -700,5 +731,5 @@ object NativeCrystalSwitch {
         "androidx.appcompat.widget.SeslToggleSwitch", "com.samsung.android.widget.SemSwitch",
         "com.samsung.android.settings.widget.SecSwitch", "com.android.settings.widget.ToggleSwitch",
         "com.google.android.material.materialswitch.MaterialSwitch",
-        "com.google.android.material.switchmaterial.SwitchMaterial")
+        "com.google.android.material.switchmaterial.SwitchMaterial", "com.android.systemui.qs.SecQSSwitch")
 }
