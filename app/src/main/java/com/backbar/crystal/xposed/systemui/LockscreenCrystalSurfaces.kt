@@ -111,19 +111,7 @@ internal object LockscreenCrystalSurfaces {
         count += base.hookAllAfter("onDetachedFromWindow") { chain, _ ->
             (chain.thisObject as? View)?.let(PinWallpaperSource::end)
         }
-        // Some themes provide no key background. Draw behind native label
-        // children only in that case; never mask their rendering or hit target.
-        count += ViewGroup::class.java.hookAllBefore("dispatchDraw") { chain ->
-            val view = chain.thisObject as? View ?: return@hookAllBefore
-            if (!pinEnabled || view.background != null || !isDevicePin(view)) return@hookAllBefore
-            val canvas = chain.args.firstOrNull() as? Canvas ?: return@hookAllBefore
-            if (!pinEligible(view, canvas)) return@hookAllBefore
-            val surface = pinViews.getOrPut(view) { Surface(view,Kind.PIN) }
-            val save = canvas.save()
-            try { renderPin(surface,view,null,canvas) } catch (_: Throwable) {
-                // Leave the native content visible.
-            } finally { canvas.restoreToCount(save) }
-        }
+        // Do not fabricate a circle for themes without a native key background.
         // mBackground is the dedicated Samsung SeslRecoilDrawable. The
         // existing onDraw owns clipping, expansion, bounds and alpha.
         val card = HookEnv.findClass("com.android.systemui.statusbar.notification.row.NotificationBackgroundView")
@@ -194,7 +182,7 @@ internal object LockscreenCrystalSurfaces {
         val pressed = view.isPressed || drawable?.state?.contains(android.R.attr.state_pressed) == true
         // Only native pressed presentation state, never input events, digit
         // labels, passwords, accessibility nodes or authentication methods.
-        return surface.pinMaterial?.draw(canvas,view,root,w,h,
+        return surface.pinMaterial?.draw(canvas,view,root,drawable,w,h,
             bounds?.left?.toFloat() ?: 0f,bounds?.top?.toFloat() ?: 0f,
             a,pressed,tint) == true
     }

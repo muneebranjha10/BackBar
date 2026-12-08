@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.View
+import android.util.Log
 import com.backbar.crystal.xposed.glass.ClockBlur
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.callStatic
@@ -31,6 +32,10 @@ internal object PinWallpaperSource {
     private var blurredBitmap: Bitmap? = null
     private var listening = false
     private var generation = 0L
+    private val detachListener = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) = Unit
+        override fun onViewDetachedFromWindow(v: View) { end(v) }
+    }
     var session = 0L
         private set
     var openedAt = 0L
@@ -46,6 +51,7 @@ internal object PinWallpaperSource {
         if (root?.get() === view && !restart) return
         clear()
         root=WeakReference(view)
+        view.addOnAttachStateChangeListener(detachListener)
         openedAt=SystemClock.uptimeMillis()
         session++
         val context=view.context.applicationContext ?: view.context
@@ -57,6 +63,7 @@ internal object PinWallpaperSource {
                 val filter=IntentFilter().apply {
                     addAction("android.intent.action.USER_SWITCHED")
                     addAction(Intent.ACTION_WALLPAPER_CHANGED)
+                    addAction(Intent.ACTION_SCREEN_OFF)
                 }
                 context.registerReceiver(receiver,filter,Context.RECEIVER_NOT_EXPORTED)
                 true
@@ -71,10 +78,13 @@ internal object PinWallpaperSource {
             val image=runCatching {
                 if (ActivityManager::class.java.callStatic("getCurrentUser") as? Int != user) return@runCatching null
                 val manager=WallpaperManager.getInstance(context)
-                // Explicit lock wallpaper only. Do not substitute home or
-                // live wallpaper, or fetch any rendered secure layer.
-                val which=WallpaperManager.FLAG_LOCK
-                if (manager.getWallpaperId(which)<=0 || manager.getWallpaperInfo(which)!=null) return@runCatching null
+                // Like the supplied ClockWallpaper: when no separate lock
+                // wallpaper exists, Android uses the shared system wallpaper.
+                // No live wallpaper or rendered secure layers are sampled.
+                val which=if(manager.getWallpaperId(WallpaperManager.FLAG_LOCK)>0)
+                    WallpaperManager.FLAG_LOCK else WallpaperManager.FLAG_SYSTEM
+                if(manager.getWallpaperId(which)<=0 || manager.getWallpaperInfo(which)!=null)
+                    return@runCatching null
                 manager.getWallpaperFile(which)?.use { file ->
                     val options=BitmapFactory.Options().apply { inJustDecodeBounds=true }
                     BitmapFactory.decodeFileDescriptor(file.fileDescriptor,null,options)
@@ -99,6 +109,7 @@ internal object PinWallpaperSource {
                     ActivityManager::class.java.callStatic("getCurrentUser") as? Int != user) return@post
                 bitmap=image
                 blurredBitmap=soft
+                Log.i("LiquidBarPinMaterial", if (soft!=null) "Wallpaper material ready" else "Wallpaper material unavailable; preserving native background")
                 invalidateTree(current)
             }
         }
@@ -123,6 +134,7 @@ internal object PinWallpaperSource {
         generation++
         val old=root?.get()
         root=null
+        old?.removeOnAttachStateChangeListener(detachListener)
         bitmap=null
         blurredBitmap=null
         LockscreenCrystalSurfaces.releasePinMaterials()
