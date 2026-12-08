@@ -8,14 +8,17 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.backbar.crystal.ui.components.liquid.ToggleSpec
 import com.backbar.crystal.ui.components.liquid.LocalToggleSingleTap
 
+val LocalGlassTint = staticCompositionLocalOf { 0f }
+
 @Composable
 fun GlassLayerTheme(dark: Boolean = isSystemInDarkTheme(), greenSwitches: Boolean = false,
-    singleTap: Boolean = true, content: @Composable () -> Unit) {
+    singleTap: Boolean = true, glassTint: Float = 0f, content: @Composable () -> Unit) {
     val target = if (dark) DarkPalette else LightPalette
     val palette = target.copy(
         ink = animated(target.ink),
@@ -38,7 +41,7 @@ fun GlassLayerTheme(dark: Boolean = isSystemInDarkTheme(), greenSwitches: Boolea
         primary = palette.accent,
         onPrimary = palette.ink
     )
-    CompositionLocalProvider(LocalPalette provides palette, LocalToggleSingleTap provides singleTap) {
+    CompositionLocalProvider(LocalPalette provides palette, LocalToggleSingleTap provides singleTap, LocalGlassTint provides glassTint) {
         MaterialTheme(colorScheme = scheme, typography = Typography, content = content)
     }
 }

@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
 import com.backbar.crystal.ui.theme.Surface
+import com.backbar.crystal.ui.theme.LocalGlassTint
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.drawBackdrop
@@ -38,6 +39,7 @@ fun Modifier.glass(backdrop: Backdrop, shape: Shape, tint: (() -> Color)? = null
     frosted: Boolean = false, exported: LayerBackdrop? = null): Modifier {
     val cache = remember(shape, tint != null) { CardCache() }
     val surface = Surface
+    val amount = LocalGlassTint.current
     if (!frosted && exported == null) {
         return drawWithCache {
             val outline = shape.createOutline(size, layoutDirection, this)
@@ -47,6 +49,7 @@ fun Modifier.glass(backdrop: Backdrop, shape: Shape, tint: (() -> Color)? = null
             onDrawBehind {
                 drawIntoCanvas { drawable.draw(it.nativeCanvas) }
                 tint?.let { drawRect(it().copy(alpha = .10f)) }
+                if (amount > 0f) drawRect(Color.Black.copy(alpha = .30f * amount))
             }
         }
     }
@@ -63,7 +66,10 @@ fun Modifier.glass(backdrop: Backdrop, shape: Shape, tint: (() -> Color)? = null
         highlight = { Highlight.Default.copy(alpha = if (frosted) .5f else 0f) },
         exportedBackdrop = exported,
         onDrawSurface = {
-            if (frosted) drawRect(tint?.invoke() ?: surface)
+            if (frosted) {
+                drawRect(tint?.invoke() ?: surface)
+                if (amount > 0f) drawRect(Color.Black.copy(alpha = .30f * amount))
+            }
             else {
                 val outline = shape.createOutline(size, layoutDirection, this)
                 val radius = when (outline) {
@@ -77,6 +83,7 @@ fun Modifier.glass(backdrop: Backdrop, shape: Shape, tint: (() -> Color)? = null
                     drawable.setBounds(0, 0, w, h)
                 drawIntoCanvas { drawable.draw(it.nativeCanvas) }
                 tint?.let { drawRect(it().copy(alpha = .10f)) }
+                if (amount > 0f) drawRect(Color.Black.copy(alpha = .30f * amount))
             }
         }
     )

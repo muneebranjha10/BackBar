@@ -39,6 +39,8 @@ import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.lerp
 import com.backbar.crystal.ui.theme.ToggleOn
 import com.backbar.crystal.ui.theme.ToggleTrack
+import com.backbar.crystal.domain.model.GlobalGlassTint
+import com.backbar.crystal.ui.theme.LocalGlassTint
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberBackdrop
@@ -122,7 +124,8 @@ fun LiquidToggle(
     }
 
     val trackBackdrop = rememberLayerBackdrop()
-    val trackColor = ToggleTrack
+    val glassTint = LocalGlassTint.current
+    val trackColor = ToggleTrack.let { it.copy(alpha = GlobalGlassTint.opacity(it.alpha,glassTint)) }
     val onColor = ToggleOn
     val refracting by remember(animation) { derivedStateOf { animation.pressProgress > ToggleSpec.VISIBLE_PRESS } }
     val combined = rememberCombinedBackdrop(backdrop, rememberBackdrop(trackBackdrop) { drawBackdrop ->
@@ -163,7 +166,7 @@ fun LiquidToggle(
                         lens(ToggleSpec.LENS_HEIGHT.dp.toPx() * progress, ToggleSpec.LENS_AMOUNT.dp.toPx() * progress, chromaticAberration = true)
                     },
                     highlight = { Highlight.Ambient.copy(alpha = animation.pressProgress) },
-                    onDrawSurface = { drawRect(Color.White.copy(alpha = 1f - animation.pressProgress)) }
+                    onDrawSurface = { drawRect(Color.White.copy(alpha = GlobalGlassTint.opacity(1f - animation.pressProgress,glassTint))) }
                 ) else Modifier.clip(Capsule()).drawBehind { drawRect(Color.White) })
                 .size(ToggleSpec.THUMB_W.dp, ToggleSpec.THUMB_H.dp)
         )

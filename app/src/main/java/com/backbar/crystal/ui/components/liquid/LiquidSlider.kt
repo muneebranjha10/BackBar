@@ -33,6 +33,8 @@ import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
 import com.backbar.crystal.ui.theme.Accent
 import com.backbar.crystal.ui.theme.ToggleTrack
+import com.backbar.crystal.domain.model.GlobalGlassTint
+import com.backbar.crystal.ui.theme.LocalGlassTint
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberBackdrop
@@ -56,8 +58,9 @@ fun LiquidSlider(
     modifier: Modifier = Modifier,
     onValueChangeFinished: (() -> Unit)? = null
 ) {
+    val glassTint = LocalGlassTint.current
     val accentColor = Accent
-    val trackColor = ToggleTrack
+    val trackColor = ToggleTrack.let { it.copy(alpha = GlobalGlassTint.opacity(it.alpha,glassTint)) }
     val currentValue by rememberUpdatedState(value)
     val currentOnChange by rememberUpdatedState(onValueChange)
     val currentOnFinished by rememberUpdatedState(onValueChangeFinished)
@@ -177,7 +180,7 @@ fun LiquidSlider(
                         scaleX = animation.scaleX / (1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f))
                         scaleY = animation.scaleY * (1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f))
                     },
-                    onDrawSurface = { drawRect(Color.White.copy(alpha = 1f - animation.pressProgress)) }
+                    onDrawSurface = { drawRect(Color.White.copy(alpha = GlobalGlassTint.opacity(1f - animation.pressProgress,glassTint))) }
                 )
                 .size(40.dp, 24.dp)
         )
