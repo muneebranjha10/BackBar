@@ -12,6 +12,8 @@
         <package android:name="com.android.systemui" />
         <package android:name="com.sec.android.app.launcher" />
         <package android:name="com.android.settings" />
+        <package android:name="com.samsung.android.lool" />
+        <package android:name="com.android.settings.intelligence" />
         <package android:name="com.google.android.packageinstaller" />
         <package android:name="com.android.packageinstaller" />
         <package android:name="com.google.android.inputmethod.latin" />

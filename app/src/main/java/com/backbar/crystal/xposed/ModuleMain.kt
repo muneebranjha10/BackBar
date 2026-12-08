@@ -55,19 +55,28 @@ class ModuleMain : XposedModule() {
                 if (deviceCareStarted) return
                 deviceCareStarted = true
                 HookEnv.init(this, param.classLoader)
-                ModulePrefs.init(this, param.applicationInfo?.deviceProtectedDataDir)
+                android.util.Log.i("LiquidBarSwitch", "Device Care package ready; process=$processName")
+                runCatching { ModulePrefs.init(this, param.applicationInfo?.deviceProtectedDataDir) }
+                    .onFailure { android.util.Log.e("LiquidBarSwitch", "Device Care prefs init failed", it) }
                 val hooks = NativeCrystalSwitch.install(discoverSettingsViews = true, useOriginalCompose = false, deviceCare = true) {
                     ModulePrefs.boolean(PrefKeys.ENABLED, false) &&
                         ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false)
                 }
                 ModulePrefs.addListener { NativeCrystalSwitch.refresh() }
                 HookEnv.log("LiquidBarSwitch Device Care: $hooks native hooks")
+                android.util.Log.i("LiquidBarSwitch", "Device Care installed $hooks hooks; master=" +
+                    ModulePrefs.boolean(PrefKeys.ENABLED,false) + ", switches=" +
+                    ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES,false))
             }
             "com.android.settings.intelligence" -> {
                 if (processName != null && processName != param.packageName) return
                 HookEnv.init(this, param.classLoader)
                 ModulePrefs.init(this, param.applicationInfo?.deviceProtectedDataDir)
                 SearchBarGlass.install()
+                NativeCrystalSwitch.install(discoverSettingsViews = true, useOriginalCompose = false) {
+                    ModulePrefs.boolean(PrefKeys.ENABLED,false) && ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES,false)
+                }
+                ModulePrefs.addListener { NativeCrystalSwitch.refresh() }
             }
             in AppModule.PACKAGES -> {
                 if (processName != null && processName != param.packageName) return

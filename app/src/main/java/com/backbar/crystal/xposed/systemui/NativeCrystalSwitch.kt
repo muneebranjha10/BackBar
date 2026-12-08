@@ -1,6 +1,10 @@
 package com.backbar.crystal.xposed.systemui
 
 import android.content.SharedPreferences
+import android.app.Activity
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import java.lang.ref.WeakReference
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
@@ -56,6 +60,9 @@ object NativeCrystalSwitch {
     private data class TapDown(val x: Float, val y: Float, val pointer: Int, var moved: Boolean = false)
     private val diagnostics = HashSet<String>()
     private val seen = WeakHashMap<View, Boolean>()
+    private val roots = WeakHashMap<View, Boolean>()
+    private val bound = WeakHashMap<View, Boolean>()
+    private val bindMethods = HashSet<Method>()
     private val retried = WeakHashMap<View, Boolean>()
     private var installed = false
     private var discover = false
@@ -105,11 +112,14 @@ object NativeCrystalSwitch {
             HookEnv.findClass("androidx.appcompat.widget.SeslToggleSwitch"),
             HookEnv.findClass("android.widget.SeslSwitch"),
             HookEnv.findClass("com.samsung.android.widget.SemSwitch"),
-            HookEnv.findClass("com.samsung.android.settings.widget.SecSwitch")
+            HookEnv.findClass("com.samsung.android.settings.widget.SecSwitch"),
+            HookEnv.findClass("com.google.android.material.materialswitch.MaterialSwitch"),
+            HookEnv.findClass("com.google.android.material.switchmaterial.SwitchMaterial")
         ).distinct()
         report("active=$active classes=" + types.joinToString { it.name })
         var count = types.sumOf { hookDraw(it) }
         if (discover) {
+            count += installRowDiscovery()
             // Verified Device Care DEX: both preference classes bind through Q(View).
             // Settings/launcher use syncSwitchView$1 or syncSwitchView instead.
             val bindNames = if (deviceCareHost) setOf("Q", "syncSwitchView", "syncSwitchView\$1")
@@ -176,16 +186,124 @@ object NativeCrystalSwitch {
         }
     }
 
+    /** Settings DEX: ordinary, split, primary and main-switch preferences.
+     * Device Care DEX: s(e0) and e0.a inherited from RecyclerView t1.
+     * Scan actual bound row views; never treat arbitrary checkboxes as switches.
+     */
+    private fun installRowDiscovery(): Int {
+        var count = 0
+        val names = listOf(
+            "androidx.preference.PreferenceGroupAdapter", "androidx.preference.SwitchPreferenceCompat",
+            "androidx.preference.SwitchPreference", "androidx.preference.SecSwitchPreference",
+            "androidx.preference.SeslSwitchPreferenceScreen", "androidx.preference.SecSwitchPreferenceScreen",
+            "com.android.settingslib.PrimarySwitchPreference", "com.android.settingslib.RestrictedSwitchPreference",
+            "com.android.settings.widget.SettingsMainSwitchPreference",
+            "com.samsung.android.settings.widget.SecRestrictedSwitchPreference",
+            "com.samsung.android.settings.widget.SecRestrictedSwitchPreferenceScreen",
+            "com.samsung.android.sm.common.view.DcSwitchPreference"
+        )
+        for (name in names) {
+            val type = HookEnv.findClass(name) ?: continue
+            for (method in type.declaredMethods) {
+                val params = method.parameterTypes
+                if (method.returnType != Void.TYPE || params.isEmpty()) continue
+                val holder = params[0].name
+                val standard = method.name == "onBindViewHolder" &&
+                    (holder == "androidx.preference.PreferenceViewHolder" ||
+                        holder == "androidx.recyclerview.widget.RecyclerView\$ViewHolder")
+                val obfuscated = deviceCareHost && method.name == "s" &&
+                    holder == "androidx.preference.e0" && params.size == 1
+                if ((!standard && !obfuscated) || !bindMethods.add(method)) continue
+                if (method.intercept { chain ->
+                    val result = chain.proceed()
+                    val arg = chain.args.firstOrNull()
+                    val row = (arg.field("itemView") ?: arg.field("a")) as? View
+                    if (row != null) runCatching { scanRow(row, 180) }
+                    result
+                } != null) count++ else bindMethods.remove(method)
+            }
+        }
+        // A bounded scan of visible activity trees also covers custom rows,
+        // app pickers, dialogs within the Activity and unanticipated bind paths.
+        count += Activity::class.java.hookAllAfter("onPostResume") { chain, _ ->
+            val activity = chain.thisObject as? Activity ?: return@hookAllAfter
+            val root = activity.window?.decorView ?: return@hookAllAfter
+            root.post { runCatching { watchRoot(root) } }
+        }
+        if (deviceCareHost) {
+            count += HookEnv.findClass("com.samsung.android.sm.battery.ui.BatteryActivity")
+                .hookAllAfter("onResume") { chain, _ ->
+                    val root = (chain.thisObject as? Activity)?.window?.decorView ?: return@hookAllAfter
+                    root.post { runCatching { watchRoot(root) } }
+                }
+        }
+        return count
+    }
+
+    private fun scanRow(root: View, limit: Int) {
+        if (Looper.myLooper() != Looper.getMainLooper()) return
+        var budget = limit
+        fun visit(view: View) {
+            if (--budget < 0 || view.visibility != View.VISIBLE) return
+            if (view is Checkable && supported(view)) {
+                if (bound.put(view,true) == null || !rendered.containsKey(view)) {
+                    retried.remove(view)
+                    onPreferenceWidget(view)
+                }
+                return
+            }
+            if (view is ViewGroup) for (i in 0 until view.childCount) {
+                if (budget <= 0) break
+                visit(view.getChildAt(i))
+            }
+        }
+        visit(root)
+    }
+
+    private fun watchRoot(root: View) {
+        if (!root.isAttachedToWindow || roots.put(root,true) != null) return
+        val ref = WeakReference(root)
+        var last = 0L
+        val observer = root.viewTreeObserver
+        val listener = ViewTreeObserver.OnGlobalLayoutListener {
+            val view = ref.get() ?: return@OnGlobalLayoutListener
+            val now = SystemClock.uptimeMillis()
+            if (active && now-last >= 100L) {
+                last=now
+                runCatching { scanRow(view,1600) }
+            }
+        }
+        observer.addOnGlobalLayoutListener(listener)
+        root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) {
+                if (observer.isAlive) observer.removeOnGlobalLayoutListener(listener)
+                else if (v.viewTreeObserver.isAlive) v.viewTreeObserver.removeOnGlobalLayoutListener(listener)
+                roots.remove(v)
+                v.removeOnAttachStateChangeListener(this)
+            }
+        })
+        scanRow(root,1600)
+        if (deviceCareHost) report("Device Care activity root scanned; active=$active")
+    }
+
     private fun hookDraw(type: Class<*>): Int {
         // Settings' actual SwitchCompat.draw establishes track/thumb bounds and then
         // invokes super.draw, which dispatches onDraw. Hook the outer verified path
         // rather than depending on ART dispatching the inner onDraw hook.
         val canvasMethod: (Method) -> Boolean = { it.parameterTypes.contentEquals(arrayOf(Canvas::class.java)) }
         val outer = if (discover) type.findMethod("draw", canvasMethod)
-            ?.takeIf { it.declaringClass.name in supportedNames } else null
+            ?.takeIf { isSwitchClass(it.declaringClass) } else null
         hookTouch(type)
-        val method = outer ?: type.findMethod("onDraw", canvasMethod) ?: return 0
-        if (method.declaringClass == View::class.java || !hookedDraws.add(method)) return 0
+        val inner = type.findMethod("onDraw", canvasMethod)
+            ?.takeIf { isSwitchClass(it.declaringClass) }
+        // If a vendor overrides draw/onDraw without calling the expected
+        // method, catch the real implementation. Nested guard prevents double paint.
+        return listOfNotNull(outer,inner).distinct().sumOf(::hookCanvas)
+    }
+
+    private fun hookCanvas(method: Method): Int {
+        if (!hookedDraws.add(method)) return 0
         val handle = method.intercept { chain ->
                 val view = chain.thisObject as? View ?: return@intercept chain.proceed()
                 val canvas = chain.args.firstOrNull() as? Canvas ?: return@intercept chain.proceed()
@@ -207,7 +325,7 @@ object NativeCrystalSwitch {
                 val geometry = Guard.run("NativeCrystalSwitch.geometry", null) { geometry(view) }
                 if (geometry == null) {
                     rendered.remove(view)
-                    if (originalCompose) runCatching { SettingsComposeToggle.remove(view) }
+                    if (originalCompose) view.post { runCatching { SettingsComposeToggle.remove(view) } }
                     diagnostic(view, "waiting for compatible drawable bounds")
                     // Initial drawable bounds may be assigned by the stock draw itself.
                     val result = chain.proceed()
@@ -394,6 +512,15 @@ object NativeCrystalSwitch {
         HookEnv.log("LiquidBarSwitch: $message")
     }
 
+    private fun isSwitchClass(type: Class<*>): Boolean {
+        var current: Class<*>? = type
+        while (current != null) {
+            if (current.name in supportedNames) return true
+            current = current.superclass
+        }
+        return false
+    }
+
     private fun supported(view: View): Boolean {
         var type: Class<*>? = view.javaClass
         var recognized = false
@@ -409,7 +536,7 @@ object NativeCrystalSwitch {
             if (cls.findField("mThumbDrawable") == null ||
                 listOf("mTrackDrawable", "mTrackOnDrawable", "mTrackOffDrawable").none { cls.findField(it) != null }) return false
         }
-        return (discover && recognized) || name in supportedNames || name.startsWith("com.android.settings.") ||
+        return (discover && (recognized || isSwitchClass(view.javaClass))) || name in supportedNames || name.startsWith("com.android.settings.") ||
             name.startsWith("com.android.settingslib.") ||
             name.startsWith("com.samsung.android.settings.") ||
             name.startsWith("androidx.appcompat.widget.Sesl") ||
@@ -417,7 +544,14 @@ object NativeCrystalSwitch {
     }
 
     private fun geometry(view: View): Geometry? {
-        if (view !is Checkable) return null
+        if (view !is Checkable || view.width <= 0 || view.height <= 0) return null
+        // Preserve meaningful Material thumb icons/decorations rather than
+        // silently erasing them in the replacement.
+        if (view.javaClass.name == "com.google.android.material.materialswitch.MaterialSwitch" &&
+            (view.field("thumbIconDrawable") != null || view.field("trackDecorationDrawable") != null)) {
+            diagnostic(view,"Material switch has icon/decoration; stock preserved")
+            return null
+        }
         // syncSwitchView$1 sets text/state descriptions even when the thumb
         // draws no text. Samsung onDraw actually consults mOnLayout/mOffLayout.
         val onLayout = view.field("mOnLayout") as? Layout
@@ -431,9 +565,10 @@ object NativeCrystalSwitch {
             view.field("mTrackDrawable") as? Drawable,
             view.field("mTrackOnDrawable") as? Drawable,
             view.field("mTrackOffDrawable") as? Drawable,
+            (view as? Switch)?.trackDrawable,
             view.call("getTrackDrawable") as? Drawable
         ).distinct()
-        val thumb = (view.field("mThumbDrawable") ?: view.call("getThumbDrawable")) as? Drawable
+        val thumb = ((view as? Switch)?.thumbDrawable ?: view.field("mThumbDrawable") ?: view.call("getThumbDrawable")) as? Drawable
             ?: return null
         if (tracks.isEmpty()) {
             diagnostic(view, "no native track drawables")
@@ -465,6 +600,12 @@ object NativeCrystalSwitch {
         // In Settings the stock drawable is only a mask, not the sizing authority.
         // A label-free switch reserves space independently of Samsung's mSwitchWidth.
         val fullSize = discover && SettingsToggleLayout.isLabelFree(view)
+        // Wait for the reserved layout instead of painting a tiny replacement
+        // during the first native measure pass. Stock remains fully visible.
+        if (fullSize && view.width < ToggleSpec.TRACK_W*density-1f) {
+            diagnostic(view,"awaiting full-size switch layout")
+            return null
+        }
         val maxWidth = if (fullSize) view.width.toFloat() else available.width().toFloat()
         val maxHeight = if (fullSize) view.height.toFloat() else available.height().toFloat()
         val width = minOf(maxWidth, ToggleSpec.TRACK_W*density,
@@ -501,6 +642,8 @@ object NativeCrystalSwitch {
                 override fun onViewDetachedFromWindow(v: View) {
                     tapDowns.remove(v)
                     rendered.remove(v)
+                    bound.remove(v)
+                    retried.remove(v)
                     states.remove(v)?.dispose()
                     recordings.remove(v)?.discardDisplayList()
                     if (originalCompose) SettingsComposeToggle.remove(v)
@@ -542,5 +685,7 @@ object NativeCrystalSwitch {
     private val supportedNames = setOf("android.widget.Switch", "android.widget.SeslSwitch",
         "androidx.appcompat.widget.SwitchCompat", "androidx.appcompat.widget.SeslSwitchCompat",
         "androidx.appcompat.widget.SeslToggleSwitch", "com.samsung.android.widget.SemSwitch",
-        "com.samsung.android.settings.widget.SecSwitch", "com.android.settings.widget.ToggleSwitch")
+        "com.samsung.android.settings.widget.SecSwitch", "com.android.settings.widget.ToggleSwitch",
+        "com.google.android.material.materialswitch.MaterialSwitch",
+        "com.google.android.material.switchmaterial.SwitchMaterial")
 }
