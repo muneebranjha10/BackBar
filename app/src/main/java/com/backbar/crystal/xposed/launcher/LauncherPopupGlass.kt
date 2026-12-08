@@ -42,7 +42,8 @@ object LauncherPopupGlass {
     fun start(info: ApplicationInfo?) {
         ModulePrefs.init(HookEnv.module, info?.deviceProtectedDataDir)
         ModulePrefs.addListener { key ->
-            if (key == null || key == PrefKeys.GLOBAL_GLASS_TINT) visible.keys.toList().forEach { it.invalidate() }
+            if (key == null || key == PrefKeys.GLOBAL_GLASS_TINT || key == PrefKeys.ENABLED ||
+                key == PrefKeys.LAUNCHER_POPUP) visible.keys.toList().forEach { it.invalidate() }
         }
         val hooks = HookEnv.findClass(POPUP).hookAllBefore("animateOpen") { chain ->
             val popup = chain.thisObject as? ViewGroup ?: return@hookAllBefore

@@ -371,7 +371,7 @@ object GlassConfig {
         qsMotion = ModulePrefs.boolean(PrefKeys.QS_MOTION, PrefKeys.DEFAULT_MODULE)
         unlockRipple = ModulePrefs.boolean(PrefKeys.UNLOCK_RIPPLE, PrefKeys.DEFAULT_MODULE)
         chargingRipple = ModulePrefs.boolean(PrefKeys.CHARGING_RIPPLE, PrefKeys.DEFAULT_MODULE)
-        unlockRippleDurationMs = ModulePrefs.float(PrefKeys.UNLOCK_RIPPLE_DURATION, PrefKeys.DEFAULT_UNLOCK_RIPPLE_DURATION).toLong()
+        unlockRippleDurationMs = ModulePrefs.float(PrefKeys.UNLOCK_RIPPLE_DURATION, PrefKeys.DEFAULT_UNLOCK_RIPPLE_DURATION).coerceIn(600f,3000f).toLong()
         unlockRippleStrength = percent(PrefKeys.UNLOCK_RIPPLE_STRENGTH, PrefKeys.DEFAULT_UNLOCK_RIPPLE_STRENGTH)
         unlockRippleSpeed = percent(PrefKeys.UNLOCK_RIPPLE_SPEED, PrefKeys.DEFAULT_UNLOCK_RIPPLE_SPEED)
         sliderTint = percent(PrefKeys.SLIDER_TINT, PrefKeys.DEFAULT_SLIDER_TINT)
@@ -411,12 +411,12 @@ object GlassConfig {
 
     private fun styleOf(blurDp: Float, refraction: Float, reflection: Float, rim: Float, shadow: Float) =
         SurfaceStyle(
-            blurRadiusPx = blurDp * density(),
+            blurRadiusPx = blurDp.coerceIn(0f,40f) * density(),
             style = LiquidGlassStyle(
-                refraction = refraction / 100f,
-                reflection = reflection / 100f,
-                rim = rim / 100f,
-                shadow = shadow / 100f
+                refraction = refraction.coerceIn(0f,200f) / 100f,
+                reflection = reflection.coerceIn(0f,200f) / 100f,
+                rim = rim.coerceIn(0f,200f) / 100f,
+                shadow = shadow.coerceIn(0f,200f) / 100f
             )
         )
 
@@ -427,5 +427,9 @@ object GlassConfig {
 
     private fun density(): Float = Resources.getSystem().displayMetrics.density
 
-    private fun percent(key: String, default: Float): Float = ModulePrefs.float(key, default) / 100f
+    private fun percent(key: String, default: Float): Float {
+        val min = if (key == PrefKeys.UNLOCK_RIPPLE_SPEED) 25f else 0f
+        val max = if (key == PrefKeys.UNLOCK_RIPPLE_STRENGTH || key == PrefKeys.UNLOCK_RIPPLE_SPEED) 200f else 100f
+        return ModulePrefs.float(key, default).coerceIn(min,max)/100f
+    }
 }

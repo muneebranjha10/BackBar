@@ -43,7 +43,8 @@ class DampedDragAnimation(
     private val scaleXAnimation = Animatable(initialScale, 0.001f)
     private val scaleYAnimation = Animatable(initialScale, 0.001f)
     private val velocityTracker = VelocityTracker()
-    private var visualJob: Job? = null
+    private var pressJob: Job? = null
+    private var releaseJob: Job? = null
     private var valueJob: Job? = null
     private var velocityJob: Job? = null
 
@@ -75,8 +76,9 @@ class DampedDragAnimation(
 
     fun press() {
         velocityTracker.resetTracking()
-        visualJob?.cancel()
-        visualJob = animationScope.launch {
+        releaseJob?.cancel()
+        pressJob?.cancel()
+        pressJob = animationScope.launch {
             launch { pressAnimation.animateTo(1f, pressSpec) }
             launch { scaleXAnimation.animateTo(pressedScale, scaleXSpec) }
             launch { scaleYAnimation.animateTo(pressedScale, scaleYSpec) }
@@ -86,14 +88,17 @@ class DampedDragAnimation(
     fun release() {
         // A newer press cancels this release; a canceled travel cannot keep
         // the glass thumb expanded forever.
-        visualJob?.cancel()
-        visualJob = animationScope.launch {
+        releaseJob?.cancel()
+        releaseJob = animationScope.launch {
             withFrameNanos { }
             val threshold = ((valueRange.endInclusive-valueRange.start)*.025f).coerceAtLeast(.0001f)
             withTimeoutOrNull(280L) {
                 snapshotFlow { abs(valueAnimation.value-valueAnimation.targetValue) }
                     .filter { it < threshold }.first()
             }
+            // Let the expansion finish while the value is travelling.
+            // Cancel only when it is actually time to contract.
+            pressJob?.cancel()
             launch { pressAnimation.animateTo(0f, pressSpec) }
             launch { scaleXAnimation.animateTo(initialScale, scaleXSpec) }
             launch { scaleYAnimation.animateTo(initialScale, scaleYSpec) }
@@ -112,16 +117,12 @@ class DampedDragAnimation(
     fun animateToValue(value: Float) {
         if (!value.isFinite()) return
         press()
-        updateValue(value)
+        val target = value.coerceIn(valueRange)
+        valueJob?.cancel()
+        valueJob = animationScope.launch { valueAnimation.animateTo(target, valueSpec) }
         velocityJob?.cancel()
         velocityJob = animationScope.launch { velocityAnimation.animateTo(0f, velocitySpec) }
-        // Allow the press to start before replacing it with the release job.
-        // Cancellation is tracked so an older click cannot release a newer drag.
-        val current = visualJob
-        animationScope.launch {
-            withFrameNanos { }
-            if (visualJob === current) release()
-        }
+        release()
     }
 
     private fun updateVelocity() {
