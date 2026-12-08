@@ -112,8 +112,7 @@ internal object QuickPanelComposeSwitch {
             val key=chain.args[5] ?: owner
             val modified=runCatching {
                 val skin=skins.getOrPut(key) { Skin(a,checked) }
-                skin.checked=checked
-                skin.enabled=enabled
+                skin.updateState(checked,enabled)
                 val sized=a.size.invoke(null,original,88f,48f) ?: return@runCatching null
                 a.drawWithContent.invoke(null,sized,skin.callback)
             }.onFailure {
@@ -197,6 +196,17 @@ internal object QuickPanelComposeSwitch {
                 "toString" -> "LiquidBarQuickPanelDraw"
                 else -> null
             }
+        }
+
+        fun updateState(newChecked: Boolean, newEnabled: Boolean) {
+            if (checked == newChecked && enabled == newEnabled) return
+            checked = newChecked
+            enabled = newEnabled
+            if (!enabled) held = false
+            // Avoid a snapshot write during the host's composition. Invalidate
+            // the draw node after the composition returns, even if the modifier
+            // compares equal and the native state animation is skipped.
+            main.post { pulse() }
         }
 
         fun setHeld(value:Boolean) {

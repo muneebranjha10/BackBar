@@ -48,6 +48,8 @@ internal object LockscreenCrystalSurfaces {
     private val path = Path()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    // Public beta: do not install any experimental PIN rendering hooks.
+    private const val PIN_EFFECT_AVAILABLE = false
     private var pinEnabled = false
     private var cardEnabled = false
     private var tint = 0f
@@ -67,6 +69,7 @@ internal object LockscreenCrystalSurfaces {
     fun install(): Int {
         refresh()
         var count = 0
+        if (PIN_EFFECT_AVAILABLE) {
         for (name in listOf("com.android.keyguard.SecNumPadKey", "com.android.keyguard.NumPadKey")) {
             val key = HookEnv.findClass(name)
             for (method in listOf("onLayout", "onFinishInflate", "updateViewStyle", "onAttachedToWindow",
@@ -110,6 +113,7 @@ internal object LockscreenCrystalSurfaces {
         }
         count += base.hookAllAfter("onDetachedFromWindow") { chain, _ ->
             (chain.thisObject as? View)?.let(PinWallpaperSource::end)
+        }
         }
         // Do not fabricate a circle for themes without a native key background.
         // mBackground is the dedicated Samsung SeslRecoilDrawable. The
@@ -321,7 +325,7 @@ internal object LockscreenCrystalSurfaces {
 
     fun refresh() {
         main.post {
-            pinEnabled = ModulePrefs.boolean(PrefKeys.CRYSTAL_PIN_SURFACES,false)
+            pinEnabled = PIN_EFFECT_AVAILABLE && ModulePrefs.boolean(PrefKeys.CRYSTAL_PIN_SURFACES,false)
             cardEnabled = ModulePrefs.boolean(PrefKeys.CRYSTAL_LOCKSCREEN_CARDS,false)
             tint = GlobalGlassTint.fraction(ModulePrefs.float(PrefKeys.GLOBAL_GLASS_TINT,0f))
             if (!pinEnabled || !GlassConfig.enabled || DozeTracker.isDozing) PinWallpaperSource.clear()

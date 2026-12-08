@@ -59,7 +59,7 @@ object ModulePrefs {
 
     fun long(key: String, default: Long): Long = read(key, default) { it.getLong(key, default) }
 
-    fun float(key: String, default: Float): Float = read(key, default) { it.getFloat(key, default) }
+    fun float(key: String, default: Float): Float = read(key, default) { it.getFloat(key, default) }.takeIf { it.isFinite() } ?: default
 
     private inline fun <reified T> read(key: String, default: T, remote: (SharedPreferences) -> T): T {
         overrides[key]?.let { return it.orElse(null) as? T ?: default }
@@ -147,7 +147,9 @@ object ModulePrefs {
             readProvider(null)
             return
         }
-        if (!store(key, Optional.ofNullable(remoteValue(key)), dispatched[key])) return
+        // Do not interpret a temporary remote-service error as a removed key.
+        val values = try { prefs?.all ?: return } catch (_: Throwable) { return }
+        if (!store(key, Optional.ofNullable(values[key]), dispatched[key])) return
         persist(true)
         dispatch(key)
     }

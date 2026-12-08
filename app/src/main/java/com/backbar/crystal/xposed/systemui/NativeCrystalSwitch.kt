@@ -197,7 +197,7 @@ object NativeCrystalSwitch {
             report("Preference bound " + view.javaClass.name)
         }
         if (active) {
-            SettingsToggleLayout.request(view)
+            if (reserveFullSize(view)) SettingsToggleLayout.request(view)
             view.invalidate()
         }
     }
@@ -262,7 +262,7 @@ object NativeCrystalSwitch {
         fun visit(view: View) {
             if (--budget < 0 || view.visibility != View.VISIBLE) return
             if (view is Checkable && supported(view)) {
-                if (bound.put(view,true) == null || !rendered.containsKey(view)) {
+                if (bound.put(view,true) == null) {
                     retried.remove(view)
                     onPreferenceWidget(view)
                 }

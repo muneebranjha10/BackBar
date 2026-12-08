@@ -50,7 +50,7 @@ internal class NativeToggleSpring(initial: Boolean) {
     private var waitForTravel = false
     private var releaseDeadline = 0L
     fun update(checked: Boolean, held: Boolean, dragging: Boolean, nativePosition: Float, now: Long, animate: Boolean) {
-        val goal = if (dragging) nativePosition.coerceIn(0f,1f) else if (checked) 1f else 0f
+        val goal = if (dragging && nativePosition.isFinite()) nativePosition.coerceIn(0f,1f) else if (checked) 1f else 0f
         if (!animate) {
             position.snap(goal); speed.snap(0f); press.snap(0f); x.snap(1f); y.snap(1f)
             last = now; lastGoal = goal; wasHeld = false; waitForTravel = false; releaseDeadline = 0L

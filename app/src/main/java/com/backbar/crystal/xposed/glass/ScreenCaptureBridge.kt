@@ -94,7 +94,10 @@ object ScreenCaptureBridge {
             }
             val listener = listenerConstructor.newInstance(consumer)
             inFlightConsumer = consumer
-            val layers = exclude.filter { it.isValid }.toTypedArray()
+            // Exclusion is mandatory when requested. A destroyed surface or
+            // missing builder method must not silently capture the glass itself.
+            if (exclude.any { !it.isValid }) return false
+            val layers = exclude
             when (if (wholeDisplay) false else captureRoot(displayId, crop, scale, layers, listener)) {
                 true -> return true
                 null -> return false
@@ -138,7 +141,12 @@ object ScreenCaptureBridge {
     private fun Any.configure(crop: Rect, scale: Float, exclude: Array<SurfaceControl>) {
         call("setSourceCrop", crop)
         call("setFrameScale", scale)
-        if (exclude.isNotEmpty()) call("setExcludeLayers", exclude)
+        if (exclude.isNotEmpty()) {
+            val setter = javaClass.methods.firstOrNull { it.name == "setExcludeLayers" &&
+                it.parameterTypes.contentEquals(arrayOf(Array<SurfaceControl>::class.java)) }
+                ?: throw IllegalStateException("Capture exclusion unavailable")
+            setter.invoke(this, exclude)
+        }
     }
 
     internal fun displayBounds(displayId: Int): Rect? {

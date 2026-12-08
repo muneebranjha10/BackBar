@@ -13,9 +13,9 @@ class LocalPrefsSource(context: Context) {
     private val prefs: SharedPreferences =
         PrefsStorage.of(context)
 
-    fun boolean(key: String, default: Boolean): Boolean = prefs.getBoolean(key, default)
+    fun boolean(key: String, default: Boolean): Boolean = runCatching { prefs.getBoolean(key, default) }.getOrDefault(default)
 
-    fun float(key: String, default: Float): Float = prefs.getFloat(key, default)
+    fun float(key: String, default: Float): Float = runCatching { prefs.getFloat(key, default) }.getOrDefault(default).takeIf { it.isFinite() } ?: default
 
     fun putBoolean(key: String, value: Boolean) {
         prefs.edit { putBoolean(key, value) }
@@ -29,8 +29,8 @@ class LocalPrefsSource(context: Context) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == null || filter(key)) trySend(Unit)
         }
-        trySend(Unit)
         prefs.registerOnSharedPreferenceChangeListener(listener)
+        trySend(Unit)
         awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }.conflate()
 }

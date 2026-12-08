@@ -8,7 +8,6 @@ import android.os.Binder
 import android.os.Bundle
 import android.os.Process
 import android.os.ParcelFileDescriptor
-import android.os.UserHandle
 import java.io.FileNotFoundException
 
 class PrefsProvider : ContentProvider() {
@@ -20,7 +19,6 @@ class PrefsProvider : ContentProvider() {
         enforceCaller()
         val context = context ?: return null
         val stored = PrefsStorage.of(context).all
-        if (stored.isEmpty()) return null
         return PrefsSnapshot.of(stored, arg)
     }
 
@@ -47,12 +45,8 @@ class PrefsProvider : ContentProvider() {
             throw FileNotFoundException("Unsupported path or mode")
         val ctx=context ?: throw FileNotFoundException("No context")
         val uid=Binder.getCallingUid()
-        if(uid!=Process.myUid()) {
-            if(UserHandle.getUserHandleForUid(uid)!=Process.myUserHandle() ||
-                callingPackage!=ReportContract.SYSTEMUI_PACKAGE ||
-                !ctx.packageManager.getPackagesForUid(uid).orEmpty().contains(ReportContract.SYSTEMUI_PACKAGE))
-                throw SecurityException("Wallpaper source is restricted to same-user SystemUI")
-        }
+        // The PIN effect is postponed; no external wallpaper reads in this beta.
+        if(uid!=Process.myUid()) throw SecurityException("PIN wallpaper is disabled in this beta")
         return ParcelFileDescriptor.open(PinWallpaperAsset.file(ctx),ParcelFileDescriptor.MODE_READ_ONLY)
     }
 

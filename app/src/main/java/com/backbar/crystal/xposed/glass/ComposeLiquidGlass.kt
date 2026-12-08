@@ -262,7 +262,7 @@ object ComposeLiquidGlass : BackdropClient {
                     ceil(screenLeft + width * scaleX).toInt(),
                     ceil(screenTop + height * scaleY).toInt()
                 )
-                if (stableCapture && (!it.stableCapture || it.root?.get() !== root)) {
+                if (stableCapture && (!it.stableCapture || it.root?.get() !== root || now-it.lastDrawn > BACK_GESTURE_MAX_FRAME_AGE_MS)) {
                     it.sessionStartedAt = now
                     it.captureBounds.setEmpty()
                 }
@@ -358,7 +358,7 @@ object ComposeLiquidGlass : BackdropClient {
         renderer.setLight(light[0], light[1])
         canvas.save()
         canvas.translate(left, top)
-        val drawn = paint(
+        val drawn = try { paint(
             renderer,
             canvas,
             path,
@@ -378,8 +378,7 @@ object ComposeLiquidGlass : BackdropClient {
             scaleX,
             scaleY,
             join
-        )
-        canvas.restore()
+        ) } finally { canvas.restore() }
         return drawn
     }
 
@@ -469,7 +468,7 @@ object ComposeLiquidGlass : BackdropClient {
         renderer.setLight(light[0], light[1])
         canvas.save()
         canvas.translate(segment.left, segment.top)
-        val drawn = paint(
+        val drawn = try { paint(
             renderer,
             canvas,
             segment.path,
@@ -486,8 +485,7 @@ object ComposeLiquidGlass : BackdropClient {
             alpha,
             screenScaleX = scaleX,
             screenScaleY = scaleY
-        )
-        canvas.restore()
+        ) } finally { canvas.restore() }
         return drawn
     }
 
@@ -830,6 +828,12 @@ object ComposeLiquidGlass : BackdropClient {
         registered = false
         crystalOnlyCapture = false
         frame = null
+        topRoot = null
+        pendingRoot = null
+        inFlightRoot = null
+        views.clear()
+        pendingViews.clear()
+        synchronized(surfaces) { surfaces.clear() }
         frames.clear()
         previousFrames.clear()
         lastFrameAt = 0L

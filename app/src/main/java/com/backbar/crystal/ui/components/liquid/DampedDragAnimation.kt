@@ -3,7 +3,6 @@ package com.backbar.crystal.ui.components.liquid
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.MutatorMutex
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -15,6 +14,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
 class DampedDragAnimation(
@@ -41,8 +42,10 @@ class DampedDragAnimation(
     private val pressAnimation = Animatable(0f, 0.001f)
     private val scaleXAnimation = Animatable(initialScale, 0.001f)
     private val scaleYAnimation = Animatable(initialScale, 0.001f)
-    private val mutex = MutatorMutex()
     private val velocityTracker = VelocityTracker()
+    private var visualJob: Job? = null
+    private var valueJob: Job? = null
+    private var velocityJob: Job? = null
 
     val value: Float get() = valueAnimation.value
     val targetValue: Float get() = valueAnimation.targetValue
@@ -72,7 +75,8 @@ class DampedDragAnimation(
 
     fun press() {
         velocityTracker.resetTracking()
-        animationScope.launch {
+        visualJob?.cancel()
+        visualJob = animationScope.launch {
             launch { pressAnimation.animateTo(1f, pressSpec) }
             launch { scaleXAnimation.animateTo(pressedScale, scaleXSpec) }
             launch { scaleYAnimation.animateTo(pressedScale, scaleYSpec) }
@@ -80,13 +84,15 @@ class DampedDragAnimation(
     }
 
     fun release() {
-        animationScope.launch {
+        // A newer press cancels this release; a canceled travel cannot keep
+        // the glass thumb expanded forever.
+        visualJob?.cancel()
+        visualJob = animationScope.launch {
             withFrameNanos { }
-            if (value != targetValue) {
-                val threshold = (valueRange.endInclusive - valueRange.start) * 0.025f
-                snapshotFlow { valueAnimation.value }
-                    .filter { abs(it - valueAnimation.targetValue) < threshold }
-                    .first()
+            val threshold = ((valueRange.endInclusive-valueRange.start)*.025f).coerceAtLeast(.0001f)
+            withTimeoutOrNull(280L) {
+                snapshotFlow { abs(valueAnimation.value-valueAnimation.targetValue) }
+                    .filter { it < threshold }.first()
             }
             launch { pressAnimation.animateTo(0f, pressSpec) }
             launch { scaleXAnimation.animateTo(initialScale, scaleXSpec) }
@@ -95,27 +101,36 @@ class DampedDragAnimation(
     }
 
     fun updateValue(value: Float) {
+        if (!value.isFinite()) return
         val target = value.coerceIn(valueRange)
-        animationScope.launch {
+        valueJob?.cancel()
+        valueJob = animationScope.launch {
             valueAnimation.animateTo(target, valueSpec) { updateVelocity() }
         }
     }
 
     fun animateToValue(value: Float) {
+        if (!value.isFinite()) return
+        press()
+        updateValue(value)
+        velocityJob?.cancel()
+        velocityJob = animationScope.launch { velocityAnimation.animateTo(0f, velocitySpec) }
+        // Allow the press to start before replacing it with the release job.
+        // Cancellation is tracked so an older click cannot release a newer drag.
+        val current = visualJob
         animationScope.launch {
-            mutex.mutate {
-                press()
-                val target = value.coerceIn(valueRange)
-                launch { valueAnimation.animateTo(target, valueSpec) }
-                if (velocity != 0f) launch { velocityAnimation.animateTo(0f, velocitySpec) }
-                release()
-            }
+            withFrameNanos { }
+            if (visualJob === current) release()
         }
     }
 
     private fun updateVelocity() {
         velocityTracker.addPosition(SystemClock.uptimeMillis(), Offset(value, 0f))
-        val target = velocityTracker.calculateVelocity().x / (valueRange.endInclusive - valueRange.start)
-        animationScope.launch { velocityAnimation.animateTo(target, velocitySpec) }
+        val range = valueRange.endInclusive-valueRange.start
+        if (range <= 0f || !range.isFinite()) return
+        val target = velocityTracker.calculateVelocity().x / range
+        if (!target.isFinite()) return
+        velocityJob?.cancel()
+        velocityJob = animationScope.launch { velocityAnimation.animateTo(target, velocitySpec) }
     }
 }

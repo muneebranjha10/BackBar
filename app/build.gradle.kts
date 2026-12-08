@@ -18,8 +18,8 @@ android {
         applicationId = "com.backbar.crystal"
         minSdk = 36
         targetSdk = 37
-        versionCode = 48
-        versionName = "2.9.0-beta.1"
+        versionCode = 49
+        versionName = "2.9.0-beta.2"
     }
 
     val keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -118,4 +118,5 @@ dependencies {
     implementation(libs.libxposed.service)
     compileOnly(libs.libxposed.api)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    testImplementation("junit:junit:4.13.2")
 }
