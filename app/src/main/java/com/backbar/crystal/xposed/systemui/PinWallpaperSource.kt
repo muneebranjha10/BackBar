@@ -91,6 +91,8 @@ internal object PinWallpaperSource {
                     context.contentResolver.openFileDescriptor(PrefsContract.PIN_WALLPAPER_URI,"r")?.use {
                         BitmapFactory.decodeFileDescriptor(it.fileDescriptor)
                     }
+                }.onFailure {
+                    Log.i("LiquidBarPinMaterial","Selected wallpaper unavailable: "+it.javaClass.simpleName)
                 }.getOrNull()
                 if(selected!=null) {
                     Log.i("LiquidBarPinMaterial","Using user-selected static wallpaper")

@@ -11,8 +11,14 @@ import java.io.File
  * excluded from backup. No URI retained, no upload or display capture. */
 object PinWallpaperAsset {
     private const val NAME="pin_glass_wallpaper.jpg"
-    fun file(context:Context):File =
-        File(context.createCredentialProtectedStorageContext().noBackupFilesDir,NAME)
+    fun file(context:Context):File {
+        // The application uses ordinary credential-protected storage (no
+        // defaultToDeviceProtectedStorage in the manifest). Use public APIs
+        // only and fail closed rather than copying into device-protected data.
+        val app=context.applicationContext ?: context
+        check(!app.isDeviceProtectedStorage) { "Credential-protected storage required" }
+        return File(app.noBackupFilesDir,NAME)
+    }
 
     fun exists(context:Context):Boolean=runCatching { file(context).isFile }.getOrDefault(false)
 
