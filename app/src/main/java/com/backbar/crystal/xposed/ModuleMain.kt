@@ -54,7 +54,7 @@ class ModuleMain : XposedModule() {
                 deviceCareStarted = true
                 HookEnv.init(this, param.classLoader)
                 ModulePrefs.init(this, param.applicationInfo?.deviceProtectedDataDir)
-                val hooks = NativeCrystalSwitch.install(discoverSettingsViews = true, useOriginalCompose = false) {
+                val hooks = NativeCrystalSwitch.install(discoverSettingsViews = true, useOriginalCompose = false, deviceCare = true) {
                     ModulePrefs.boolean(PrefKeys.ENABLED, false) &&
                         ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false)
                 }

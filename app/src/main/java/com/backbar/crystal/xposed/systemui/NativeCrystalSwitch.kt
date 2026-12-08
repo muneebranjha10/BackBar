@@ -33,7 +33,6 @@ import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.field
 import com.backbar.crystal.xposed.hook.hookAllAfter
-import com.backbar.crystal.xposed.hook.hookMatchingAfter
 import com.backbar.crystal.xposed.hook.findMethod
 import com.backbar.crystal.xposed.hook.findField
 import com.backbar.crystal.xposed.hook.intercept
@@ -59,6 +58,7 @@ object NativeCrystalSwitch {
     private var installed = false
     private var discover = false
     private var originalCompose = false
+    private var deviceCareHost = false
     private val rendered = WeakHashMap<View, Boolean>()
     private val hookedDraws = HashSet<Method>()
     private val discoveredTypes = HashSet<Class<*>>()
@@ -86,11 +86,12 @@ object NativeCrystalSwitch {
     }
 
     fun install(discoverSettingsViews: Boolean = false, useOriginalCompose: Boolean = discoverSettingsViews,
-        isEnabled: () -> Boolean): Int {
+        deviceCare: Boolean = false, isEnabled: () -> Boolean): Int {
         if (installed) return 0
         installed = true
         discover = discoverSettingsViews
         originalCompose = discoverSettingsViews && useOriginalCompose
+        deviceCareHost = deviceCare
         enabled = isEnabled
         active = runCatching(enabled).getOrDefault(false)
         readSwitchOptions()
@@ -107,22 +108,45 @@ object NativeCrystalSwitch {
         report("active=$active classes=" + types.joinToString { it.name })
         var count = types.sumOf { hookDraw(it) }
         if (discover) {
-            // Settings uses syncSwitchView$1; One UI Home uses syncSwitchView.
-            count += HookEnv.findClass("androidx.preference.SwitchPreferenceCompat")
-                .hookMatchingAfter(Regex.fromLiteral("syncSwitchView").let { Regex(it.pattern + "|" + Regex.escape("syncSwitchView\$1")) }) { chain, _ ->
-                    val widget = chain.args.firstOrNull() as? View ?: return@hookAllAfter
-                    if (widget is Checkable && supported(widget)) {
-                        seen[widget] = true
-                        if (discoveredTypes.add(widget.javaClass)) {
-                            hookDraw(widget.javaClass)
-                            report("Preference bound " + widget.javaClass.name)
-                        }
-                        if (active) {
-                            SettingsToggleLayout.request(widget)
-                            widget.invalidate()
-                        }
+            // Verified Device Care DEX: both preference classes bind through Q(View).
+            // Settings/launcher use syncSwitchView$1 or syncSwitchView instead.
+            val bindNames = if (deviceCareHost) setOf("Q", "syncSwitchView", "syncSwitchView\$1")
+                else setOf("syncSwitchView", "syncSwitchView\$1")
+            for (name in listOf("androidx.preference.SwitchPreferenceCompat",
+                    "androidx.preference.SwitchPreference")) {
+                val preference = HookEnv.findClass(name) ?: continue
+                for (method in preference.declaredMethods) {
+                    if (method.name !in bindNames ||
+                        !method.parameterTypes.contentEquals(arrayOf(View::class.java)) ||
+                        method.returnType != Void.TYPE) continue
+                    if (method.intercept { chain ->
+                        val result = chain.proceed()
+                        (chain.args.firstOrNull() as? View)?.let(::onPreferenceWidget)
+                        result
+                    } != null) {
+                        count++
+                        report("Bound switch via " + preference.name + "." + method.name + "(View)")
                     }
                 }
+            }
+            if (deviceCareHost) {
+                // DeviceCare.zip: DcSwitchView contains a real SwitchCompat in field u.
+                // Handle the actual child, not the wrapping LinearLayout.
+                val dc = HookEnv.findClass("com.samsung.android.sm.common.view.DcSwitchView")
+                dc?.declaredConstructors?.forEach { ctor ->
+                    if (ctor.intercept { chain ->
+                        val result = chain.proceed()
+                        val container = chain.thisObject
+                        main.post {
+                            (container.field("u") as? View)?.let(::onPreferenceWidget)
+                        }
+                        result
+                    } != null) count++
+                }
+                count += dc.hookAllAfter("setSwitchChecked") { chain, _ ->
+                    (chain.thisObject.field("u") as? View)?.let(::onPreferenceWidget)
+                }
+            }
             count += View::class.java.hookAllAfter("onAttachedToWindow") { chain, _ ->
                 val view = chain.thisObject as? View ?: return@hookAllAfter
                 if (view !is Checkable || Looper.myLooper() != Looper.getMainLooper()) return@hookAllAfter
@@ -137,12 +161,25 @@ object NativeCrystalSwitch {
         return count
     }
 
+    private fun onPreferenceWidget(view: View) {
+        if (Looper.myLooper() != Looper.getMainLooper() || view !is Checkable || !supported(view)) return
+        seen[view] = true
+        if (discoveredTypes.add(view.javaClass)) {
+            hookDraw(view.javaClass)
+            report("Preference bound " + view.javaClass.name)
+        }
+        if (active) {
+            SettingsToggleLayout.request(view)
+            view.invalidate()
+        }
+    }
+
     private fun hookDraw(type: Class<*>): Int {
         // Settings' actual SwitchCompat.draw establishes track/thumb bounds and then
         // invokes super.draw, which dispatches onDraw. Hook the outer verified path
         // rather than depending on ART dispatching the inner onDraw hook.
         val canvasMethod: (Method) -> Boolean = { it.parameterTypes.contentEquals(arrayOf(Canvas::class.java)) }
-        val outer = if (originalCompose) type.findMethod("draw", canvasMethod)
+        val outer = if (discover) type.findMethod("draw", canvasMethod)
             ?.takeIf { it.declaringClass.name in supportedNames } else null
         hookTouch(type)
         val method = outer ?: type.findMethod("onDraw", canvasMethod) ?: return 0
@@ -155,6 +192,7 @@ object NativeCrystalSwitch {
                 if (view !is Checkable || !supported(view)) return@intercept chain.proceed()
                 seen[view] = true
                 if (!active) {
+                    rendered.remove(view)
                     diagnostic(view, "disabled: preference or master off")
                     return@intercept chain.proceed()
                 }
@@ -240,7 +278,8 @@ object NativeCrystalSwitch {
                     tapDowns.remove(view)
                     return@intercept true
                 }
-                if (!singleTap || !view.isEnabled || !rendered.containsKey(view) || !SettingsToggleLayout.isLabelFree(view)) {
+                if (!singleTap || !view.isEnabled || !rendered.containsKey(view) || !SettingsToggleLayout.isLabelFree(view) ||
+                    (deviceCareHost && !view.isClickable)) {
                     tapDowns.remove(view)
                     return@intercept chain.proceed()
                 }
@@ -377,7 +416,8 @@ object NativeCrystalSwitch {
         // draws no text. Samsung onDraw actually consults mOnLayout/mOffLayout.
         val onLayout = view.field("mOnLayout") as? Layout
         val offLayout = view.field("mOffLayout") as? Layout
-        if (listOfNotNull(onLayout, offLayout).any { it.text.isNotBlank() && it.width > 0 }) {
+        if (view.field("mShowText") != false &&
+            listOfNotNull(onLayout, offLayout).any { it.text.isNotBlank() && it.width > 0 }) {
             diagnostic(view, "visible thumb text; stock preserved")
             return null
         }
