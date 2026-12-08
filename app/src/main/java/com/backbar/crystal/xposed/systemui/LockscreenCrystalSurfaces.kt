@@ -13,6 +13,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewGroup
+import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.domain.model.GlobalGlassTint
 import com.backbar.crystal.xposed.hook.HookEnv
@@ -40,6 +42,7 @@ internal object LockscreenCrystalSurfaces {
     private enum class Kind { PIN, CARD }
     private val main = Handler(Looper.getMainLooper())
     private val targets = WeakHashMap<Drawable, Surface>()
+    private val pinViews = WeakHashMap<View, Surface>()
     private val installed = HashSet<Method>()
     private val rect = RectF()
     private val path = Path()
@@ -56,6 +59,7 @@ internal object LockscreenCrystalSurfaces {
         var velocity = 0f
         var lastFrame = 0L
         var material: Material? = null
+        val pinMaterial = if (kind == Kind.PIN) PinCrystalMaterial() else null
     }
     private data class Material(val width: Float, val height: Float, val light: Boolean,
         val kind: Kind, val border: Shader, val shine: Shader)
@@ -63,24 +67,62 @@ internal object LockscreenCrystalSurfaces {
     fun install(): Int {
         refresh()
         var count = 0
-        val key = HookEnv.findClass("com.android.keyguard.SecNumPadKey")
-        for (method in listOf("onLayout", "onFinishInflate", "updateViewStyle", "onAttachedToWindow")) {
-            count += key.hookAllAfter(method) { chain, _ ->
-                val view = chain.thisObject as? View ?: return@hookAllAfter
-                if (isDevicePin(view)) register(view, view.background, Kind.PIN)
+        for (name in listOf("com.android.keyguard.SecNumPadKey", "com.android.keyguard.NumPadKey")) {
+            val key = HookEnv.findClass(name)
+            for (method in listOf("onLayout", "onFinishInflate", "updateViewStyle", "onAttachedToWindow",
+                    "onConfigurationChanged")) {
+                count += key.hookAllAfter(method) { chain, _ ->
+                    val view = chain.thisObject as? View ?: return@hookAllAfter
+                    if (isDevicePin(view)) registerPin(view)
+                }
             }
         }
-        val pin = HookEnv.findClass("com.android.keyguard.KeyguardSecPINView")
-        count += pin.hookAllAfter("onFinishInflate") { chain, _ ->
-            val root = chain.thisObject as? android.view.ViewGroup ?: return@hookAllAfter
-            // Discover descendants by their widget type, never by label or PIN value.
-            fun visit(v: View) {
-                if (v.javaClass.name == "com.android.keyguard.SecNumPadKey" && isDevicePin(v))
-                    register(v, v.background, Kind.PIN)
-                if (v is android.view.ViewGroup)
-                    for (i in 0 until v.childCount) visit(v.getChildAt(i))
+        // Samsung updateViewStyle calls View.setBackground. Re-register the
+        // new Drawable immediately; do not replace the OEM background instance.
+        count += View::class.java.hookAllAfter("setBackground") { chain, _ ->
+            val view = chain.thisObject as? View ?: return@hookAllAfter
+            if (isDevicePin(view)) registerPin(view)
+        }
+        for (name in listOf("com.android.keyguard.KeyguardSecPINView", "com.android.keyguard.KeyguardPINView")) {
+            count += HookEnv.findClass(name).hookAllAfter("onFinishInflate") { chain, _ ->
+                val root = chain.thisObject as? ViewGroup ?: return@hookAllAfter
+                if (isPinRoot(root)) scanPin(root)
             }
-            visit(root)
+        }
+        // This is the verified native device-PIN opening path, not an overlay
+        // Activity or replacement keyboard. Only animate the material itself.
+        count += HookEnv.findClass("com.android.keyguard.KeyguardPINView")
+            .hookAllAfter("startAppearAnimation") { chain, _ ->
+                val root = chain.thisObject as? ViewGroup ?: return@hookAllAfter
+                if (pinEnabled && isPinRoot(root)) {
+                    PinWallpaperSource.begin(root, restart = true)
+                    scanPin(root)
+                }
+            }
+        val base = HookEnv.findClass("com.android.keyguard.KeyguardSecPinBasedInputView")
+        count += base.hookAllAfter("onVisibilityChanged") { chain, _ ->
+            val root = chain.thisObject as? ViewGroup ?: return@hookAllAfter
+            if (!isPinRoot(root)) return@hookAllAfter
+            if (root.isShown && root.isAttachedToWindow && pinEnabled) {
+                PinWallpaperSource.begin(root)
+                scanPin(root)
+            } else PinWallpaperSource.end(root)
+        }
+        count += base.hookAllAfter("onDetachedFromWindow") { chain, _ ->
+            (chain.thisObject as? View)?.let(PinWallpaperSource::end)
+        }
+        // Some themes provide no key background. Draw behind native label
+        // children only in that case; never mask their rendering or hit target.
+        count += ViewGroup::class.java.hookAllBefore("dispatchDraw") { chain ->
+            val view = chain.thisObject as? View ?: return@hookAllBefore
+            if (!pinEnabled || view.background != null || !isDevicePin(view)) return@hookAllBefore
+            val canvas = chain.args.firstOrNull() as? Canvas ?: return@hookAllBefore
+            if (!pinEligible(view, canvas)) return@hookAllBefore
+            val surface = pinViews.getOrPut(view) { Surface(view,Kind.PIN) }
+            val save = canvas.save()
+            try { renderPin(surface,view,null,canvas) } catch (_: Throwable) {
+                // Leave the native content visible.
+            } finally { canvas.restoreToCount(save) }
         }
         // mBackground is the dedicated Samsung SeslRecoilDrawable. The
         // existing onDraw owns clipping, expansion, bounds and alpha.
@@ -94,16 +136,67 @@ internal object LockscreenCrystalSurfaces {
         return count
     }
 
-    private fun isDevicePin(view: View): Boolean {
-        // Do not change SIM/enterprise/password/pattern keyboards or image PIN.
-        if (view.javaClass.name != "com.android.keyguard.SecNumPadKey" ||
-            view.field("mIsImagePinLock") == true) return false
+    private fun isPinRoot(view: View): Boolean =
+        view.javaClass.name == "com.android.keyguard.KeyguardSecPINView" ||
+            view.javaClass.name == "com.android.keyguard.KeyguardPINView"
+
+    private fun pinRoot(view: View): ViewGroup? {
         var parent = view.parent
         while (parent is View) {
-            if (parent.javaClass.name == "com.android.keyguard.KeyguardSecPINView") return true
+            if (isPinRoot(parent)) return parent as? ViewGroup
             parent = parent.parent
         }
-        return false
+        return null
+    }
+
+    private fun isDevicePin(view: View): Boolean {
+        // Exact classes only: never SIM, Knox, password, pattern or image PIN.
+        val name = view.javaClass.name
+        if (name != "com.android.keyguard.SecNumPadKey" &&
+            name != "com.android.keyguard.NumPadKey") return false
+        if (view.field("mIsImagePinLock") == true) return false
+        return pinRoot(view) != null
+    }
+
+    private fun scanPin(root: ViewGroup) {
+        fun visit(v: View) {
+            if (isDevicePin(v)) registerPin(v)
+            else if (v is ViewGroup) for (i in 0 until v.childCount) visit(v.getChildAt(i))
+        }
+        visit(root)
+    }
+
+    private fun registerPin(view: View) {
+        if (Looper.myLooper() != Looper.getMainLooper()) return
+        val root = pinRoot(view) ?: return
+        if (pinEnabled && GlassConfig.enabled && root.isShown && root.isAttachedToWindow)
+            PinWallpaperSource.begin(root)
+        pinViews.getOrPut(view) { Surface(view,Kind.PIN) }
+        register(view,view.background,Kind.PIN)
+        if (pinEnabled) view.invalidate()
+    }
+
+    private fun pinEligible(view: View, canvas: Canvas): Boolean =
+        pinEnabled && GlassConfig.enabled && !DozeTracker.isDozing && view.isShown &&
+            view.isAttachedToWindow && view.isEnabled && !view.isFocused &&
+            !view.isAccessibilityFocused && canvas.isHardwareAccelerated && isDevicePin(view)
+
+    private fun renderPin(surface: Surface,view: View,drawable: Drawable?,canvas: Canvas): Boolean {
+        if (!pinEligible(view,canvas)) return false
+        val bounds = drawable?.bounds
+        val w = bounds?.width()?.toFloat() ?: view.width.toFloat()
+        val h = bounds?.height()?.toFloat() ?: view.height.toFloat()
+        if (minOf(w,h) < view.resources.displayMetrics.density*20f) return false
+        if (w/h !in .58f..1.75f) return false
+        val root = pinRoot(view) ?: return false
+        PinWallpaperSource.begin(root)
+        val a = (drawable?.alpha ?: 255)/255f
+        val pressed = view.isPressed || drawable?.state?.contains(android.R.attr.state_pressed) == true
+        // Only native pressed presentation state, never input events, digit
+        // labels, passwords, accessibility nodes or authentication methods.
+        return surface.pinMaterial?.draw(canvas,view,root,w,h,
+            bounds?.left?.toFloat() ?: 0f,bounds?.top?.toFloat() ?: 0f,
+            a,pressed,tint) == true
     }
 
     private fun register(owner: View, background: Drawable?, kind: Kind) {
@@ -133,7 +226,8 @@ internal object LockscreenCrystalSurfaces {
             // Only class-level diagnostics; never log individual key events.
             HookEnv.log("LockscreenCrystalSurfaces: hooked ${method.declaringClass.name}.draw")
         }
-        targets[background] = Surface(owner, kind)
+        targets[background] = if (kind == Kind.PIN) pinViews.getOrPut(owner) { Surface(owner,kind) }
+            else Surface(owner, kind)
     }
 
     private fun eligible(surface: Surface, view: View, drawable: Drawable, canvas: Canvas): Boolean {
@@ -150,6 +244,7 @@ internal object LockscreenCrystalSurfaces {
     }
 
     private fun render(surface: Surface, view: View, drawable: Drawable, canvas: Canvas): Boolean {
+        if (surface.kind == Kind.PIN) return renderPin(surface,view,drawable,canvas)
         val bounds = drawable.bounds
         val density = view.resources.displayMetrics.density
         val pin = surface.kind == Kind.PIN
@@ -232,6 +327,8 @@ internal object LockscreenCrystalSurfaces {
             pinEnabled = ModulePrefs.boolean(PrefKeys.CRYSTAL_PIN_SURFACES,false)
             cardEnabled = ModulePrefs.boolean(PrefKeys.CRYSTAL_LOCKSCREEN_CARDS,false)
             tint = GlobalGlassTint.fraction(ModulePrefs.float(PrefKeys.GLOBAL_GLASS_TINT,0f))
+            if (!pinEnabled || !GlassConfig.enabled || DozeTracker.isDozing) PinWallpaperSource.clear()
+            pinViews.keys.toList().forEach { it.invalidate() }
             targets.values.toList().forEach { s ->
                 s.progress=0f; s.velocity=0f; s.lastFrame=0L
                 s.owner.get()?.invalidate()

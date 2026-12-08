@@ -102,7 +102,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 onToggle = { viewModel.onToggle(GlassToggle.SWITCH_SINGLE_TAP, it) })
         }
         item(key = "crystal_pin") {
-            RootedMenuRow("Crystal PIN keypad", "Circular glass keys · native Samsung unlock",
+            RootedMenuRow("Crystal PIN keypad", "Actual lock-screen PIN · optical glass and spring entry",
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.CRYSTAL_PIN_SURFACES), enabled,
                 { viewModel.onToggle(GlassToggle.CRYSTAL_PIN_SURFACES, it) })
         }

@@ -1,0 +1,114 @@
+package com.backbar.crystal.xposed.systemui
+
+import android.app.ActivityManager
+import android.app.WallpaperManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.View
+import com.backbar.crystal.xposed.hook.call
+import com.backbar.crystal.xposed.hook.callStatic
+import java.lang.ref.WeakReference
+import java.util.concurrent.Executors
+
+/**
+ * Optional static wallpaper asset, in memory only, scoped to the current
+ * user and currently visible native PIN screen. No display/surface capture,
+ * secure-window reads, credential access, files written or network calls.
+ */
+internal object PinWallpaperSource {
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor { Thread(it,"PinGlassWallpaper").apply { isDaemon=true } }
+    private var root: WeakReference<View>? = null
+    private var bitmap: Bitmap? = null
+    private var listening = false
+    private var generation = 0L
+    var session = 0L
+        private set
+    var openedAt = 0L
+        private set
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) { clear() }
+    }
+
+    fun begin(view: View, restart: Boolean = false) {
+        if (Looper.myLooper()!=Looper.getMainLooper() || !view.isShown ||
+            !view.isAttachedToWindow || DozeTracker.isDozing || !GlassConfig.enabled) return
+        if (root?.get() === view && !restart) return
+        clear()
+        root=WeakReference(view)
+        openedAt=SystemClock.uptimeMillis()
+        session++
+        val context=view.context.applicationContext ?: view.context
+        // Never assume a SystemUI context belongs to a secondary active user.
+        val user=context.call("getUserId") as? Int ?: return
+        if (ActivityManager::class.java.callStatic("getCurrentUser") as? Int != user) return
+        if (!listening) {
+            listening=runCatching {
+                val filter=IntentFilter().apply {
+                    addAction("android.intent.action.USER_SWITCHED")
+                    addAction(Intent.ACTION_WALLPAPER_CHANGED)
+                }
+                context.registerReceiver(receiver,filter,Context.RECEIVER_NOT_EXPORTED)
+                true
+            }.getOrDefault(false)
+        }
+        if (!listening) return
+        val request=++generation
+        worker.execute {
+            val image=runCatching {
+                if (ActivityManager::class.java.callStatic("getCurrentUser") as? Int != user) return@runCatching null
+                val manager=WallpaperManager.getInstance(context)
+                // Explicit lock wallpaper only. Do not substitute home or
+                // live wallpaper, or fetch any rendered secure layer.
+                val which=WallpaperManager.FLAG_LOCK
+                if (manager.getWallpaperId(which)<=0 || manager.getWallpaperInfo(which)!=null) return@runCatching null
+                manager.getWallpaperFile(which)?.use { file ->
+                    val options=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                    BitmapFactory.decodeFileDescriptor(file.fileDescriptor,null,options)
+                    if (options.outWidth<=0 || options.outHeight<=0) return@use null
+                    options.inSampleSize=1
+                    while (maxOf(options.outWidth,options.outHeight)/(options.inSampleSize*2)>=1080)
+                        options.inSampleSize*=2
+                    options.inJustDecodeBounds=false
+                    BitmapFactory.decodeFileDescriptor(file.fileDescriptor,null,options)
+                }
+            }.getOrNull()
+            main.post {
+                val current=root?.get()
+                if (generation!=request || current==null || !current.isShown ||
+                    !current.isAttachedToWindow || DozeTracker.isDozing ||
+                    ActivityManager::class.java.callStatic("getCurrentUser") as? Int != user) return@post
+                bitmap=image
+                invalidateTree(current)
+            }
+        }
+    }
+
+    private fun invalidateTree(view: View) {
+        view.invalidate()
+        if (view is android.view.ViewGroup) for (i in 0 until view.childCount) invalidateTree(view.getChildAt(i))
+    }
+
+    fun image(view: View): Bitmap? =
+        bitmap?.takeIf { root?.get() === view && view.isShown && !it.isRecycled }
+
+    fun end(view: View) {
+        if (root?.get() === view) clear()
+    }
+
+    fun clear() {
+        generation++
+        val old=root?.get()
+        root=null
+        bitmap=null
+        old?.let(::invalidateTree)
+    }
+}
