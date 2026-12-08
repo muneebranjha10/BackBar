@@ -42,6 +42,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Opens an ordinary user-controlled settings page. No extras can change preferences. -->
+        <activity
+            android:name=".ui.display.GlassAppearanceActivity"
+            android:exported="true"
+            android:label="Liquid Glass"
+            android:theme="@style/Theme.GlassLayer" />
+
         <service
             android:name=".ui.tile.GlassTileService"
             android:exported="true"

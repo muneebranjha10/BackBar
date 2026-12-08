@@ -354,4 +354,5 @@
     <string name="optimizer_apply">Apply adaptive preset</string>
     <string name="optimizer_apply_summary">60 FPS capture cap normally; 30 FPS when hot or in battery saver</string>
     <string name="license_glasslayer">GlassLayer (GPLv3)</string>
+    <string name="global_glass_tint">Liquid Glass appearance</string>
 </resources>

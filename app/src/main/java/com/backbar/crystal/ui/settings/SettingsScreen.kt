@@ -11,6 +11,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
+import com.backbar.crystal.ui.display.GlassAppearanceActivity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -31,6 +34,7 @@ private val Muted = Color(0xFFA6A8B1)
 fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
     onOpenStatus: () -> Unit, onOpenAbout: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     LifecycleResumeEffect(viewModel) { viewModel.onResume(); onPauseOrDispose { } }
     val enabled = state.settings.isOn(GlassToggle.ENABLED)
     val active = state.status.frameworkActive && !state.status.safeMode
@@ -53,6 +57,12 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                     LiquidToggle(enabled, { viewModel.onToggle(GlassToggle.ENABLED, it) }, LocalBackdrop.current)
                 }
             }
+        }
+        item(key = "global_appearance") {
+            RootedMenuRow("Liquid Glass appearance", "Clear to Tinted · all supported effects",
+                R.drawable.ic_section_glass, onOpen = {
+                    context.startActivity(Intent(context, GlassAppearanceActivity::class.java))
+                })
         }
         item(key = "surface_heading") { SectionLabel("SYSTEM EFFECTS") }
         item(key = "back") {
