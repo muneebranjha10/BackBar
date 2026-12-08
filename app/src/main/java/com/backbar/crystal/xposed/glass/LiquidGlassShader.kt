@@ -2,6 +2,9 @@ package com.backbar.crystal.xposed.glass
 
 import android.graphics.Color
 import android.graphics.RuntimeShader
+import com.backbar.crystal.domain.model.GlobalGlassTint
+import com.backbar.crystal.data.source.PrefKeys
+import com.backbar.crystal.xposed.prefs.ModulePrefs
 
 object LiquidGlassShader {
 
@@ -27,6 +30,7 @@ object LiquidGlassShader {
         uniform float saturation;
         uniform float crystal;
         uniform float4 dim;
+        uniform float masterTint;
         uniform float join;
         uniform float2 joinOrigin;
         uniform float2 joinSize;
@@ -75,7 +79,9 @@ object LiquidGlassShader {
             if (overlay > 0.5) {
                 half highlight = half(clamp(rim * rimBand * (0.18 + 0.5 * light) + reflection * bend * 0.12 * light, 0.0, 1.0));
                 half darken = half(clamp(shadow * bend * 0.06 * shade, 0.0, 1.0));
-                return half4(highlight, highlight, highlight, clamp(highlight + darken, 0.0, 1.0));
+                half4 base = half4(highlight, highlight, highlight, clamp(highlight + darken, 0.0, 1.0));
+                half amount = half(masterTint);
+                return half4(mix(base.rgb, half3(dim.rgb), amount), mix(base.a, half(1.0), amount));
             }
 
             half4 color = image.eval(coord + offset);
@@ -92,6 +98,8 @@ object LiquidGlassShader {
             color.rgb += half3(lit);
             color.rgb -= half3(dark * color.a);
             color.a = clamp(max(color.a, lit + dark), 0.0, 1.0);
+            color.rgb = mix(color.rgb, half3(dim.rgb), half(masterTint));
+            color.a = mix(color.a, half(1.0), half(masterTint));
             color.rgb = clamp(color.rgb, 0.0, color.a);
             if (color.a < 0.02) return half4(0.0);
             return color;
@@ -131,6 +139,8 @@ object LiquidGlassShader {
         lightY: Float = GlassLight.defaultY
     ) {
         shader.setFloatUniform("lightDir", lightX, lightY)
+        shader.setFloatUniform("masterTint", GlobalGlassTint.opacity(0f, GlobalGlassTint.fraction(
+            ModulePrefs.float(PrefKeys.GLOBAL_GLASS_TINT, 0f))))
         val base = (minOf(width, height) * REFRACTION_RATIO).coerceAtMost(MAX_EDGE_PX * resolution) *
             style.edgeScale.coerceIn(0.15f, 1f)
         shader.setFloatUniform("origin", originX, originY)

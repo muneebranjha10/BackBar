@@ -3,6 +3,7 @@ package com.backbar.crystal.xposed.systemui
 import android.content.res.Resources
 import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.domain.model.BatterySaverAction
+import com.backbar.crystal.domain.model.GlobalGlassTint
 import com.backbar.crystal.domain.model.PerformanceMode
 import com.backbar.crystal.domain.model.BatterySaverBackground
 import com.backbar.crystal.domain.model.ThermalAction
@@ -316,7 +317,8 @@ object GlassConfig {
         brightnessTint = percent(PrefKeys.BRIGHTNESS_TINT, PrefKeys.DEFAULT_BRIGHTNESS_TINT)
         activeBrightnessTint = percent(PrefKeys.ACTIVE_BRIGHTNESS_TINT, PrefKeys.DEFAULT_ACTIVE_BRIGHTNESS_TINT)
         mediaTint = percent(PrefKeys.MEDIA_TINT, PrefKeys.DEFAULT_MEDIA_TINT)
-        backgroundDim = percent(PrefKeys.BACKGROUND_DIM, PrefKeys.DEFAULT_BACKGROUND_DIM)
+        backgroundDim = GlobalGlassTint.opacity(percent(PrefKeys.BACKGROUND_DIM, PrefKeys.DEFAULT_BACKGROUND_DIM),
+            GlobalGlassTint.fraction(ModulePrefs.float(PrefKeys.GLOBAL_GLASS_TINT, 0f)))
         backgroundBlur = percent(PrefKeys.BACKGROUND_BLUR, PrefKeys.DEFAULT_BACKGROUND_BLUR)
         tiles = ModulePrefs.boolean(PrefKeys.TILES, PrefKeys.DEFAULT_MODULE)
         footer = ModulePrefs.boolean(PrefKeys.FOOTER, PrefKeys.DEFAULT_MODULE)

@@ -32,6 +32,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.backbar.crystal.ui.components.liquid.LiquidToggle
 import com.backbar.crystal.ui.components.liquid.LocalToggleSingleTap
+import com.backbar.crystal.ui.theme.LocalGlassTint
 import com.backbar.crystal.ui.components.liquid.ToggleSpec
 import com.backbar.crystal.ui.theme.DarkPalette
 import com.backbar.crystal.ui.theme.LocalPalette
@@ -106,6 +107,7 @@ internal object SettingsComposeToggle {
         val enabled = mutableStateOf(host.isEnabled)
         val green = mutableStateOf(NativeCrystalSwitch.greenSwitches())
         val singleTap = mutableStateOf(NativeCrystalSwitch.singleTapEnabled())
+        val glassTint = mutableStateOf(NativeCrystalSwitch.glassTintAmount())
         val reset = mutableStateOf(0)
         val backdropColor = mutableStateOf(AndroidColor.BLACK)
         val frame = Surface(host.context, this)
@@ -180,7 +182,7 @@ internal object SettingsComposeToggle {
                 // unchanged. The actual Settings card color is the lens backdrop.
                 CompositionLocalProvider(LocalPalette provides DarkPalette.copy(
                     toggleOn = Color(if (e.green.value) ToggleSpec.GREEN_ON else ToggleSpec.BLUE_ON)),
-                    LocalToggleSingleTap provides e.singleTap.value) {
+                    LocalToggleSingleTap provides e.singleTap.value, LocalGlassTint provides e.glassTint.value) {
                     val backdrop = rememberCanvasBackdrop { drawRect(Color(e.backdropColor.value)) }
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         key(e.reset.value) {
@@ -220,6 +222,7 @@ internal object SettingsComposeToggle {
         e.enabled.value = e.host.isEnabled
         e.green.value = NativeCrystalSwitch.greenSwitches()
         e.singleTap.value = NativeCrystalSwitch.singleTapEnabled()
+        e.glassTint.value = NativeCrystalSwitch.glassTintAmount()
         e.compose.alpha = if (e.host.isEnabled) 1f else .38f
         val color = runCatching { SurfaceBehind.color(e.host) }.getOrDefault(AndroidColor.TRANSPARENT)
         e.backdropColor.value = if (AndroidColor.alpha(color)>0)

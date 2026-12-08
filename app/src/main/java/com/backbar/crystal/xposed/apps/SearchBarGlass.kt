@@ -26,6 +26,7 @@ import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.widget.EditText
 import com.backbar.crystal.data.source.PrefKeys
+import com.backbar.crystal.domain.model.GlobalGlassTint
 import com.backbar.crystal.xposed.glass.GlassRim
 import com.backbar.crystal.xposed.glass.LiquidGlassRenderer
 import com.backbar.crystal.xposed.glass.LiquidGlassStyle
@@ -78,7 +79,7 @@ internal object SearchBarGlass {
         refresh()
         ModulePrefs.addListener { key ->
             if (key == null || key == PrefKeys.ENABLED || key == PrefKeys.SEARCH_BARS ||
-                key == PrefKeys.PERFORMANCE_MODE) refresh()
+                key == PrefKeys.PERFORMANCE_MODE || key == PrefKeys.GLOBAL_GLASS_TINT) refresh()
         }
         var count = 0
         known.forEach { name ->
@@ -273,7 +274,9 @@ internal object SearchBarGlass {
             val stock = chain.args.firstOrNull() as? Int
             if (!active || pill == null || stock == null) return@intercept chain.proceed()
             val dark = pill.resources.configuration.uiMode and 0x30 == 0x20
-            val alpha = (Color.alpha(stock)*.42f).toInt().coerceIn(0,105)
+            val base = (Color.alpha(stock)*.42f).toInt().coerceIn(0,105)
+            val alpha = (255f*GlobalGlassTint.opacity(base/255f, GlobalGlassTint.fraction(
+                ModulePrefs.float(PrefKeys.GLOBAL_GLASS_TINT,0f)))).toInt().coerceIn(0,255)
             val color = if (dark) Color.argb(alpha, 12, 14, 20)
                 else Color.argb(alpha, Color.red(stock), Color.green(stock), Color.blue(stock))
             chain.proceedWithArgs { it[0] = color }
@@ -512,11 +515,12 @@ internal object SearchBarGlass {
                 val localReady = ready && target.hasWindowFocus() &&
                     renderedW == target.width && renderedH == target.height &&
                     renderedX == location[0] && renderedY == location[1] && node.hasDisplayList()
+                val tint = if (target.resources.configuration.uiMode and 0x30 == 0x20) 0 else 0x00FFFFFF
                 if (localReady) {
                     transform.setTranslate(-margin-rect.left,-margin-rect.top)
                     // No added white/black tint and no second blur pass. Refract
                     // the visible local content; retain the OEM blur beneath it.
-                    engine.drawSource(canvas,path,node,transform,width,height,radii,0x00000000,
+                    engine.drawSource(canvas,path,node,transform,width,height,radii,tint,
                         style,alpha = .68f,blurRadius = 0f)
                 } else {
                     // Wallpaper/compositor layers cannot be read from this
@@ -530,7 +534,7 @@ internal object SearchBarGlass {
                         empty.endRecording()
                         edgeW=ew;edgeH=eh
                     }
-                    engine.drawSource(canvas,path,empty,edgeMatrix,width,height,radii,0,
+                    engine.drawSource(canvas,path,empty,edgeMatrix,width,height,radii,tint,
                         edgeStyle,alpha = .86f)
                 }
             } finally { canvas.restoreToCount(save) }

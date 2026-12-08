@@ -27,6 +27,7 @@ import com.backbar.crystal.xposed.hook.hookAllBefore
 import com.backbar.crystal.xposed.prefs.ModulePrefs
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.WeakHashMap
 import kotlin.math.abs
 
 /** Only the regular home/app-drawer QuickOption menu. No icon, child or animator hooks. */
@@ -34,11 +35,15 @@ object LauncherPopupGlass {
     const val PACKAGE = "com.sec.android.app.launcher"
     private const val POPUP = "com.honeyspace.ui.common.quickoption.QuickOptionPopup"
     private val started = AtomicBoolean(false)
+    private val visible = WeakHashMap<View, Boolean>()
 
     fun claim() = started.compareAndSet(false, true)
 
     fun start(info: ApplicationInfo?) {
         ModulePrefs.init(HookEnv.module, info?.deviceProtectedDataDir)
+        ModulePrefs.addListener { key ->
+            if (key == null || key == PrefKeys.GLOBAL_GLASS_TINT) visible.keys.toList().forEach { it.invalidate() }
+        }
         val hooks = HookEnv.findClass(POPUP).hookAllBefore("animateOpen") { chain ->
             val popup = chain.thisObject as? ViewGroup ?: return@hookAllBefore
             if (!enabled() || popup.isAttachedToWindow || popup.field("isPanelWindow") == true)
@@ -82,11 +87,13 @@ object LauncherPopupGlass {
         val frame = BackdropFrame(bitmap, Rect(0, 0, size.x, size.y), sx)
         val wrapper = CrystalBackground(target, background, frame)
         target.background = wrapper
+        visible[target] = true
         target.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) = Unit
             override fun onViewDetachedFromWindow(v: View) {
                 v.removeOnAttachStateChangeListener(this)
                 if (v.background === wrapper) v.background = background
+                visible.remove(v)
                 wrapper.release()
             }
         })

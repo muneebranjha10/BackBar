@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RuntimeShader
 import com.backbar.crystal.ui.components.liquid.ToggleSpec
+import com.backbar.crystal.domain.model.GlobalGlassTint
 import kotlin.math.PI
 import kotlin.math.ceil
 
@@ -22,7 +23,8 @@ internal class NativeToggleOptics {
 
     fun draw(canvas: Canvas, left: Float, top: Float, width: Float, height: Float,
              fraction: Float, pressProgress: Float, scaleX: Float, scaleY: Float, velocity: Float,
-             track: Int, background: Int, alpha: Float, rtl: Boolean, viewWidth: Float, viewHeight: Float) {
+             track: Int, background: Int, alpha: Float, rtl: Boolean, viewWidth: Float, viewHeight: Float,
+             glassTint: Float = 0f) {
         val unit = width / ToggleSpec.TRACK_W
         val thumbW = ToggleSpec.THUMB_W * unit
         val thumbH = ToggleSpec.THUMB_H * unit
@@ -69,7 +71,7 @@ internal class NativeToggleOptics {
                 paint.shader = null
             }
             paint.color = Color.WHITE
-            paint.alpha = (255*alpha*(1f-progress)).toInt().coerceIn(0,255)
+            paint.alpha = (255*alpha*GlobalGlassTint.opacity(1f-progress,glassTint)).toInt().coerceIn(0,255)
             canvas.drawRoundRect(0f,0f,thumbW,thumbH,radius,radius,paint)
             if (progress > ToggleSpec.VISIBLE_PRESS) {
                 ambient.setFloatUniform("size",thumbW,thumbH)

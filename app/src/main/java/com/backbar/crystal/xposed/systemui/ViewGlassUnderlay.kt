@@ -5,6 +5,8 @@ import android.content.res.ColorStateList
 import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
+import com.backbar.crystal.domain.model.GlobalGlassTint
+import com.backbar.crystal.xposed.prefs.ModulePrefs
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -290,7 +292,10 @@ object ViewGlassUnderlay {
         }
         val current = background.alpha
         if (current != target.appliedAlpha) target.stockAlpha = current
-        val tint = target.tint()
+        val baseTint = target.tint()
+        val tint = if (target.glassEnabled && !target.tintInGlass && !GlassConfig.glassAvailable)
+            GlobalGlassTint.opacity(baseTint, GlobalGlassTint.fraction(ModulePrefs.float(PrefKeys.GLOBAL_GLASS_TINT,0f)))
+        else baseTint
         val alpha = if (target.tintInGlass) 0 else (target.stockAlpha * tint).roundToInt().coerceIn(0, UnderlayTarget.OPAQUE)
         if (current != alpha) background.alpha = alpha
         target.appliedAlpha = alpha

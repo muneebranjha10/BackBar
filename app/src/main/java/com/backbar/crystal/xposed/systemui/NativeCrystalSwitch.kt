@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 import com.backbar.crystal.data.source.PrefKeys
+import com.backbar.crystal.domain.model.GlobalGlassTint
 import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.field
@@ -49,6 +50,7 @@ object NativeCrystalSwitch {
     private var active = false
     private var green = false
     private var singleTap = true
+    private var glassTint = 0f
     private val tapDowns = WeakHashMap<View, TapDown>()
     private val touchNested = ThreadLocal<Boolean>()
     private data class TapDown(val x: Float, val y: Float, val pointer: Int, var moved: Boolean = false)
@@ -67,7 +69,7 @@ object NativeCrystalSwitch {
     private var remote: SharedPreferences? = null
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || key == PrefKeys.ENABLED || key == PrefKeys.CRYSTAL_SWITCHES ||
-            key == PrefKeys.SWITCH_COLOR_GREEN || key == PrefKeys.SWITCH_SINGLE_TAP) refresh()
+            key == PrefKeys.SWITCH_COLOR_GREEN || key == PrefKeys.SWITCH_SINGLE_TAP || key == PrefKeys.GLOBAL_GLASS_TINT) refresh()
     }
 
     fun startStandalone() {
@@ -343,11 +345,15 @@ object NativeCrystalSwitch {
     internal fun directSettingsEnabled(): Boolean = discover && active
     internal fun greenSwitches(): Boolean = green
     internal fun singleTapEnabled(): Boolean = singleTap
+    internal fun glassTintAmount(): Float = glassTint
 
     private fun readSwitchOptions() {
         fun option(key: String, default: Boolean): Boolean = runCatching {
             remote?.getBoolean(key, default) ?: ModulePrefs.boolean(key, default)
         }.getOrDefault(default)
+        glassTint = GlobalGlassTint.fraction(runCatching {
+            remote?.getFloat(PrefKeys.GLOBAL_GLASS_TINT,0f) ?: ModulePrefs.float(PrefKeys.GLOBAL_GLASS_TINT,0f)
+        }.getOrDefault(0f))
         green = option(PrefKeys.SWITCH_COLOR_GREEN, false)
         singleTap = option(PrefKeys.SWITCH_SINGLE_TAP, true)
         if (!singleTap) tapDowns.clear()
@@ -517,16 +523,18 @@ object NativeCrystalSwitch {
             ColorUtils.blendARGB(if (discover || night) 0x5C787880 else 0x33787878,
                 if (green) ToggleSpec.GREEN_ON else ToggleSpec.BLUE_ON, fraction)
         }
+        val tintedTrack = ColorUtils.setAlphaComponent(track,
+            (GlobalGlassTint.opacity(Color.alpha(track)/255f,glassTint)*255f).toInt().coerceIn(0,255))
         val opacity = if (view.isEnabled) 1f else .38f
-        paint.color = track
-        paint.alpha = (Color.alpha(track)*opacity).toInt()
+        paint.color = tintedTrack
+        paint.alpha = (Color.alpha(tintedTrack)*opacity).toInt()
         val radius = g.height / 2f
         canvas.drawRoundRect(g.left, g.top, g.left+g.width, g.top+g.height, radius, radius, paint)
         motion.optics.draw(canvas,g.left,g.top,g.width,g.height,fraction,
             if (animate) animation.pressProgress else 0f,
             if (animate) animation.scaleX else 1f, if (animate) animation.scaleY else 1f,
-            if (animate) animation.velocity else 0f, track, base, opacity, rtl,
-            view.width.toFloat(),view.height.toFloat())
+            if (animate) animation.velocity else 0f, tintedTrack, base, opacity, rtl,
+            view.width.toFloat(),view.height.toFloat(),glassTint)
         if (animate && motion.moving(now)) view.postInvalidateOnAnimation()
         return true
     }
