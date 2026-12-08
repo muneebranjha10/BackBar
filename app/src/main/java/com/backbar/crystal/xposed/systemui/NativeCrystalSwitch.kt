@@ -56,6 +56,8 @@ object NativeCrystalSwitch {
     private var singleTap = true
     private var glassTint = 0f
     private val tapDowns = WeakHashMap<View, TapDown>()
+    // Explicit native gesture lifecycle, independent of OEM delayed pressed flags.
+    private val visualTouches = WeakHashMap<View, Boolean>()
     private val touchNested = ThreadLocal<Boolean>()
     private data class TapDown(val x: Float, val y: Float, val pointer: Int, var moved: Boolean = false)
     private val diagnostics = HashSet<String>()
@@ -392,6 +394,10 @@ object NativeCrystalSwitch {
             val event = chain.args.firstOrNull() as? MotionEvent ?: return@intercept chain.proceed()
             if (touchNested.get() == true || !active || !supported(view)) return@intercept chain.proceed()
             touchNested.set(true)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> visualTouches[view] = view.isEnabled
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> visualTouches[view] = false
+            }
             try {
                 // A successfully hosted Compose toggle owns the gesture; never click it twice.
                 if (originalCompose && runCatching { SettingsComposeToggle.touch(view, event) }.getOrDefault(false)) {
@@ -447,7 +453,11 @@ object NativeCrystalSwitch {
                     MotionEvent.ACTION_CANCEL -> { tapDowns.remove(view); chain.proceed() }
                     else -> chain.proceed()
                 }
-            } finally { touchNested.remove() }
+            } finally {
+                touchNested.remove()
+                if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_UP ||
+                    event.actionMasked == MotionEvent.ACTION_CANCEL) view.postInvalidateOnAnimation()
+            }
         } == null) hookedTouches.remove(method)
     }
 
@@ -492,6 +502,7 @@ object NativeCrystalSwitch {
                     SettingsToggleLayout.clear()
                 }
                 tapDowns.clear()
+                visualTouches.clear()
                 rendered.clear()
                 states.values.forEach { it.dispose() }; states.clear()
                 recordings.values.forEach { it.discardDisplayList() }; recordings.clear()
@@ -631,8 +642,9 @@ object NativeCrystalSwitch {
         val raw = ((view.field("mThumbPosition") as? Number)?.toFloat()
             ?: if (checked) 1f else 0f).takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: return false
         val rtl = view.layoutDirection == View.LAYOUT_DIRECTION_RTL
-        val dragging = view.isEnabled && (view.field("mTouchMode") as? Number)?.toInt() == 2
-        val held = view.isEnabled && (view.isPressed || dragging)
+        val gesture = visualTouches[view]
+        val dragging = view.isEnabled && gesture != false && (view.field("mTouchMode") as? Number)?.toInt() == 2
+        val held = view.isEnabled && (gesture ?: (view.isPressed || dragging))
         val animate = view.isEnabled && ValueAnimator.areAnimatorsEnabled()
         val now = SystemClock.uptimeMillis()
         val motion = states[view] ?: NativeToggleMotion(checked).also { state ->
@@ -641,6 +653,7 @@ object NativeCrystalSwitch {
                 override fun onViewAttachedToWindow(v: View) = Unit
                 override fun onViewDetachedFromWindow(v: View) {
                     tapDowns.remove(v)
+                    visualTouches.remove(v)
                     rendered.remove(v)
                     bound.remove(v)
                     retried.remove(v)

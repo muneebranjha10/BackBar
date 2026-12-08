@@ -48,21 +48,25 @@ internal class NativeToggleSpring(initial: Boolean) {
     private var lastGoal = position.value
     private var wasHeld = false
     private var waitForTravel = false
+    private var releaseDeadline = 0L
     fun update(checked: Boolean, held: Boolean, dragging: Boolean, nativePosition: Float, now: Long, animate: Boolean) {
         val goal = if (dragging) nativePosition.coerceIn(0f,1f) else if (checked) 1f else 0f
         if (!animate) {
             position.snap(goal); speed.snap(0f); press.snap(0f); x.snap(1f); y.snap(1f)
-            last = now; lastGoal = goal; wasHeld = false; waitForTravel = false
+            last = now; lastGoal = goal; wasHeld = false; waitForTravel = false; releaseDeadline = 0L
             return
         }
         val dt = if (last == 0L || now-last > 100L) .016f else ((now-last)/1000f).coerceIn(0f,.05f)
         last = now
         if (abs(goal-lastGoal) > .0001f) {
-            if (!held) waitForTravel = true
+            if (!held) { waitForTravel = true; releaseDeadline = now + 240L }
             lastGoal = goal
         }
-        if (wasHeld && !held && abs(position.value-goal) >= .025f) waitForTravel = true
-        if (waitForTravel && abs(position.value-goal) < .025f) waitForTravel = false
+        if (wasHeld && !held && abs(position.value-goal) >= .025f) {
+            waitForTravel = true; releaseDeadline = now + 240L
+        }
+        if (held || (waitForTravel && (abs(position.value-goal) < .025f || now >= releaseDeadline)))
+            waitForTravel = false
         wasHeld = held
         position.target = goal
         val expand = held || waitForTravel
