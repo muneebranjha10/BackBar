@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.View
+import com.backbar.crystal.xposed.glass.ClockBlur
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.callStatic
 import java.lang.ref.WeakReference
@@ -27,6 +28,7 @@ internal object PinWallpaperSource {
     private val worker = Executors.newSingleThreadExecutor { Thread(it,"PinGlassWallpaper").apply { isDaemon=true } }
     private var root: WeakReference<View>? = null
     private var bitmap: Bitmap? = null
+    private var blurredBitmap: Bitmap? = null
     private var listening = false
     private var generation = 0L
     var session = 0L
@@ -62,6 +64,9 @@ internal object PinWallpaperSource {
         }
         if (!listening) return
         val request=++generation
+        val screenWidth=view.rootView.width.coerceAtLeast(view.width).toFloat().coerceAtLeast(1f)
+        val screenHeight=view.rootView.height.coerceAtLeast(view.height).toFloat().coerceAtLeast(1f)
+        val blurPx=24f*view.resources.displayMetrics.density
         worker.execute {
             val image=runCatching {
                 if (ActivityManager::class.java.callStatic("getCurrentUser") as? Int != user) return@runCatching null
@@ -81,12 +86,19 @@ internal object PinWallpaperSource {
                     BitmapFactory.decodeFileDescriptor(file.fileDescriptor,null,options)
                 }
             }.getOrNull()
+            // Preblur once on the worker, not during individual key draws.
+            // ClockBlur expects three-pass blur magnitude, so supply 3x sigma.
+            val soft=image?.let { original -> runCatching {
+                val cover=maxOf(screenWidth, screenHeight*original.width/original.height)
+                ClockBlur.apply(original,blurPx*3f,cover)
+            }.getOrNull() }
             main.post {
                 val current=root?.get()
                 if (generation!=request || current==null || !current.isShown ||
                     !current.isAttachedToWindow || DozeTracker.isDozing ||
                     ActivityManager::class.java.callStatic("getCurrentUser") as? Int != user) return@post
                 bitmap=image
+                blurredBitmap=soft
                 invalidateTree(current)
             }
         }
@@ -100,6 +112,9 @@ internal object PinWallpaperSource {
     fun image(view: View): Bitmap? =
         bitmap?.takeIf { root?.get() === view && view.isShown && !it.isRecycled }
 
+    fun blurred(view: View): Bitmap? =
+        blurredBitmap?.takeIf { root?.get() === view && view.isShown && !it.isRecycled }
+
     fun end(view: View) {
         if (root?.get() === view) clear()
     }
@@ -109,6 +124,8 @@ internal object PinWallpaperSource {
         val old=root?.get()
         root=null
         bitmap=null
+        blurredBitmap=null
+        LockscreenCrystalSurfaces.releasePinMaterials()
         old?.let(::invalidateTree)
     }
 }

@@ -322,6 +322,10 @@ internal object LockscreenCrystalSurfaces {
         return true
     }
 
+    internal fun releasePinMaterials() {
+        pinViews.values.toList().forEach { it.pinMaterial?.release() }
+    }
+
     fun refresh() {
         main.post {
             pinEnabled = ModulePrefs.boolean(PrefKeys.CRYSTAL_PIN_SURFACES,false)
