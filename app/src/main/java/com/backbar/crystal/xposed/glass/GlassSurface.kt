@@ -8,6 +8,10 @@ import java.lang.ref.WeakReference
 internal class GlassSurface {
 
     val rect = Rect()
+    // Separate actual optical bounds from the modest capture guard band.
+    val captureBounds = Rect()
+    var stableCapture = false
+    var sessionStartedAt = 0L
     val corners = FloatArray(4)
     var lastDrawn = 0L
     var crystal = false

@@ -59,6 +59,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
     val enabled = state.settings.isOn(GlassToggle.ENABLED)
     val active = state.status.frameworkActive && !state.status.safeMode
     PageScaffold(title = "LiquidBar") {
+        item(key = "public_beta_notice") { com.backbar.crystal.ui.components.PublicBetaNotice() }
         if (state.status.restartNeeded || state.status.safeMode) item(key = "restart") {
             RestartBanner(state.restart, state.status.safeMode, viewModel::onRestart)
         }

@@ -27,6 +27,7 @@ object BackGestureGlass {
     private val panels = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
     private val mainHandler = Handler(Looper.getMainLooper())
     private val radii = FloatArray(RADII)
+    private val drawing = ThreadLocal<Boolean>()
     private var filterTint = Float.NaN
     private var filter: ColorMatrixColorFilter? = null
 
@@ -34,7 +35,9 @@ object BackGestureGlass {
         HookEnv.findClass(name).hookAll("onDraw") { chain ->
             val panel = chain.thisObject as? View
             val canvas = chain.args.firstOrNull() as? Canvas
-            if (panel == null || canvas == null) return@hookAll chain.proceed()
+            if (panel == null || canvas == null || drawing.get() == true) return@hookAll chain.proceed()
+            drawing.set(true)
+            try {
             if (!GlassConfig.backGestureActive || !canvas.isHardwareAccelerated || !panel.isShown) {
                 ComposeLiquidGlass.stopCrystalView(panel)
                 return@hookAll chain.proceed()
@@ -68,6 +71,7 @@ object BackGestureGlass {
             } finally {
                 paint.colorFilter = originalFilter
             }
+            } finally { drawing.remove() }
         }
     }
 
@@ -132,7 +136,8 @@ object BackGestureGlass {
             0f,
             Color.TRANSPARENT,
             surface.style.copy(crystal = true, overlay = false),
-            alpha.coerceIn(0f, 1f)
+            alpha.coerceIn(0f, 1f),
+            stableCapture = true
         )
     }
 

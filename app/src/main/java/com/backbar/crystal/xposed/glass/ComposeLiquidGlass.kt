@@ -46,6 +46,7 @@ object ComposeLiquidGlass : BackdropClient {
     private const val AMBIENT_REFRESH_RATE = 30f
     private const val CRYSTAL_REFRESH_RATE = 120f
     private const val CRYSTAL_MAX_FRAME_AGE_MS = 120L
+    private const val BACK_GESTURE_MAX_FRAME_AGE_MS = 220L
 
     private val surfaces = WeakHashMap<Any, GlassSurface>()
     private val views = WeakHashMap<View, Long>()
@@ -228,7 +229,8 @@ object ComposeLiquidGlass : BackdropClient {
         alpha: Float = 1f,
         key: Int = 0,
         openSmallEdges: Boolean = false,
-        join: GlassJoin? = null
+        join: GlassJoin? = null,
+        stableCapture: Boolean = false
     ): Boolean {
         if (width <= 0f || height <= 0f || !view.isAttachedToWindow) return false
 
@@ -260,6 +262,11 @@ object ComposeLiquidGlass : BackdropClient {
                     ceil(screenLeft + width * scaleX).toInt(),
                     ceil(screenTop + height * scaleY).toInt()
                 )
+                if (stableCapture && (!it.stableCapture || it.root?.get() !== root)) {
+                    it.sessionStartedAt = now
+                    it.captureBounds.setEmpty()
+                }
+                it.stableCapture = stableCapture
                 it.lastDrawn = now
                 it.crystal = style.crystal
                 if (style.crystal) {
@@ -268,6 +275,19 @@ object ComposeLiquidGlass : BackdropClient {
                     if (crystalDisplaySize.x > 0 && crystalDisplaySize.y > 0 &&
                         !it.rect.intersect(0, 0, crystalDisplaySize.x, crystalDisplaySize.y)) it.rect.setEmpty()
                 }
+                if (stableCapture && !it.rect.isEmpty) {
+                    // Keep the requested crop stable through small spring
+                    // movements. Only grow the band when the actual shape
+                    // leaves it; never capture the entire display for this.
+                    val margin = (32f * view.resources.displayMetrics.density).toInt().coerceIn(16, 128)
+                    if (!it.captureBounds.contains(it.rect)) {
+                        it.captureBounds.set(it.rect)
+                        it.captureBounds.inset(-margin, -margin)
+                        if (crystalDisplaySize.x > 0 && crystalDisplaySize.y > 0 &&
+                            !it.captureBounds.intersect(0,0,crystalDisplaySize.x,crystalDisplaySize.y))
+                            it.captureBounds.set(it.rect)
+                    }
+                } else it.captureBounds.setEmpty()
                 it.originX = if (ghostRoot != null) floor(ghostPlacement[0]).toInt() else viewLocation[0]
                 it.originY = if (ghostRoot != null) floor(ghostPlacement[1]).toInt() else viewLocation[1]
                 if (it.root?.get() !== root) {
@@ -299,13 +319,24 @@ object ComposeLiquidGlass : BackdropClient {
         }
         watch(view)
 
-        val current = frameFor(surface)?.takeIf {
-            !style.crystal || (!it.bitmap.isRecycled && now - it.capturedAt <= CRYSTAL_MAX_FRAME_AGE_MS &&
-                !surface.rect.isEmpty && it.screenRect.contains(surface.rect))
-        } ?: run {
-            if (pendingViews.put(view, true) == null && style.crystal) BackdropCapture.captureNow()
-            return false
+        fun usable(candidate: BackdropFrame): Boolean {
+            if (!style.crystal) return !candidate.bitmap.isRecycled
+            val age = now - candidate.capturedAt
+            val limit = if (stableCapture) BACK_GESTURE_MAX_FRAME_AGE_MS else CRYSTAL_MAX_FRAME_AGE_MS
+            return !candidate.bitmap.isRecycled && age in 0L..limit &&
+                (!stableCapture || candidate.capturedAt >= surface.sessionStartedAt) &&
+                !surface.rect.isEmpty && candidate.screenRect.contains(surface.rect)
         }
+        // Keep the latest valid, same-root frame through a missed capture.
+        // Never reuse a previous gesture, an uncovered area or an expired frame.
+        val current = frameFor(surface)?.takeIf(::usable)
+            ?: (if (stableCapture) previousFrames[root]?.takeIf(::usable) else null)
+            ?: run {
+                if (pendingViews.put(view, true) == null && style.crystal) BackdropCapture.captureNow()
+                return false
+            }
+        if (stableCapture && now-current.capturedAt > CRYSTAL_MAX_FRAME_AGE_MS &&
+            pendingViews.put(view,true)==null) BackdropCapture.captureNow()
         val path = surface.path(key)
         path.addRoundRect(0f, 0f, width, height, radii, Path.Direction.CW)
         val corners = surface.corners
@@ -588,7 +619,9 @@ object ComposeLiquidGlass : BackdropClient {
                 if (now - surface.lastDrawn > staleMs() || surface.rect.isEmpty) return@forEach
                 if (chosen != null && glassRoots.size > 1 && surface.root?.get() !== chosen) return@forEach
                 if (surface.crystal) hasCrystal = true else hasOther = true
-                if (out.isEmpty) out.set(surface.rect) else out.union(surface.rect)
+                val requested = if (surface.stableCapture && !surface.captureBounds.isEmpty)
+                    surface.captureBounds else surface.rect
+                if (out.isEmpty) out.set(requested) else out.union(requested)
             }
             crystalOnlyCapture = hasCrystal && !hasOther
         }

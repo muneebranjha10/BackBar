@@ -33,8 +33,11 @@ fun AboutScreen(onBack: () -> Unit) {
                 Text("Created by", color = OnInkMuted, style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(top = 8.dp))
                 Text("S23_Hype", color = Accent, style = MaterialTheme.typography.headlineMedium)
+                Text("Early Public Beta", color = androidx.compose.ui.graphics.Color(0xFFFFC58B),
+                    style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
             }
         }
+        item(key = "public_beta_notice") { com.backbar.crystal.ui.components.PublicBetaNotice() }
         item(key = "telegram") {
             GlassContainer(RoundedCornerShape(18.dp), Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().pressable(Role.Button) {
