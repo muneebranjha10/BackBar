@@ -7,6 +7,13 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import com.backbar.crystal.R
+import com.backbar.crystal.ui.theme.LocalGlassTint
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -61,30 +68,55 @@ class GlassAppearanceActivity : ComponentActivity() {
             }
             GlassLayerTheme(dark = true) {
                 PageScaffold("Liquid Glass", onBack = { finish() }) {
-                    item(key = "scene") { AppearancePreview(GlobalGlassTint.fraction(draft)) }
+                    item(key = "scene") {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp)) {
+                            AppearancePreview(GlobalGlassTint.fraction(draft))
+                        }
+                    }
                     item(key = "amount") {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Clear",color=Color(0xFFB4B4BA),fontSize=12.sp)
-                                Text("Tinted",color=Color(0xFFB4B4BA),fontSize=12.sp)
-                            }
-                            Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal=12.dp)
-                                .semantics {
-                                    contentDescription = "Liquid Glass tint"
-                                    progressBarRangeInfo = ProgressBarRangeInfo(draft,0f..100f)
-                                    setProgress { next -> draft=next.coerceIn(0f,100f); save(); true }
-                                }, contentAlignment=Alignment.Center) {
-                                LiquidSlider(value=draft, onValueChange={ draft=it },
-                                    valueRange=0f..100f, backdrop=LocalBackdrop.current,
-                                    onValueChangeFinished={ save() })
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                            // Same component, spring driver, track, lens and palette
+                            // as the Installer dialogs reference. Do not tint this
+                            // control with the value it edits.
+                            Row(Modifier.fillMaxWidth().height(48.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AppearanceIcon(R.drawable.ic_glass_clear, "Clear") {
+                                    draft=0f; save()
+                                }
+                                Box(Modifier.weight(1f).padding(horizontal=7.dp)
+                                    .semantics {
+                                        contentDescription = "Liquid Glass tint"
+                                        progressBarRangeInfo = ProgressBarRangeInfo(draft,0f..100f)
+                                        setProgress { next -> draft=next.coerceIn(0f,100f); save(); true }
+                                    }, contentAlignment=Alignment.Center) {
+                                    CompositionLocalProvider(LocalGlassTint provides 0f) {
+                                        LiquidSlider(value=draft, onValueChange={ draft=it },
+                                            valueRange=0f..100f, backdrop=LocalBackdrop.current,
+                                            onValueChangeFinished={ save() })
+                                    }
+                                }
+                                AppearanceIcon(R.drawable.ic_glass_tinted, "Tinted") {
+                                    draft=100f; save()
+                                }
                             }
                             Text("Clear is more transparent and tinted increases opacity, adding contrast to content and controls.",
-                                color=Color(0xFF9A9A9F),fontSize=13.sp,lineHeight=18.sp)
+                                color=Color(0xFF8E8E93),fontSize=13.sp,lineHeight=18.sp,
+                                modifier=Modifier.padding(top=7.dp))
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AppearanceIcon(icon: Int, label: String, onClick: () -> Unit) {
+    Box(Modifier.size(28.dp).clickable(role=Role.Button,onClick=onClick),
+        contentAlignment=Alignment.Center) {
+        Image(painterResource(icon),contentDescription=label,
+            colorFilter=ColorFilter.tint(Color(0xFF8E8E93)),modifier=Modifier.size(24.dp))
     }
 }
 
@@ -120,13 +152,21 @@ private fun AppearancePreview(amount: Float) {
                 effects={ lens(10.dp.toPx(),16.dp.toPx(),chromaticAberration=true) },
                 highlight={ Highlight.Ambient },
                 onDrawSurface={drawRect(Color.Black.copy(alpha=GlobalGlassTint.opacity(.12f,amount)))}),
-                contentAlignment=Alignment.Center) { Text("☰",color=Color.White,fontSize=21.sp) }
+                contentAlignment=Alignment.Center) {
+                Image(painterResource(R.drawable.ic_glass_preview_menu),null,
+                    colorFilter=ColorFilter.tint(Color.White),modifier=Modifier.size(20.dp))
+            }
             Box(Modifier.weight(1f).height(46.dp).drawBackdrop(backdrop=backdrop,shape={ Capsule() },
                 effects={ lens(10.dp.toPx(),16.dp.toPx(),chromaticAberration=true) },
                 highlight={ Highlight.Ambient },
                 onDrawSurface={drawRect(Color.Black.copy(alpha=GlobalGlassTint.opacity(.12f,amount)))}),
                 contentAlignment=Alignment.CenterStart) {
-                Text("⌕  Search",color=Color.White,modifier=Modifier.padding(horizontal=16.dp),fontSize=16.sp)
+                Row(Modifier.padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+                    Image(painterResource(R.drawable.ic_glass_preview_search),null,
+                        colorFilter=ColorFilter.tint(Color.White.copy(alpha=.85f)),modifier=Modifier.size(17.dp))
+                    Text("Search",color=Color.White.copy(alpha=.85f),fontSize=14.sp)
+                }
             }
         }
     }

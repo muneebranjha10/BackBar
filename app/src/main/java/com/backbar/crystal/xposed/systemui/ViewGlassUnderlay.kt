@@ -6,6 +6,7 @@ import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
 import com.backbar.crystal.domain.model.GlobalGlassTint
+import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.xposed.prefs.ModulePrefs
 import android.graphics.Paint
 import android.graphics.Path
