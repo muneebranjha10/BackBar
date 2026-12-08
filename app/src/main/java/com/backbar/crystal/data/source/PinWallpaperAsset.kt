@@ -1,0 +1,42 @@
+package com.backbar.crystal.data.source
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.util.AtomicFile
+import java.io.File
+
+/** Explicitly selected wallpaper only; private, credential protected,
+ * excluded from backup. No URI retained, no upload or display capture. */
+object PinWallpaperAsset {
+    private const val NAME="pin_glass_wallpaper.jpg"
+    fun file(context:Context):File =
+        File(context.createCredentialProtectedStorageContext().noBackupFilesDir,NAME)
+
+    fun exists(context:Context):Boolean=runCatching { file(context).isFile }.getOrDefault(false)
+
+    fun importImage(context:Context,uri:Uri):Boolean=runCatching {
+        val image=ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver,uri)) { decoder,info,_ ->
+            decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
+            val w=info.size.width
+            val h=info.size.height
+            val factor=minOf(1f,1080f/maxOf(w,h).coerceAtLeast(1))
+            decoder.setTargetSize((w*factor).toInt().coerceAtLeast(1),(h*factor).toInt().coerceAtLeast(1))
+        }
+        try {
+            val atomic=AtomicFile(file(context))
+            val out=atomic.startWrite()
+            try {
+                check(image.compress(Bitmap.CompressFormat.JPEG,92,out))
+                atomic.finishWrite(out)
+            } catch(t:Throwable) {
+                atomic.failWrite(out)
+                throw t
+            }
+            true
+        } finally { image.recycle() }
+    }.getOrDefault(false)
+
+    fun remove(context:Context) { runCatching { AtomicFile(file(context)).delete() } }
+}

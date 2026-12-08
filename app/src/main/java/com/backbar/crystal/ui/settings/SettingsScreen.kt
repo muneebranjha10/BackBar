@@ -13,6 +13,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import android.content.Intent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.backbar.crystal.data.source.PinWallpaperAsset
 import com.backbar.crystal.ui.display.GlassAppearanceActivity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +46,15 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
     onOpenStatus: () -> Unit, onOpenAbout: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var hasPinWallpaper by remember { mutableStateOf(PinWallpaperAsset.exists(context)) }
+    val pickPinWallpaper = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            val ok=withContext(Dispatchers.IO) { PinWallpaperAsset.importImage(context,uri) }
+            hasPinWallpaper=PinWallpaperAsset.exists(context)
+            Toast.makeText(context,if(ok) "Wallpaper saved. Reopen PIN screen." else "Could not read image",Toast.LENGTH_SHORT).show()
+        }
+    }
     LifecycleResumeEffect(viewModel) { viewModel.onResume(); onPauseOrDispose { } }
     val enabled = state.settings.isOn(GlassToggle.ENABLED)
     val active = state.status.frameworkActive && !state.status.safeMode
@@ -105,6 +125,20 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             RootedMenuRow("Crystal PIN keypad", "Actual lock-screen PIN · optical glass and spring entry",
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.CRYSTAL_PIN_SURFACES), enabled,
                 { viewModel.onToggle(GlassToggle.CRYSTAL_PIN_SURFACES, it) })
+        }
+        item(key = "pin_wallpaper_asset") {
+            RootedMenuRow("PIN glass wallpaper", if (hasPinWallpaper)
+                "Selected image · tap to change" else "Optional · choose your lock wallpaper if glass is missing",
+                R.drawable.ic_section_lockscreen, onOpen = { pickPinWallpaper.launch("image/*") })
+        }
+        if (hasPinWallpaper) item(key = "pin_wallpaper_remove") {
+            RootedMenuRow("Remove selected wallpaper", "Return to automatic wallpaper detection",
+                R.drawable.ic_section_lockscreen,onOpen = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { PinWallpaperAsset.remove(context) }
+                        hasPinWallpaper=PinWallpaperAsset.exists(context)
+                    }
+                })
         }
         item(key = "crystal_lock_cards") {
             RootedMenuRow("Crystal lock screen cards", "Transparent notification glass · lock screen only",

@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.view.View
 import android.util.Log
 import com.backbar.crystal.xposed.glass.ClockBlur
+import com.backbar.crystal.data.source.PrefsContract
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.callStatic
 import java.lang.ref.WeakReference
@@ -61,8 +62,10 @@ internal object PinWallpaperSource {
         session++
         val context=view.context.applicationContext ?: view.context
         // Never assume a SystemUI context belongs to a secondary active user.
-        val user=context.call("getUserId") as? Int ?: return
-        if (ActivityManager::class.java.callStatic("getCurrentUser") as? Int != user) return
+        val user=context.call("getUserId") as? Int ?: run { Log.i("LiquidBarPinMaterial","Wallpaper user unavailable"); return }
+        if (ActivityManager::class.java.callStatic("getCurrentUser") as? Int != user) {
+            Log.i("LiquidBarPinMaterial","Wallpaper user mismatch; stock preserved"); return
+        }
         if (!listening) {
             listening=runCatching {
                 val filter=IntentFilter().apply {
@@ -74,7 +77,7 @@ internal object PinWallpaperSource {
                 true
             }.getOrDefault(false)
         }
-        if (!listening) return
+        if (!listening) { Log.i("LiquidBarPinMaterial","Wallpaper lifecycle observer unavailable"); return }
         val request=++generation
         val screenWidth=view.rootView.width.coerceAtLeast(view.width).toFloat().coerceAtLeast(1f)
         val screenHeight=view.rootView.height.coerceAtLeast(view.height).toFloat().coerceAtLeast(1f)
@@ -82,10 +85,18 @@ internal object PinWallpaperSource {
         worker.execute {
             val image=runCatching {
                 if (ActivityManager::class.java.callStatic("getCurrentUser") as? Int != user) return@runCatching null
+                // A user explicitly selected this image in LiquidBar. The
+                // provider is read-only and limited to same-user SystemUI.
+                val selected=runCatching {
+                    context.contentResolver.openFileDescriptor(PrefsContract.PIN_WALLPAPER_URI,"r")?.use {
+                        BitmapFactory.decodeFileDescriptor(it.fileDescriptor)
+                    }
+                }.getOrNull()
+                if(selected!=null) {
+                    Log.i("LiquidBarPinMaterial","Using user-selected static wallpaper")
+                    return@runCatching selected
+                }
                 val manager=WallpaperManager.getInstance(context)
-                // Like the supplied ClockWallpaper: when no separate lock
-                // wallpaper exists, Android uses the shared system wallpaper.
-                // No live wallpaper or rendered secure layers are sampled.
                 val which=if(manager.getWallpaperId(WallpaperManager.FLAG_LOCK)>0)
                     WallpaperManager.FLAG_LOCK else WallpaperManager.FLAG_SYSTEM
                 if(manager.getWallpaperId(which)<=0 || manager.getWallpaperInfo(which)!=null)
@@ -100,6 +111,8 @@ internal object PinWallpaperSource {
                     options.inJustDecodeBounds=false
                     BitmapFactory.decodeFileDescriptor(file.fileDescriptor,null,options)
                 }
+            }.onFailure {
+                Log.i("LiquidBarPinMaterial","Automatic wallpaper unavailable: "+it.javaClass.simpleName)
             }.getOrNull()
             // Preblur once on the worker, not during individual key draws.
             // ClockBlur expects three-pass blur magnitude, so supply 3x sigma.
@@ -114,6 +127,7 @@ internal object PinWallpaperSource {
                     ActivityManager::class.java.callStatic("getCurrentUser") as? Int != user) return@post
                 bitmap=image
                 blurredBitmap=soft
+                if(soft!=null) { openedAt=SystemClock.uptimeMillis(); session++ }
                 Log.i("LiquidBarPinMaterial", if (soft!=null) "Wallpaper material ready" else "Wallpaper material unavailable; preserving native background")
                 invalidateTree(current)
             }

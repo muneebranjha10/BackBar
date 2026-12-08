@@ -19,6 +19,7 @@ import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.SystemClock
+import android.util.Log
 import android.view.View
 import com.backbar.crystal.xposed.glass.LiquidGlassShader
 import com.backbar.crystal.xposed.glass.LiquidGlassStyle
@@ -59,11 +60,12 @@ internal class PinCrystalMaterial {
     private var lastPressed = false
     private var pulseUntil = 0L
     private var motionReady = false
+    private var reported = ""
     // Original InteractiveHighlight pressSpec: spring(0.5f, 300f, .001f).
     private val highlight = Spring(.5f,300f)
     // Original DampedDragAnimation scaleXSpec / scaleYSpec.
-    private val scaleX = Spring(.6f,250f)
-    private val scaleY = Spring(.7f,250f)
+    private val scaleX = Spring(.30f,420f)
+    private val scaleY = Spring(.37f,365f)
 
     private class Spring(dampingRatio:Float, private val stiffness:Float) {
         private val damping=2f*dampingRatio*sqrt(stiffness)
@@ -132,8 +134,8 @@ internal class PinCrystalMaterial {
 
     /**
      * The supplied source uses springs (0.5,300), (0.6,250) and (0.7,250).
-     * Retain those parameters, but reserve the 4dp travel INSIDE the key
-     * so growth is visible instead of immediately clipped. Entrance uses
+     * The press highlight retains the original spring; the scale springs
+     * are deliberately more underdamped with up to 16dp travel for visible bounce. Entrance uses
      * a damped analytic spring and a geometry-only stagger. These are
      * presentation properties, never input events or PIN contents.
      */
@@ -149,7 +151,7 @@ internal class PinCrystalMaterial {
             else ((now-last)/1000f).coerceIn(0f,.033f)
         last=now
         // Briefly retain the visual pulse when a short native press ends.
-        if(pressed && !lastPressed) pulseUntil=now+45L
+        if(pressed && !lastPressed) pulseUntil=now+100L
         lastPressed=pressed
         val target=if(pressed || (animate && now<pulseUntil))1f else 0f
         var moving=false
@@ -163,26 +165,26 @@ internal class PinCrystalMaterial {
             highlight.velocity=0f; scaleX.velocity=0f; scaleY.velocity=0f
         }
         val density=view.resources.displayMetrics.density
-        val growth=(4f*density/height.coerceAtLeast(1f)).coerceIn(.025f,.14f)
-        val idle=1f/(1f+growth*1.16f)
+        val growth=(16f*density/height.coerceAtLeast(1f)).coerceIn(.17f,.26f)
+        val idle=1f/(1f+growth*1.38f)
         view.getLocationInWindow(loc)
         root.getLocationInWindow(rootLoc)
         val delay=((loc[1]-rootLoc[1]).toFloat()/root.height.coerceAtLeast(1)*75f+
             (loc[0]-rootLoc[0]).toFloat()/root.width.coerceAtLeast(1)*24f).coerceIn(0f,100f)
         val time=((now-PinWallpaperSource.openedAt-delay)/1000f).coerceAtLeast(0f)
-        val entering=animate && time<.64f
+        val entering=animate && time<.78f
         // Analytic step response with the source scale-X spring constants.
-        val damping= .6f
-        val frequency=kotlin.math.sqrt(250f)
+        val damping= .30f
+        val frequency=kotlin.math.sqrt(330f)
         val wd=frequency*kotlin.math.sqrt(1f-damping*damping)
         val entrance=if(entering) {
             val response=1f-exp(-damping*frequency*time)*
                 (cos(wd*time)+damping*frequency/wd*sin(wd*time))
-            (.69f+.31f*response).coerceIn(.69f,1.055f)
+            (.68f+.32f*response).coerceIn(.68f,1.15f)
         } else 1f
         // Overshoot is real, rather than a larger painted glow.
-        visualScaleX=(idle*(1f+growth*scaleX.value)*entrance).coerceIn(.62f,1f)
-        visualScaleY=(idle*(1f+growth*scaleY.value)*entrance).coerceIn(.62f,1f)
+        visualScaleX=(idle*(1f+growth*scaleX.value)*entrance).coerceIn(.52f,1f)
+        visualScaleY=(idle*(1f+growth*scaleY.value)*entrance).coerceIn(.52f,1f)
         motionReady=true
         if(moving||entering)view.postInvalidateOnAnimation()
     }
@@ -201,14 +203,20 @@ internal class PinCrystalMaterial {
         } finally { canvas.restoreToCount(save) }
     }
 
+    private fun report(reason:String) {
+        if (reported == reason) return
+        reported=reason
+        Log.i("LiquidBarPinMaterial",reason)
+    }
+
     fun draw(canvas:Canvas, view:View, root:View, drawable:Drawable?,
              width:Float,height:Float,left:Float,top:Float,alpha:Float,
              pressed:Boolean,tint:Float):Boolean {
         if(alpha<=0f || width<=0f || height<=0f || drawable==null) return false
         val wallpaper=PinWallpaperSource.blurred(root) ?: return false
-        if(!resolve(drawable,width,height,left,top)) return false
+        if(!resolve(drawable,width,height,left,top)) { report("Native key shape unavailable; stock preserved"); return false }
         val optics=shader ?: runCatching { LiquidGlassShader.create() }.getOrNull()?.also { shader=it }
-            ?: return false
+            ?: run { report("GPU shader creation failed; stock preserved"); return false }
         val source=imageShader?.takeIf { image===wallpaper } ?: BitmapShader(
             wallpaper,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP).apply {
             filterMode=BitmapShader.FILTER_MODE_LINEAR
@@ -238,14 +246,14 @@ internal class PinCrystalMaterial {
         // Use the source's blurred, refracting material; tune strength on
         // press to approach the reference without adding a separate border.
         val p=highlight.value.coerceIn(0f,1f)
-        val style=LiquidGlassStyle(refraction=1.30f+.28f*p,reflection=1.08f+.42f*p,
-            rim=.88f+.22f*p,shadow=.85f,crystal=false,overlay=false,edgeScale=1f)
+        val style=LiquidGlassStyle(refraction=1.65f+.55f*p,reflection=1.40f+.55f*p,
+            rim=1.15f+.30f*p,shadow=.55f,crystal=true,overlay=false,edgeScale=1f,rimWidthScale=1.15f)
         // Prepare the actual lens before suppressing the stock drawable.
         if(!runCatching {
             optics.setInputShader("image",source)
             LiquidGlassShader.update(optics,0f,0f,w,h,radii,0x16000000,style)
             true
-        }.getOrDefault(false))return false
+        }.getOrDefault(false)) { report("GPU shader setup failed; stock preserved"); return false }
         val saved=canvas.save()
         try {
             canvas.clipRect(left,top,left+width,top+height)
@@ -254,7 +262,7 @@ internal class PinCrystalMaterial {
             path.addRoundRect(0f,0f,w,h,shapeRadii,Path.Direction.CW)
             lensPaint.shader=optics
             // Blend the static optical sample into the actual native backdrop.
-            lensPaint.alpha=(alpha*255f*(.78f+.16f*tint.coerceIn(0f,1f))).roundToInt().coerceIn(0,255)
+            lensPaint.alpha=(alpha*255f*(.88f+.10f*tint.coerceIn(0f,1f))).roundToInt().coerceIn(0,255)
             canvas.drawPath(path,lensPaint)
             // This is the original PressHighlight implementation from the ZIP.
             // Centered highlight only; do not capture pointer coordinates.
@@ -264,6 +272,7 @@ internal class PinCrystalMaterial {
             lensPaint.shader=null
             canvas.restoreToCount(saved)
         }
+        report("Optical wallpaper lens rendered")
         return true
     }
 }

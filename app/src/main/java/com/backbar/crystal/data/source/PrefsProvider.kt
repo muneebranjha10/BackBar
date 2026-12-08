@@ -7,6 +7,9 @@ import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
 import android.os.Process
+import android.os.ParcelFileDescriptor
+import android.os.UserHandle
+import java.io.FileNotFoundException
 
 class PrefsProvider : ContentProvider() {
 
@@ -37,7 +40,23 @@ class PrefsProvider : ContentProvider() {
         sortOrder: String?
     ): Cursor? = null
 
-    override fun getType(uri: Uri): String? = null
+    // The optional image is intentionally not available to the general
+    // preferences allowlist. Only same-user SystemUI and this app may read it.
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        if(uri != PrefsContract.PIN_WALLPAPER_URI || mode != "r")
+            throw FileNotFoundException("Unsupported path or mode")
+        val ctx=context ?: throw FileNotFoundException("No context")
+        val uid=Binder.getCallingUid()
+        if(uid!=Process.myUid()) {
+            if(UserHandle.getUserHandleForUid(uid)!=Process.myUserHandle() ||
+                callingPackage!=ReportContract.SYSTEMUI_PACKAGE ||
+                !ctx.packageManager.getPackagesForUid(uid).orEmpty().contains(ReportContract.SYSTEMUI_PACKAGE))
+                throw SecurityException("Wallpaper source is restricted to same-user SystemUI")
+        }
+        return ParcelFileDescriptor.open(PinWallpaperAsset.file(ctx),ParcelFileDescriptor.MODE_READ_ONLY)
+    }
+
+    override fun getType(uri: Uri): String? = if(uri==PrefsContract.PIN_WALLPAPER_URI) "image/jpeg" else null
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
 
