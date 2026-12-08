@@ -182,6 +182,7 @@ internal object LockscreenCrystalSurfaces {
         val pressed = view.isPressed || drawable?.state?.contains(android.R.attr.state_pressed) == true
         // Only native pressed presentation state, never input events, digit
         // labels, passwords, accessibility nodes or authentication methods.
+        surface.pinMaterial?.updateMotion(view,root,pressed,h)
         return surface.pinMaterial?.draw(canvas,view,root,drawable,w,h,
             bounds?.left?.toFloat() ?: 0f,bounds?.top?.toFloat() ?: 0f,
             a,pressed,tint) == true
@@ -208,7 +209,11 @@ internal object LockscreenCrystalSurfaces {
                 } catch (_: Throwable) {
                     false
                 } finally { canvas.restoreToCount(save) }
-                if (drawn) null else chain.proceed()
+                if (drawn) null else if (surface.kind == Kind.PIN) {
+                    val material=surface.pinMaterial
+                    if(material!=null) material.drawStock(canvas,drawable) { chain.proceed() }
+                    else chain.proceed()
+                } else chain.proceed()
             }
             if (handle == null) { installed.remove(method); return }
             // Only class-level diagnostics; never log individual key events.

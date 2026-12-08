@@ -48,7 +48,12 @@ internal object PinWallpaperSource {
     fun begin(view: View, restart: Boolean = false) {
         if (Looper.myLooper()!=Looper.getMainLooper() || !view.isShown ||
             !view.isAttachedToWindow || DozeTracker.isDozing || !GlassConfig.enabled) return
-        if (root?.get() === view && !restart) return
+        if (root?.get() === view) {
+            // Native appear animation may arrive after layout. Restart only
+            // the motion clock, not the already loaded wallpaper sample.
+            if(restart) { openedAt=SystemClock.uptimeMillis(); session++; invalidateTree(view) }
+            return
+        }
         clear()
         root=WeakReference(view)
         view.addOnAttachStateChangeListener(detachListener)
