@@ -5,7 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorShader
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
@@ -36,7 +36,8 @@ internal class PinCrystalMaterial {
     private var shader: RuntimeShader? = null
     private var image: Bitmap? = null
     private var imageShader: BitmapShader? = null
-    private val empty = ColorShader(Color.TRANSPARENT)
+    private val empty = LinearGradient(0f, 0f, 1f, 0f,
+        Color.TRANSPARENT, Color.TRANSPARENT, Shader.TileMode.CLAMP)
     private var last = 0L
     private var progress = 0f
     private var velocity = 0f
