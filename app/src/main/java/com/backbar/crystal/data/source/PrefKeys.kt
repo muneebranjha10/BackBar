@@ -59,6 +59,8 @@ object PrefKeys {
     const val SWITCH_COLOR_GREEN = "native_switch_color_green"
     const val SWITCH_SINGLE_TAP = "native_switch_single_tap"
     const val SEARCH_BARS = "liquid_search_bars"
+    const val CRYSTAL_PIN_SURFACES = "crystal_pin_surfaces"
+    const val CRYSTAL_LOCKSCREEN_CARDS = "crystal_lockscreen_cards"
     const val GLOBAL_GLASS_TINT = "global_glass_tint"
     const val SWITCH_PRESS = "switch_press"
     const val BUTTON_PRESS = "button_press"

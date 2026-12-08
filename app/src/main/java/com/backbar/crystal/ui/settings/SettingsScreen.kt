@@ -101,6 +101,16 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SWITCH_SINGLE_TAP),
                 onToggle = { viewModel.onToggle(GlassToggle.SWITCH_SINGLE_TAP, it) })
         }
+        item(key = "crystal_pin") {
+            RootedMenuRow("Crystal PIN keypad", "Circular glass keys · native Samsung unlock",
+                R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.CRYSTAL_PIN_SURFACES), enabled,
+                { viewModel.onToggle(GlassToggle.CRYSTAL_PIN_SURFACES, it) })
+        }
+        item(key = "crystal_lock_cards") {
+            RootedMenuRow("Crystal lock screen cards", "Transparent notification glass · lock screen only",
+                R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS), enabled,
+                { viewModel.onToggle(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, it) })
+        }
         item(key = "original_shade") {
             RootedMenuRow("Notification panel", "Original GlassLayer · native blur and transparency",
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SHADE_BACKGROUND), enabled,

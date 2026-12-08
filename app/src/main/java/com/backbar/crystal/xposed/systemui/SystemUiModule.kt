@@ -20,6 +20,7 @@ object SystemUiModule {
         "DozeTracker" to DozeTracker::install,
         "ShadeGlass" to ShadeGlass::install,
         "BackGestureGlass" to BackGestureGlass::install,
+        "LockscreenCrystalSurfaces" to LockscreenCrystalSurfaces::install,
         "NativeCrystalSwitch" to { NativeCrystalSwitch.install { GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false) } }
     )
 
@@ -27,6 +28,7 @@ object SystemUiModule {
         CapturePacing::refresh,
         ShadeGlass::refresh,
         BackGestureGlass::refresh,
+        LockscreenCrystalSurfaces::refresh,
         NativeCrystalSwitch::refresh
     )
 

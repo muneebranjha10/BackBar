@@ -1,0 +1,241 @@
+package com.backbar.crystal.xposed.systemui
+
+import android.animation.ValueAnimator
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.drawable.Drawable
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.View
+import com.backbar.crystal.data.source.PrefKeys
+import com.backbar.crystal.domain.model.GlobalGlassTint
+import com.backbar.crystal.xposed.hook.HookEnv
+import com.backbar.crystal.xposed.hook.field
+import com.backbar.crystal.xposed.hook.findMethod
+import com.backbar.crystal.xposed.hook.hookAllAfter
+import com.backbar.crystal.xposed.hook.hookAllBefore
+import com.backbar.crystal.xposed.hook.intercept
+import com.backbar.crystal.xposed.prefs.ModulePrefs
+import java.lang.ref.WeakReference
+import java.lang.reflect.Method
+import java.util.WeakHashMap
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * Cosmetic background-only effects for the verified Samsung SystemUI build.
+ * No credential, digit, input, touch, click, accessibility, authentication,
+ * notification content, or window security changes. No screen sampling.
+ * Keep the original Drawable instance and its native callbacks/geometry.
+ */
+internal object LockscreenCrystalSurfaces {
+    private enum class Kind { PIN, CARD }
+    private val main = Handler(Looper.getMainLooper())
+    private val targets = WeakHashMap<Drawable, Surface>()
+    private val installed = HashSet<Method>()
+    private val rect = RectF()
+    private val path = Path()
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private var pinEnabled = false
+    private var cardEnabled = false
+    private var tint = 0f
+
+    private class Surface(view: View, val kind: Kind) {
+        val owner = WeakReference(view)
+        // Ephemeral material animation only. Never read or store a digit.
+        var progress = 0f
+        var velocity = 0f
+        var lastFrame = 0L
+        var material: Material? = null
+    }
+    private data class Material(val width: Float, val height: Float, val light: Boolean,
+        val kind: Kind, val border: Shader, val shine: Shader)
+
+    fun install(): Int {
+        refresh()
+        var count = 0
+        val key = HookEnv.findClass("com.android.keyguard.SecNumPadKey")
+        for (method in listOf("onLayout", "onFinishInflate", "updateViewStyle", "onAttachedToWindow")) {
+            count += key.hookAllAfter(method) { chain, _ ->
+                val view = chain.thisObject as? View ?: return@hookAllAfter
+                if (isDevicePin(view)) register(view, view.background, Kind.PIN)
+            }
+        }
+        val pin = HookEnv.findClass("com.android.keyguard.KeyguardSecPINView")
+        count += pin.hookAllAfter("onFinishInflate") { chain, _ ->
+            val root = chain.thisObject as? android.view.ViewGroup ?: return@hookAllAfter
+            // Discover descendants by their widget type, never by label or PIN value.
+            fun visit(v: View) {
+                if (v.javaClass.name == "com.android.keyguard.SecNumPadKey" && isDevicePin(v))
+                    register(v, v.background, Kind.PIN)
+                if (v is android.view.ViewGroup)
+                    for (i in 0 until v.childCount) visit(v.getChildAt(i))
+            }
+            visit(root)
+        }
+        // mBackground is the dedicated Samsung SeslRecoilDrawable. The
+        // existing onDraw owns clipping, expansion, bounds and alpha.
+        val card = HookEnv.findClass("com.android.systemui.statusbar.notification.row.NotificationBackgroundView")
+        count += card.hookAllBefore("onDraw") { chain ->
+            val view = chain.thisObject as? View ?: return@hookAllBefore
+            if (cardEnabled && view.field("mOnKeyguard") == true)
+                register(view, view.field("mBackground") as? Drawable, Kind.CARD)
+        }
+        DozeTracker.addListener { refresh() }
+        return count
+    }
+
+    private fun isDevicePin(view: View): Boolean {
+        // Do not change SIM/enterprise/password/pattern keyboards or image PIN.
+        if (view.javaClass.name != "com.android.keyguard.SecNumPadKey" ||
+            view.field("mIsImagePinLock") == true) return false
+        var parent = view.parent
+        while (parent is View) {
+            if (parent.javaClass.name == "com.android.keyguard.KeyguardSecPINView") return true
+            parent = parent.parent
+        }
+        return false
+    }
+
+    private fun register(owner: View, background: Drawable?, kind: Kind) {
+        if (background == null || Looper.myLooper() != Looper.getMainLooper()) return
+        val known = targets[background]
+        if (known?.owner?.get() === owner && known.kind == kind) return
+        val method = background.javaClass.findMethod("draw") {
+            it.parameterTypes.contentEquals(arrayOf(Canvas::class.java))
+        } ?: return
+        if (method.declaringClass == Drawable::class.java) return
+        if (installed.add(method)) {
+            val handle = method.intercept { chain ->
+                val drawable = chain.thisObject as? Drawable ?: return@intercept chain.proceed()
+                val surface = targets[drawable] ?: return@intercept chain.proceed()
+                val view = surface.owner.get() ?: return@intercept chain.proceed()
+                val canvas = chain.args.firstOrNull() as? Canvas ?: return@intercept chain.proceed()
+                if (!eligible(surface, view, drawable, canvas)) return@intercept chain.proceed()
+                val save = canvas.save()
+                val drawn = try {
+                    render(surface,view,drawable,canvas)
+                } catch (_: Throwable) {
+                    false
+                } finally { canvas.restoreToCount(save) }
+                if (drawn) null else chain.proceed()
+            }
+            if (handle == null) { installed.remove(method); return }
+            // Only class-level diagnostics; never log individual key events.
+            HookEnv.log("LockscreenCrystalSurfaces: hooked ${method.declaringClass.name}.draw")
+        }
+        targets[background] = Surface(owner, kind)
+    }
+
+    private fun eligible(surface: Surface, view: View, drawable: Drawable, canvas: Canvas): Boolean {
+        if (!GlassConfig.enabled || DozeTracker.isDozing || !view.isShown ||
+            !view.isAttachedToWindow || !view.isEnabled || view.isFocused ||
+            view.isAccessibilityFocused || !canvas.isHardwareAccelerated || drawable.alpha <= 0 ||
+            drawable.bounds.isEmpty) return false
+        return when (surface.kind) {
+            Kind.PIN -> pinEnabled && view.background === drawable && isDevicePin(view)
+            Kind.CARD -> cardEnabled && view.field("mOnKeyguard") == true &&
+                view.field("mBackground") === drawable && view.field("mExpandAnimationRunning") != true &&
+                view.field("mIsPinned") != true
+        }
+    }
+
+    private fun render(surface: Surface, view: View, drawable: Drawable, canvas: Canvas): Boolean {
+        val bounds = drawable.bounds
+        val density = view.resources.displayMetrics.density
+        val pin = surface.kind == Kind.PIN
+        val width = bounds.width().toFloat()
+        val height = bounds.height().toFloat()
+        if (minOf(width,height) < density*20f) return false
+        if (pin && (width/height !in .65f..1.55f)) return false
+        val now = SystemClock.uptimeMillis()
+        // Use the ordinary drawable pressed state for visual feedback only.
+        // No input hooks, no coordinate acquisition, no logging.
+        val target = if (pin && drawable.state.contains(android.R.attr.state_pressed)) 1f else 0f
+        val dt = if (surface.lastFrame == 0L) 1f/60f else
+            ((now-surface.lastFrame)/1000f).coerceIn(0f,.033f)
+        surface.lastFrame = now
+        if (ValueAnimator.areAnimatorsEnabled() && pin) {
+            // Stable damped spring, substepped at 240Hz on both 60/120Hz displays.
+            val steps = kotlin.math.ceil(dt*240).toInt().coerceAtLeast(1)
+            val h = dt/steps
+            repeat(steps) {
+                surface.velocity += (280f*(target-surface.progress)-26f*surface.velocity)*h
+                surface.progress += surface.velocity*h
+            }
+            if (abs(surface.progress-target) < .002f && abs(surface.velocity) < .02f) {
+                surface.progress=target; surface.velocity=0f
+            } else view.postInvalidateOnAnimation()
+        } else { surface.progress=target; surface.velocity=0f }
+        val p = surface.progress.coerceIn(0f,1f)
+        val a = drawable.alpha/255f
+        val light = view.resources.configuration.uiMode and 0x30 != 0x20
+        val base = if (pin) .13f else .24f
+        val opacity = GlobalGlassTint.opacity(base,tint)
+        canvas.translate(bounds.left.toFloat(),bounds.top.toFloat())
+        if (pin) {
+            val diameter = minOf(width,height)*(.90f + .07f*p)
+            rect.set((width-diameter)/2f,(height-diameter)/2f,
+                (width+diameter)/2f,(height+diameter)/2f)
+        } else rect.set(0f,0f,width,height)
+        val corner = if (pin) rect.height()/2f else minOf(rect.height()/2f,22f*density)
+        val edgeInset = .65f*density
+        rect.inset(edgeInset,edgeInset)
+        if (rect.isEmpty) return false
+        path.rewind()
+        val nativeRadii = if (!pin) view.field("mCornerRadii") as? FloatArray else null
+        if (nativeRadii != null && nativeRadii.size == 8 && nativeRadii.all { it.isFinite() && it >= 0f }) {
+            val radii = FloatArray(8) { (nativeRadii[it]-edgeInset).coerceIn(0f,minOf(rect.width(),rect.height())/2f) }
+            path.addRoundRect(rect,radii,Path.Direction.CW)
+        } else path.addRoundRect(rect,corner,corner,Path.Direction.CW)
+        val mat = surface.material?.takeIf {
+            it.width == width && it.height == height && it.light == light && it.kind == surface.kind
+        } ?: Material(width,height,light,surface.kind,
+            LinearGradient(0f,0f,width*.8f,height,
+                intArrayOf(0xBFFFFFFF.toInt(),0x25FFFFFF,0x10FFFFFF,0x8ACDEAFF.toInt()),
+                floatArrayOf(0f,.35f,.64f,1f),Shader.TileMode.CLAMP),
+            LinearGradient(0f,0f,0f,height,
+                intArrayOf(0x24FFFFFF,0x05FFFFFF,0x00000000),
+                floatArrayOf(0f,.23f,.65f),Shader.TileMode.CLAMP)
+        ).also { surface.material=it }
+        fill.shader=null
+        fill.color=Color.argb((255f*opacity*a).roundToInt().coerceIn(0,255),
+            if(pin) 238 else 28,if(pin) 245 else 33,if(pin) 255 else 41)
+        canvas.drawPath(path,fill)
+        fill.shader=mat.shine
+        fill.alpha=(255*a*(.55f+.45f*p)).roundToInt().coerceIn(0,255)
+        canvas.drawPath(path,fill)
+        fill.shader=null
+        if (pin && p > .002f) {
+            fill.color=Color.argb((165*p*a).roundToInt().coerceIn(0,255),191,229,255)
+            canvas.drawPath(path,fill)
+        }
+        rim.shader=mat.border
+        rim.strokeWidth=(.65f+.55f*p)*density
+        rim.alpha=(255*a*(.60f+.40f*p)).roundToInt().coerceIn(0,255)
+        canvas.drawPath(path,rim)
+        rim.shader=null
+        return true
+    }
+
+    fun refresh() {
+        main.post {
+            pinEnabled = ModulePrefs.boolean(PrefKeys.CRYSTAL_PIN_SURFACES,false)
+            cardEnabled = ModulePrefs.boolean(PrefKeys.CRYSTAL_LOCKSCREEN_CARDS,false)
+            tint = GlobalGlassTint.fraction(ModulePrefs.float(PrefKeys.GLOBAL_GLASS_TINT,0f))
+            targets.values.toList().forEach { s ->
+                s.progress=0f; s.velocity=0f; s.lastFrame=0L
+                s.owner.get()?.invalidate()
+            }
+        }
+    }
+}
