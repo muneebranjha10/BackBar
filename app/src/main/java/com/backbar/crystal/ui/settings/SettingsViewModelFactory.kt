@@ -19,7 +19,8 @@ fun settingsViewModelFactory(container: AppContainer): ViewModelProvider.Factory
             setBatterySaverAction = container.setBatterySaverAction,
             setThermalAction = container.setThermalAction,
             setBatterySaverBackground = container.setBatterySaverBackground,
-            restartSystemUi = container.restartSystemUi
+            restartSystemUi = container.restartSystemUi,
+            applyRecommendedGlass = container::applyRecommendedGlass
         )
     }
 }

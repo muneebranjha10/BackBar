@@ -8,6 +8,7 @@ import com.backbar.crystal.data.source.XposedServiceSource
 import com.backbar.crystal.domain.model.BatterySaverAction
 import com.backbar.crystal.domain.model.GlassLevel
 import com.backbar.crystal.domain.model.GlassSettings
+import com.backbar.crystal.domain.model.RecommendedGlassPreset
 import com.backbar.crystal.domain.model.GlassSurface
 import com.backbar.crystal.domain.model.GlassToggle
 import com.backbar.crystal.domain.model.PerformanceMode
@@ -39,6 +40,29 @@ class SettingsRepositoryImpl(
         levels = GlassLevel.entries.associateWith(GlassPrefMapper::default),
         style = StyleParam.entries.associateWith(GlassPrefMapper::default)
     )
+
+    override suspend fun applyRecommendedGlass(): Boolean = withContext(Dispatchers.IO) {
+        // Save all preset values in one local transaction, then mirror the
+        // same values through the existing remote preference channel.
+        val changes = RecommendedGlassPreset.values()
+        val saved = local.commitBatch {
+            changes.forEach { (key,value) ->
+                when (value) {
+                    is Boolean -> putBoolean(key,value)
+                    is Float -> putFloat(key,value)
+                }
+            }
+        }
+        if (saved) xposed.edit { editor ->
+            changes.forEach { (key,value) ->
+                when (value) {
+                    is Boolean -> editor.putBoolean(key,value)
+                    is Float -> editor.putFloat(key,value)
+                }
+            }
+        }
+        saved
+    }
 
     override suspend fun setToggle(toggle: GlassToggle, enabled: Boolean) = withContext(Dispatchers.IO) {
         val key = GlassPrefMapper.key(toggle)

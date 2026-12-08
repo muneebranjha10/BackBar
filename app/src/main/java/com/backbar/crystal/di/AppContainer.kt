@@ -45,6 +45,8 @@ class AppContainer(context: Context) {
     private val licenseRepository: LicenseRepository = LicenseRepositoryImpl(app)
     private val appStateRepository: AppStateRepository = AppStateRepositoryImpl(LocalPrefsSource(app))
 
+    suspend fun applyRecommendedGlass(): Boolean = settingsRepository.applyRecommendedGlass()
+
     val observeSettings = ObserveSettingsUseCase(settingsRepository)
     val getDefaultSettings = GetDefaultSettingsUseCase(settingsRepository)
     val setToggle = SetToggleUseCase(settingsRepository)

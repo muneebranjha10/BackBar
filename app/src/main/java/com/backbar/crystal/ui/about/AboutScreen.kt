@@ -53,6 +53,21 @@ fun AboutScreen(onBack: () -> Unit) {
                 }
             }
         }
+        item(key = "tiktok") {
+            GlassContainer(RoundedCornerShape(18.dp), Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().pressable(Role.Button) {
+                    openUrl(context, "https://www.tiktok.com/@S23_hype55")
+                }.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Image(painterResource(R.drawable.liquidbar_tiktok), "TikTok", Modifier.size(48.dp))
+                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                        Text("S23_Hype", color = OnInk, style = MaterialTheme.typography.titleMedium)
+                        Text("@S23_hype55 · TikTok", color = OnInkMuted,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("↗", color = Accent, style = MaterialTheme.typography.titleLarge)
+                }
+            }
+        }
         item(key = "source_credit") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {

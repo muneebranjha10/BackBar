@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.backbar.crystal.domain.model.GlassToggle
 import com.backbar.crystal.domain.model.GlassLevel
@@ -46,29 +44,34 @@ class MainActivity : ComponentActivity() {
                 singleTap = switchSettings.isOn(GlassToggle.SWITCH_SINGLE_TAP),
                 glassTint = GlobalGlassTint.fraction(switchSettings.level(GlassLevel.GLOBAL_GLASS_TINT))) {
                 var intro by rememberSaveable { mutableStateOf(android.animation.ValueAnimator.areAnimatorsEnabled()) }
-                var welcome by remember { mutableStateOf(!welcomePrefs.getBoolean("channel_seen", false)) }
-                fun finishWelcome(open: Boolean) {
-                    if (!welcome) return
-                    welcomePrefs.edit().putBoolean("channel_seen", true).commit()
-                    welcome = false
-                    if (open) {
-                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/s23_hype"))) }
-                    }
+                var socialStage by rememberSaveable {
+                    mutableIntStateOf(welcomePrefs.getInt("social_welcome_v2",0).coerceIn(0,2))
+                }
+                fun moveTo(stage: Int) {
+                    welcomePrefs.edit().putInt("social_welcome_v2",stage).apply()
+                    socialStage = stage
+                }
+                fun openSocial(url: String): Boolean = runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))
+                    true
+                }.getOrElse {
+                    android.widget.Toast.makeText(this@MainActivity,
+                        "Couldn't open the link. You can continue to LiquidBar.",android.widget.Toast.LENGTH_SHORT).show()
+                    false
                 }
                 LaunchedEffect(Unit) {
                     if (intro) { delay(350); intro = false }
                 }
-                LaunchedEffect(intro, welcome) {
-                    if (!intro && welcome) {
-                        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                            delay(2500)
-                            finishWelcome(true)
-                        }
-                    }
-                }
                 Box(Modifier.fillMaxSize()) {
-                    if (welcome) ChannelWelcome(onOpen = { finishWelcome(true) }, onSkip = { finishWelcome(false) })
-                    else AppNavigation(container)
+                    if (socialStage < 2) {
+                        ChannelWelcome(stage = socialStage,
+                            onTikTok = {
+                                if (openSocial("https://www.tiktok.com/@S23_hype55")) moveTo(1)
+                            },
+                            onTelegram = { openSocial("https://t.me/s23_hype") },
+                            onConfirm = { moveTo(2) },
+                            onSkip = { moveTo(2) })
+                    } else AppNavigation(container)
                     AnimatedVisibility(visible = intro, exit = fadeOut(tween(170))) { CrystalIntro() }
                 }
             }

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 interface SettingsRepository {
     val settings: Flow<GlassSettings>
     val defaults: GlassSettings
+    suspend fun applyRecommendedGlass(): Boolean
     suspend fun setToggle(toggle: GlassToggle, enabled: Boolean)
     suspend fun setLevel(level: GlassLevel, value: Float)
     suspend fun setStyle(param: StyleParam, value: Float)

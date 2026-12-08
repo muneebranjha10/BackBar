@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import android.widget.Toast
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,6 +47,24 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var presetDialog by remember { mutableStateOf(false) }
+    var applyingPreset by remember { mutableStateOf(false) }
+    if (presetDialog) AlertDialog(
+        onDismissRequest = { presetDialog = false },
+        title = { Text("Best Liquid Glass settings") },
+        text = { Text("Apply the recommended crystal appearance and balanced 60 FPS profile. Enables selected glass effects, replaces global style and per-surface style overrides, and keeps your master switch and switch colour. Experimental PIN stays off.") },
+        confirmButton = { TextButton(onClick = {
+            presetDialog = false
+            applyingPreset = true
+            scope.launch {
+                try {
+                    val saved = viewModel.applyBestGlassPreset()
+                    Toast.makeText(context, if (saved) "Recommended glass settings applied ♡" else "Could not save preset", Toast.LENGTH_SHORT).show()
+                } finally { applyingPreset = false }
+            }
+        }) { Text("Apply preset") } },
+        dismissButton = { TextButton(onClick = { presetDialog = false }) { Text("Cancel") } }
+    )
     var hasPinWallpaper by remember { mutableStateOf(PinWallpaperAsset.exists(context)) }
     LifecycleResumeEffect(viewModel) { viewModel.onResume(); onPauseOrDispose { } }
     val enabled = state.settings.isOn(GlassToggle.ENABLED)
@@ -68,6 +89,11 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                     LiquidToggle(enabled, { viewModel.onToggle(GlassToggle.ENABLED, it) }, LocalBackdrop.current)
                 }
             }
+        }
+        item(key = "best_glass") {
+            RootedMenuRow("Best Liquid Glass settings",
+                if (applyingPreset) "Applying…" else "Recommended crystal look · balanced performance",
+                R.drawable.ic_section_glass, onOpen = { if (!applyingPreset) presetDialog = true })
         }
         item(key = "global_appearance") {
             RootedMenuRow("Liquid Glass appearance", "Clear to Tinted · all supported effects",

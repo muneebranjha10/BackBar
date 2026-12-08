@@ -17,6 +17,9 @@ class LocalPrefsSource(context: Context) {
 
     fun float(key: String, default: Float): Float = runCatching { prefs.getFloat(key, default) }.getOrDefault(default).takeIf { it.isFinite() } ?: default
 
+    fun commitBatch(block: SharedPreferences.Editor.() -> Unit): Boolean =
+        runCatching { prefs.edit().apply(block).commit() }.getOrDefault(false)
+
     fun putBoolean(key: String, value: Boolean) {
         prefs.edit { putBoolean(key, value) }
     }

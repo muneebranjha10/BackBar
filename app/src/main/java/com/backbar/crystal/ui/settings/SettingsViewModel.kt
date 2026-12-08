@@ -42,7 +42,8 @@ class SettingsViewModel(
     private val setBatterySaverAction: SetBatterySaverActionUseCase,
     private val setThermalAction: SetThermalActionUseCase,
     private val setBatterySaverBackground: SetBatterySaverBackgroundUseCase,
-    private val restartSystemUi: RestartSystemUiUseCase
+    private val restartSystemUi: RestartSystemUiUseCase,
+    private val applyRecommendedGlass: suspend () -> Boolean
 ) : ViewModel() {
 
     private val defaults = getDefaultSettings()
@@ -102,6 +103,8 @@ class SettingsViewModel(
     fun onStyleReset(surface: GlassSurface?, param: StyleParam) {
         viewModelScope.launch { setStyle(surface, param, null) }
     }
+
+    suspend fun applyBestGlassPreset(): Boolean = applyRecommendedGlass()
 
     fun applyOptimizerPreset() {
         viewModelScope.launch {
