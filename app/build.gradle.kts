@@ -19,8 +19,8 @@ android {
         applicationId = "com.backbar.crystal"
         minSdk = 36
         targetSdk = 37
-        versionCode = 55
-        versionName = "2.9.0-beta.8"
+        versionCode = 56
+        versionName = "2.9.0-beta.9"
     }
 
     val keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -123,13 +123,14 @@ dependencies {
 }
 
 
-// Do not produce an APK with a missing or substituted reference animation.
+// Optional bundled reference: reject a substituted atlas; a missing one can be imported in-app.
 val verifyFaceReference by tasks.registering {
     val asset = layout.projectDirectory.file("src/main/assets/face_scan_reference.webp")
     doLast {
         val file = asset.asFile
-        check(file.isFile) {
-            "Missing exact face reference: upload app/src/main/assets/face_scan_reference.webp before building."
+        if (!file.isFile) {
+            logger.lifecycle("Face reference not bundled; use Import exact dark animation in LiquidBar.")
+            return@doLast
         }
         val expected = "93af729c51721513e69e2c83369b13e8b7cf1aace4f75b6bfc5d41184ebd8f95"
         val actual = MessageDigest.getInstance("SHA-256")
