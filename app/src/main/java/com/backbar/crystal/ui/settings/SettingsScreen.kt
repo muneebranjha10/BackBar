@@ -190,7 +190,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 { viewModel.onToggle(GlassToggle.SHADE_BACKGROUND, it) }) { onOpen(GlassPage.BACKGROUND) }
         }
         item(key = "search_bars") {
-            RootedMenuRow("Liquid Glass search bars", "Settings, Settings search and One UI Home",
+            RootedMenuRow("Liquid Glass search bars", "Settings, One UI Home search and text toolbar glass finish",
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SEARCH_BARS), enabled,
                 { viewModel.onToggle(GlassToggle.SEARCH_BARS, it) }, onOpenStatus)
         }
@@ -199,7 +199,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 state.settings.isOn(GlassToggle.LAUNCHER_POPUP), enabled, { viewModel.onToggle(GlassToggle.LAUNCHER_POPUP, it) }, null)
         }
         item(key = "quick_panel_detail_glass") {
-            RootedMenuRow("Quick panel Liquid Glass", "Wi-Fi, Bluetooth and supported detail panels", R.drawable.ic_section_glass,
+            RootedMenuRow("Quick panel Liquid Glass", "Wi-Fi, Bluetooth, Torch glass and liquid brightness thumb", R.drawable.ic_section_glass,
                 state.settings.isOn(GlassToggle.DIALOGS), enabled, { viewModel.onToggle(GlassToggle.DIALOGS, it) }) { onOpen(GlassPage.DIALOGS) }
         }
         item(key = "dialogs") {

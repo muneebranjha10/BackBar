@@ -24,6 +24,7 @@ object SystemUiModule {
         "NativeCrystalSwitch" to { NativeCrystalSwitch.install(quickPanelDetails = true) { GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false) } },
         "QuickPanelComposeSwitch" to QuickPanelComposeSwitch::install,
         "QuickPanelDetailGlass" to QuickPanelDetailGlass::install,
+        "TorchSliderGlass" to TorchSliderGlass::install,
         "IosNotificationPopup" to IosNotificationPopup::install
     )
 
@@ -35,6 +36,7 @@ object SystemUiModule {
         NativeCrystalSwitch::refresh,
         QuickPanelComposeSwitch::refresh,
         QuickPanelDetailGlass::refresh,
+        TorchSliderGlass::refresh,
         IosNotificationPopup::refresh
     )
 
