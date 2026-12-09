@@ -168,6 +168,11 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS), enabled,
                 { viewModel.onToggle(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, it) })
         }
+        item(key = "face_auth_animation") {
+            RootedMenuRow("Face recognition animation", "Experimental · iOS-style face-to-check on lock screen",
+                R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FACE_AUTH_ANIMATION), enabled,
+                { viewModel.onToggle(GlassToggle.FACE_AUTH_ANIMATION, it) })
+        }
         item(key = "ios_notification_popup") {
             RootedMenuRow("iOS notification popup", "Experimental · live glass, blur and capsule motion",
                 R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.NOTIFICATIONS), enabled,
