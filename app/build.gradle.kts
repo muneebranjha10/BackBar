@@ -18,8 +18,8 @@ android {
         applicationId = "com.backbar.crystal"
         minSdk = 36
         targetSdk = 37
-        versionCode = 54
-        versionName = "2.9.0-beta.7"
+        versionCode = 55
+        versionName = "2.9.0-beta.8"
     }
 
     val keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -120,3 +120,20 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation("junit:junit:4.13.2")
 }
+
+
+// Do not produce an APK with a missing or substituted reference animation.
+val verifyFaceReference by tasks.registering {
+    val asset = layout.projectDirectory.file("src/main/assets/face_scan_reference.webp")
+    doLast {
+        val file = asset.asFile
+        check(file.isFile) {
+            "Missing exact face reference: upload app/src/main/assets/face_scan_reference.webp before building."
+        }
+        val expected = "93af729c51721513e69e2c83369b13e8b7cf1aace4f75b6bfc5d41184ebd8f95"
+        val actual = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(file.readBytes()).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        check(actual == expected) { "Face reference atlas is not the verified beta.8 asset." }
+    }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(verifyFaceReference) }
