@@ -14,6 +14,8 @@ import android.graphics.LinearGradient
 import android.graphics.Shader
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.InsetDrawable
 import com.backbar.crystal.xposed.glass.GlassRim
 import android.graphics.drawable.Drawable
 import android.os.Handler
@@ -46,6 +48,9 @@ internal object IosNotificationPopup {
     private val backgrounds = WeakHashMap<View, WeakReference<View>>()
     private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val fallbackPath = Path()
+    private val installedDraws = HashSet<java.lang.reflect.Method>()
+    private val rendering = java.util.Collections.newSetFromMap(WeakHashMap<View, Boolean>())
+    private val rowBackgrounds = WeakHashMap<View, WeakReference<View>>()
     private var lastDiagnostic = 0L
     private fun diagnostic(message: String) {
         val now = android.os.SystemClock.uptimeMillis()
@@ -89,19 +94,70 @@ internal object IosNotificationPopup {
                     .any { it.name == ROW || it.simpleName == "ExpandableNotificationRow" }) return candidate
             current = candidate.parent
         }
-        return null
+        return rowBackgrounds[view]?.get()
+    }
+
+    private fun registerRow(row: View) {
+        val bg = (row.field("mBackgroundNormal") as? View)
+            ?: (row.field("mBackgroundView") as? View)
+            ?: (row.call("getBackgroundNormal") as? View)
+        if (bg != null) {
+            rowBackgrounds[bg] = WeakReference(row)
+            installBackgroundDraw(bg.javaClass)
+            if (bg.isAttachedToWindow) bg.invalidate()
+        }
+    }
+
+    private fun installBackgroundDraw(type: Class<*>): Int {
+        val draw = type.findMethod("onDraw") { it.parameterTypes.contentEquals(arrayOf(Canvas::class.java)) } ?: return 0
+        if (!installedDraws.add(draw)) return 0
+        val handle = draw.intercept { chain ->
+            val view = chain.thisObject as? View ?: return@intercept chain.proceed()
+            if (!type.isInstance(view) && rowBackgrounds[view]?.get() == null) return@intercept chain.proceed()
+            val canvas = chain.args.firstOrNull() as? Canvas ?: return@intercept chain.proceed()
+            if (!rendering.add(view)) return@intercept chain.proceed()
+            try {
+                val result = chain.proceed()
+                Guard.run("IosNotificationPopup.draw", Unit) {
+                    val row = rowOf(view)
+                    if (row == null || !cardEligible(row)) {
+                        ComposeLiquidGlass.stopCrystalView(view)
+                        backgrounds.remove(view)
+                        if (row != null && motions.containsKey(row)) cleanup(row)
+                        if (enabled() && row == null) diagnostic("notification row not found")
+                    } else {
+                        if (eligible(row)) sync(row) else if (motions.containsKey(row)) cleanup(row)
+                        backgrounds[view] = WeakReference(row)
+                        material(view,row,canvas)
+                    }
+                }
+                result
+            } finally {
+                rendering.remove(view)
+            }
+        }
+        if (handle == null) { installedDraws.remove(draw); return 0 }
+        return 1
     }
 
     fun install(): Int {
         var count = 0
         val rowClass = HookEnv.findClass(ROW)
+        count += rowClass.hookAllAfter("onFinishInflate") { chain, _ ->
+            val row = chain.thisObject as? View ?: return@hookAllAfter
+            Guard.run("IosNotificationPopup.inflate", Unit) { registerRow(row) }
+        }
+        count += rowClass.hookAllAfter("onAttachedToWindow") { chain, _ ->
+            val row = chain.thisObject as? View ?: return@hookAllAfter
+            Guard.run("IosNotificationPopup.attach", Unit) { registerRow(row); sync(row) }
+        }
         count += rowClass.hookAllAfter("setPinned") { chain, _ ->
             val row = chain.thisObject as? View ?: return@hookAllAfter
-            Guard.run("IosNotificationPopup.pinned", Unit) { sync(row) }
+            Guard.run("IosNotificationPopup.pinned", Unit) { registerRow(row); sync(row) }
         }
         count += rowClass.hookAllAfter("setHeadsUp") { chain, _ ->
             val row = chain.thisObject as? View ?: return@hookAllAfter
-            Guard.run("IosNotificationPopup.headsUp", Unit) { sync(row); row.invalidate() }
+            Guard.run("IosNotificationPopup.headsUp", Unit) { registerRow(row); sync(row); row.invalidate() }
         }
         count += rowClass.hookAllAfter("setHeadsUpAnimatingAway") { chain, _ ->
             val row = chain.thisObject as? View ?: return@hookAllAfter
@@ -111,31 +167,9 @@ internal object IosNotificationPopup {
             val row = chain.thisObject as? View ?: return@hookAllAfter
             Guard.run("IosNotificationPopup.detach", Unit) { cleanup(row) }
         }
-        // Draw after native geometry is established. An absent/stale/excluded
-        // capture leaves the original background visible, never a blank card.
         val backgroundClass = HookEnv.findClass(BACKGROUND)
-        // Resolve inherited implementations as well as OEM-declared methods.
-        val draw = backgroundClass?.findMethod("onDraw") { it.parameterTypes.contentEquals(arrayOf(Canvas::class.java)) }
-        if (draw != null && draw.intercept { chain ->
-            val view = chain.thisObject as? View ?: return@intercept chain.proceed()
-            if (backgroundClass?.isInstance(view) != true) return@intercept chain.proceed()
-            val canvas = chain.args.firstOrNull() as? Canvas ?: return@intercept chain.proceed()
-            val result = chain.proceed()
-            Guard.run("IosNotificationPopup.draw", Unit) {
-                val row = rowOf(view)
-                if (row == null || !cardEligible(row)) {
-                    if (backgrounds.remove(view) != null) ComposeLiquidGlass.stopCrystalView(view)
-                    if (row != null && motions.containsKey(row)) cleanup(row)
-                    if (enabled() && row == null) diagnostic("notification row not found")
-                } else {
-                    if (eligible(row)) sync(row) else if (motions.containsKey(row)) cleanup(row)
-                    backgrounds[view] = WeakReference(row)
-                    material(view,row,canvas)
-                }
-            }
-            result
-        } != null) count++
-        diagnostic("installed $count hooks; background draw = ${draw != null}")
+        if (backgroundClass != null) count += installBackgroundDraw(backgroundClass)
+        diagnostic("installed $count hooks; background class = ${backgroundClass != null}")
         DozeTracker.addListener(::refresh)
         return count
     }
@@ -273,7 +307,8 @@ internal object IosNotificationPopup {
             ComposeLiquidGlass.stopCrystalView(view)
             return
         }
-        val stock = view.field("mBackground") as? Drawable ?: run { ComposeLiquidGlass.stopCrystalView(view); return }
+        val stock = (view.field("mBackground") as? Drawable) ?: view.background
+        if (stock == null) { diagnostic("native background drawable unavailable"); ComposeLiquidGlass.stopCrystalView(view); return }
         if (stock.field("mIsPressed") == true) {
             ComposeLiquidGlass.stopCrystalView(view)
             return
@@ -304,7 +339,7 @@ internal object IosNotificationPopup {
             return
         }
         val popup = headsUp(row) || away(row)
-        val surface = GlassConfig.surface(if (popup) PrefKeys.HEADS_UP else PrefKeys.NOTIFICATIONS)
+        val surface = GlassConfig.surface(PrefKeys.NOTIFICATIONS)
         val dark = (view.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         // Moderate smoked density; retain background color and soften optical edges.
         val amount = if (popup) GlassConfig.headsUpTint else GlassConfig.notificationTint
@@ -320,10 +355,10 @@ internal object IosNotificationPopup {
                     rect.width().toFloat(), rect.height().toFloat(), corners,
                     26f * density, tint, surface.style.copy(crystal = true, overlay = false,
                         edgeScale = .60f,
-                        refraction = (.38f * surface.style.refraction).coerceIn(.20f,.70f),
-                        reflection = (.48f * surface.style.reflection).coerceIn(.15f,.72f),
-                        rim = (.42f * surface.style.rim).coerceIn(.12f,.65f),
-                        rimWidthScale = .85f, shadow = .55f),
+                        refraction = (.55f * surface.style.refraction).coerceIn(0f,1.1f),
+                        reflection = (.55f * surface.style.reflection).coerceIn(0f,1.1f),
+                        rim = (.55f * surface.style.rim).coerceIn(0f,1.1f),
+                        rimWidthScale = .85f, shadow = surface.style.shadow * .55f),
                     alpha, openSmallEdges = true, stableCapture = popup, trackViewScale = popup)
             } else false
             if (!captured) {
@@ -338,10 +373,10 @@ internal object IosNotificationPopup {
                 canvas.drawPath(fallbackPath,fallbackPaint)
                 fallbackPaint.alpha = 255
                 fallbackPaint.shader = LinearGradient(0f,rect.top.toFloat(),0f,rect.bottom.toFloat(),
-                    Color.argb((24*alpha).toInt(),255,255,255),Color.TRANSPARENT,Shader.TileMode.CLAMP)
+                    Color.argb((24*alpha*surface.style.reflection).toInt().coerceIn(0,255),255,255,255),Color.TRANSPARENT,Shader.TileMode.CLAMP)
                 canvas.drawPath(fallbackPath,fallbackPaint)
                 fallbackPaint.shader = null
-                GlassRim.drawSegment(canvas,rect,corners,density,alpha,rim=.65f,reflection=.40f)
+                GlassRim.drawSegment(canvas,rect,corners,density,alpha,rim=surface.style.rim*.55f,reflection=surface.style.reflection*.40f)
             } else diagnostic("live excluded backdrop rendered")
         } finally {
             canvas.restoreToCount(save)

@@ -208,3 +208,7 @@ The existing iOS notification popup switch is now Liquid notification glass. It 
 ### Beta.14 — Notification recovery and liquid slider optics
 
 Restores the original combined track/scene lens, spring expansion and liquid thumb shading while retaining direct position tracking. Reopens notification settings with independent Dialog tint and Popup tint levels. Supports inherited notification background drawing, alternative heads-up state fields and missing OEM corner geometry. Safe excluded live capture is preferred; a visible smoked gradient and soft rim are used over native material if unavailable. The module does not bypass notification channel settings, DND or secure windows. Diagnostic messages report hook and capture state without notification content.
+
+### Beta.15 — Original GlassLayer slider optics and notification compatibility
+
+The supplied GlassLayer v1.4.0 LiquidSlider.kt was matched to upstream blob 3f719eaa60a8529b3b569b0c133fba9d93c49474. Its drawBackdrop optical block, combined track capture, press/scale springs and velocity stretch are restored. Stable full-width pointer input and theme-dependent active color remain intentional adaptations. Notifications now discover actual row-owned background view classes, install inherited draw hooks once, and apply the same notification style controls to shade and heads-up materials. Native notification delivery and safe capture restrictions remain unchanged. GPL and upstream attribution retained.

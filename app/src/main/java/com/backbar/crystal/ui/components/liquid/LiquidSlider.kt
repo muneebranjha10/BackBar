@@ -1,7 +1,5 @@
 package com.backbar.crystal.ui.components.liquid
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -13,10 +11,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.util.lerp
+import androidx.compose.ui.util.fastCoerceIn
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -32,8 +34,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.backbar.crystal.domain.model.GlobalGlassTint
-import com.backbar.crystal.ui.theme.LocalGlassTint
 import com.backbar.crystal.ui.theme.ToggleOn
 import com.backbar.crystal.ui.theme.ToggleTrack
 import com.kyant.backdrop.Backdrop
@@ -59,26 +59,42 @@ fun LiquidSlider(
     modifier: Modifier = Modifier,
     onValueChangeFinished: (() -> Unit)? = null
 ) {
-    val tint = LocalGlassTint.current
     val activeColor = ToggleOn
-    val trackColor = ToggleTrack.let { it.copy(alpha = GlobalGlassTint.opacity(it.alpha, tint)) }
+    val trackColor = ToggleTrack
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val currentOnChange by rememberUpdatedState(onValueChange)
     val currentOnFinished by rememberUpdatedState(onValueChangeFinished)
-    var pressed by remember { mutableStateOf(false) }
-    val press by animateFloatAsState(
-        if (pressed) 1f else 0f,
-        spring(dampingRatio = .8f, stiffness = 650f),
-        label = "sliderPress"
-    )
+    val scope = rememberCoroutineScope()
+    val currentValue by rememberUpdatedState(value)
+    val animation = remember(scope, valueRange) {
+        DampedDragAnimation(
+            animationScope = scope,
+            initialValue = currentValue.coerceIn(valueRange),
+            valueRange = valueRange,
+            visibilityThreshold = ((valueRange.endInclusive-valueRange.start)/1000f).coerceAtLeast(.0001f),
+            initialScale = 1f,
+            pressedScale = 1.5f,
+            onDragStarted = {},
+            onDragStopped = {},
+            onDrag = { _, _ -> }
+        )
+    }
     val fraction = SliderMotion.fraction(value, valueRange)
     val trackBackdrop = rememberLayerBackdrop()
-    val thumbBackdrop = rememberCombinedBackdrop(backdrop, rememberBackdrop(trackBackdrop) { drawBackdrop ->
-        val p = press.coerceIn(0f, 1f)
-        scale(lerp(2f/3f,1f,p),lerp(.05f,1f,p)) { drawBackdrop() }
-    })
-    val stretchX by animateFloatAsState(if (pressed) 1.5f else 1f, spring(.6f,250f), label = "sliderStretchX")
-    val stretchY by animateFloatAsState(if (pressed) 1.5f else 1f, spring(.7f,250f), label = "sliderStretchY")
+    // Original GlassLayer optics and springs; position is independent of animation jobs.
+    val pressed by remember(animation) { derivedStateOf { animation.pressProgress > 0f } }
+    val thumbBackdrop = rememberCombinedBackdrop(
+        backdrop,
+        rememberBackdrop(trackBackdrop) { drawBackdrop ->
+            val progress = animation.pressProgress
+            scale(lerp(2f / 3f, 1f, progress), lerp(0f, 1f, progress)) { drawBackdrop() }
+        }
+    )
+    LaunchedEffect(animation) {
+        snapshotFlow { currentValue }.collectLatest { target ->
+            if (animation.targetValue != target) animation.updateValue(target)
+        }
+    }
 
     // One stationary full-width touch target. The value is never spring-animated:
     // the thumb, track and preview all use the same draft value during dragging.
@@ -92,7 +108,7 @@ fun LiquidSlider(
                     true
                 }
             }
-            .pointerInput(valueRange, isLtr) {
+            .pointerInput(animation, valueRange, isLtr) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (down.isConsumed) return@awaitEachGesture
@@ -101,7 +117,7 @@ fun LiquidSlider(
                     val start = down.position
                     var dragging = false
                     var changed = false
-                    pressed = true
+                    animation.press()
                     try {
                         while (true) {
                             val event = awaitPointerEvent()
@@ -130,7 +146,7 @@ fun LiquidSlider(
                             change.consume()
                         }
                     } finally {
-                        pressed = false
+                        animation.release()
                         if (changed) currentOnFinished?.invoke()
                     }
                 }
@@ -148,27 +164,42 @@ fun LiquidSlider(
             Modifier.graphicsLayer {
                 val travel = (widthPx - size.width).coerceAtLeast(0f)
                 translationX = travel * fraction * if (isLtr) 1f else -1f
-                scaleX = stretchX
-                scaleY = stretchY
-            }.then(
-                if (press > .001f) Modifier.drawBackdrop(
-                    backdrop = thumbBackdrop,
+            }
+                .drawBackdrop(
+                    backdrop = if (pressed) thumbBackdrop else backdrop,
                     shape = { Capsule() },
                     effects = {
-                        val p = press.coerceIn(0f,1f)
-                        blur(8.dp.toPx() * (1f-p))
-                        lens(10.dp.toPx()*p,14.dp.toPx()*p,chromaticAberration=true)
+                        val progress = animation.pressProgress
+                        if (progress > 0f) {
+                            blur(8.dp.toPx() * (1f - progress))
+                            lens(10.dp.toPx() * progress, 14.dp.toPx() * progress, chromaticAberration = true)
+                        }
                     },
                     highlight = {
-                        val p = press.coerceIn(0f,1f)
-                        Highlight.Ambient.copy(width = Highlight.Ambient.width/1.5f,
-                            blurRadius=Highlight.Ambient.blurRadius/1.5f, alpha=p)
+                        val progress = animation.pressProgress
+                        if (progress > 0f) {
+                            Highlight.Ambient.copy(
+                                width = Highlight.Ambient.width / 1.5f,
+                                blurRadius = Highlight.Ambient.blurRadius / 1.5f,
+                                alpha = progress
+                            )
+                        } else {
+                            null
+                        }
                     },
-                    shadow = { Shadow(radius=4.dp,color=Color.Black.copy(alpha=.05f)) },
-                    innerShadow = { InnerShadow(radius=4.dp*press.coerceIn(0f,1f),alpha=press.coerceIn(0f,1f)) },
-                    onDrawSurface = { drawRect(Color.White.copy(alpha = GlobalGlassTint.opacity(1f - .90f * press.coerceIn(0f,1f), tint))) }
-                ) else Modifier.clip(Capsule()).background(Color.White)
-            ).size(40.dp, 24.dp)
+                    shadow = { Shadow(radius = 4.dp, color = Color.Black.copy(alpha = 0.05f)) },
+                    innerShadow = {
+                        val progress = animation.pressProgress
+                        if (progress > 0f) InnerShadow(radius = 4.dp * progress, alpha = progress) else null
+                    },
+                    layerBlock = {
+                        val velocity = animation.velocity / 10f
+                        scaleX = animation.scaleX / (1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f))
+                        scaleY = animation.scaleY * (1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f))
+                    },
+                    onDrawSurface = { drawRect(Color.White.copy(alpha = 1f - animation.pressProgress)) }
+                )
+                .size(40.dp, 24.dp)
         )
     }
 }
