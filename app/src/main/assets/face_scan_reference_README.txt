@@ -1,0 +1,1 @@
+Place the generated face_scan_reference.webp atlas in this directory. It must be 2304x2496, 12 columns x 13 rows of 192px frames, 154 frames at 30 fps. The source uses no success frames before real biometric confirmation. See project README for details.
