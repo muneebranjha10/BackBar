@@ -1,47 +1,50 @@
 package com.backbar.crystal.xposed.systemui
 
-import android.animation.ValueAnimator
 import android.app.KeyguardManager
-import android.graphics.Canvas
-import android.graphics.ColorFilter
-import android.graphics.PixelFormat
-import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.view.View
-import android.view.animation.LinearInterpolator
+import android.view.ViewGroup
 import com.backbar.crystal.data.source.PrefKeys
-import com.backbar.crystal.ui.components.FaceAuthGlyph
 import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.call
+import com.backbar.crystal.xposed.hook.field
 import com.backbar.crystal.xposed.hook.hookAllAfter
 import com.backbar.crystal.xposed.prefs.ModulePrefs
+import com.faceid.animation.FaceIdView
 import java.lang.ref.WeakReference
+import kotlin.math.roundToInt
 
-/** Read-only cosmetic observer. Never changes biometric decisions, credentials, or lock state. */
+/**
+ * Samsung SystemUI adapter for the unmodified supplied FaceIdView and FaceGlyph.
+ * Cosmetic only: no authentication, unlock timing, camera, input or native icon changes.
+ */
 internal object FaceAuthAnimation {
     private const val MONITOR = "com.android.keyguard.KeyguardUpdateMonitor"
+    private const val HOST = "com.android.keyguard.SecLockIconView"
+    private const val CONTROLLER = "com.android.keyguard.SecLockIconViewController"
     private val main = Handler(Looper.getMainLooper())
     private var host = WeakReference<View>(null)
-    private var owner = WeakReference<View>(null)
-    private var glyph: GlyphDrawable? = null
-    private var animator: ValueAnimator? = null
-    private var phase = 0 // hidden, scanning, confirmed success, reverse
     private var monitor = WeakReference<Any>(null)
+    private var owner = WeakReference<ViewGroup>(null)
+    private var animation: FaceIdView? = null
+    private var phase = 0 // hidden / native face scan / accepted face success
     private val expire = Runnable { clear() }
-    private val stop = Runnable { if (phase == 1) reverseAndHide() }
+    private val scanStopped = Runnable { if (phase == 1) clear() }
+    private val hostLocation = IntArray(2)
+    private val rootLocation = IntArray(2)
+
     private val validate = object : Runnable {
         override fun run() {
-            val v = owner.get()
-            val h = host.get()
-            if (v == null || h == null || !h.isShown || !h.isAttachedToWindow || !allowed(v) || !v.isAttachedToWindow || !v.isShown) {
-                clear()
-                return
+            Guard.run("FaceAuthAnimation.validate", Unit) {
+                val h = host.get()
+                val root = owner.get()
+                if (h == null || root == null || !h.isAttachedToWindow || !h.isShown ||
+                    h.rootView !== root || !allowed(h) || !place(h, root)) clear()
+                else main.postDelayed(this, 80L)
             }
-            Guard.run("FaceAuthAnimation.place", Unit) { place(v) }
-            main.postDelayed(this, 100L)
         }
     }
 
@@ -53,188 +56,192 @@ internal object FaceAuthAnimation {
             v.context.getSystemService(PowerManager::class.java)?.isInteractive == true
     }.getOrDefault(false)
 
+    // Method names and descriptors confirmed in the supplied Samsung classes.dex.
     fun install(): Int {
         val cls = HookEnv.findClass(MONITOR)
-        // Use only explicit accepted FACE success. No generic unlock/fingerprint callbacks.
-        val successHooks = cls.hookAllAfter("onFaceAuthenticated") { chain, _ ->
+        val anchor = HookEnv.findClass(HOST)
+        if (cls == null || anchor == null ||
+            cls.declaredMethods.none { it.name == "onFaceAuthenticated" &&
+                it.parameterTypes.contentEquals(arrayOf(Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)) } ||
+            cls.declaredMethods.none { it.name == "isFaceAuthOrDetectionRunning" && it.parameterCount == 0 }) return 0
+
+        var count = cls.hookAllAfter("onFaceAuthenticated") { chain, _ ->
             val instance = chain.thisObject
             val user = chain.args.firstOrNull() as? Int ?: return@hookAllAfter
             event("success") {
+                // Never infer success from a scan stopping, timer, fingerprint or generic unlock.
                 if (instance.call("getIsFaceAuthenticated") == true &&
+                    instance.call("getUserUnlockedWithFace", user) == true &&
                     instance.call("getUserCanSkipBouncer", user) == true) confirmed()
             }
         }
-        if (successHooks == 0) return 0
-        var count = successHooks
-        for (method in listOf("setFaceRunningState","notifyFaceRunningStateChanged")) {
-            count += cls.hookAllAfter(method) { chain, _ ->
-                val instance = chain.thisObject
-                event("running") {
-                    monitor = WeakReference(instance)
-                    when (instance.call("isFaceDetectionRunning")) {
-                        true -> scanning()
-                        false -> { main.removeCallbacks(stop); main.postDelayed(stop, 120L) }
-                    }
-                }
+        if (count == 0) return 0
+        count += cls.hookAllAfter("setFaceRunningState") { chain, _ ->
+            val instance = chain.thisObject
+            event("running") {
+                monitor = WeakReference(instance)
+                updateRunning(instance)
             }
         }
         count += cls.hookAllAfter("handleFaceAcquired") { chain, _ ->
             val instance = chain.thisObject
             event("acquired") {
                 monitor = WeakReference(instance)
-                if (instance.call("isFaceDetectionRunning") == true) scanning()
+                if (instance.call("isFaceAuthOrDetectionRunning") == true) scanning()
             }
         }
-        for (method in listOf("handleFaceAuthFailed","handleFaceError")) {
-            count += cls.hookAllAfter(method) { _, _ -> event("failed") { reverseAndHide() } }
+        for (method in listOf("handleFaceAuthFailed", "handleFaceError")) {
+            count += cls.hookAllAfter(method) { _, _ ->
+                event("failed") { if (phase == 1) clear() }
+            }
         }
-        for (method in listOf("handleStartedGoingToSleep",
-                "handleFinishedGoingToSleep","handleUserSwitching")) {
+        for (method in listOf("handleStartedGoingToSleep", "handleFinishedGoingToSleep", "handleUserSwitching")) {
             count += cls.hookAllAfter(method) { _, _ -> event("reset") { clear() } }
         }
-        // Discover only the actual native lockscreen host. Do not add a new window.
-        val status = HookEnv.findClass("com.android.keyguard.KeyguardStatusView")
-        count += status.hookAllAfter("onFinishInflate") { chain, _ ->
+        count += anchor.hookAllAfter("onFinishInflate") { chain, _ ->
             val view = chain.thisObject as? View ?: return@hookAllAfter
-            event("host") { host = WeakReference(view) }
+            event("inflate") { registerHost(view) }
         }
-        count += status.hookAllAfter("onLayout") { chain, _ ->
+        count += anchor.hookAllAfter("setVisibility") { chain, _ ->
             val view = chain.thisObject as? View ?: return@hookAllAfter
-            event("host") {
-                host = WeakReference(view)
-                if (phase == 0 && monitor.get()?.call("isFaceDetectionRunning") == true) scanning()
+            event("visibility") {
+                if (view.isShown && view.isAttachedToWindow) registerHost(view)
+                else if (host.get() === view) clear()
             }
         }
-        count += status.hookAllAfter("onDetachedFromWindow") { chain, _ ->
-            val view = chain.thisObject
-            event("detach") { if (host.get() === view) { clear(); host.clear() } }
+        val controller = HookEnv.findClass(CONTROLLER)
+        count += controller.hookAllAfter("onViewAttached") { chain, _ ->
+            val view = chain.thisObject.field("mView") as? View ?: return@hookAllAfter
+            if (anchor.isInstance(view)) event("attached") { registerHost(view) }
+        }
+        count += controller.hookAllAfter("onViewDetached") { chain, _ ->
+            val view = chain.thisObject.field("mView") as? View ?: return@hookAllAfter
+            event("detached") {
+                if (host.get() === view) { clear(); host.clear() }
+            }
         }
         DozeTracker.addListener(::refresh)
         return count
     }
 
     private fun event(tag: String, body: () -> Unit) {
-        val run = Runnable { Guard.run("FaceAuthAnimation."+tag, Unit) { body() } }
-        if (Looper.myLooper() == Looper.getMainLooper()) run.run() else main.post(run)
+        val task = Runnable { Guard.run("FaceAuthAnimation." + tag, Unit) { body() } }
+        if (Looper.myLooper() == Looper.getMainLooper()) task.run() else main.post(task)
     }
 
-    private fun place(root: View) {
-        val d = glyph ?: return
-        val h = host.get() ?: return
+    private fun registerHost(view: View) {
+        if (host.get() !== view) {
+            clear()
+            host = WeakReference(view)
+        }
+        if (phase == 0) monitor.get()?.let {
+            if (it.call("isFaceAuthOrDetectionRunning") == true) scanning()
+        }
+    }
+
+    private fun updateRunning(instance: Any) {
+        when (instance.call("isFaceAuthOrDetectionRunning")) {
+            true -> scanning()
+            false -> {
+                main.removeCallbacks(scanStopped)
+                // The native running=false callback can precede accepted face success.
+                main.postDelayed(scanStopped, 160L)
+            }
+        }
+    }
+
+    private fun place(h: View, root: ViewGroup): Boolean {
+        val v = animation ?: return false
+        if (root.width <= 0 || root.height <= 0 || h.width <= 0 || h.height <= 0) return false
         val density = root.resources.displayMetrics.density
-        val size = (42*density).toInt().coerceAtLeast(1)
-        val rootPos = IntArray(2)
-        val hostPos = IntArray(2)
-        root.getLocationOnScreen(rootPos)
-        h.getLocationOnScreen(hostPos)
-        // Just above the clock/status content, below the status bar/cutout.
-        val inset = root.rootWindowInsets?.getInsetsIgnoringVisibility(
+        val side = (v.faceSizeDp * density * 1.42f).roundToInt().coerceAtLeast(1)
+        h.getLocationOnScreen(hostLocation)
+        root.getLocationOnScreen(rootLocation)
+        val gap = (8f * density).roundToInt()
+        val safeTop = root.rootWindowInsets?.getInsetsIgnoringVisibility(
             android.view.WindowInsets.Type.statusBars() or android.view.WindowInsets.Type.displayCutout())?.top ?: 0
-        val top = maxOf(inset + (6*density).toInt(), hostPos[1]-rootPos[1]-size-(6*density).toInt())
-        val left = (root.width-size)/2
-        if (left < 0 || top+size > root.height) return
-        d.setBounds(left,top,left+size,top+size)
+        // Adjacent to the Samsung native icon, never on top of it or its hit target.
+        val x = hostLocation[0] - rootLocation[0] + h.width / 2 - side / 2
+        val below = hostLocation[1] - rootLocation[1] + h.height + gap
+        val above = hostLocation[1] - rootLocation[1] - side - gap
+        val y = if (above >= safeTop) above else below
+        if (x < 0 || x + side > root.width || y < safeTop || y + side > root.height) return false
+        if (v.width != side || v.height != side) {
+            val spec = View.MeasureSpec.makeMeasureSpec(side, View.MeasureSpec.EXACTLY)
+            v.measure(spec, spec)
+        }
+        if (v.left != x || v.top != y || v.width != side || v.height != side)
+            v.layout(x, y, x + side, y + side)
+        return true
     }
 
-    private fun ensureGlyph(): Boolean {
+    private fun ensureView(): Boolean {
         val h = host.get() ?: return false
         if (!h.isAttachedToWindow || !h.isShown || !allowed(h)) return false
-        val root = h.rootView
-        if (!root.isAttachedToWindow || root.width <= 0 || root.height <= 0) return false
-        if (glyph != null && owner.get() === root) return true
+        val root = h.rootView as? ViewGroup ?: return false
+        if (animation != null && owner.get() === root) return place(h, root)
         clear()
+        // Original class: no replacement renderer, no changes to geometry,
+        // size, colors, interpolators, duration or source animation timeline.
+        val v = FaceIdView(h.context).apply {
+            isClickable = false
+            isLongClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        animation = v
         owner = WeakReference(root)
-        glyph = GlyphDrawable()
-        glyph?.let { root.overlay.add(it) }
-        place(root)
+        if (!place(h, root)) { clear(); return false }
+        root.overlay.add(v)
+        // Overlay children are not laid out by the normal parent layout pass.
+        if (!place(h, root)) { clear(); return false }
         main.post(validate)
         return true
     }
 
     private fun scanning() {
-        main.removeCallbacks(stop)
-        if (phase == 2 || !ensureGlyph()) return
+        main.removeCallbacks(scanStopped)
+        if (phase == 2 || !ensureView()) return
         if (phase == 1) return
-        animator?.cancel()
+        phase = 1
+        // The original View starts with its locked face, not a synthetic success loop.
+        animation?.setProgress(0f)
         main.removeCallbacks(expire)
-        phase=1
-        val d=glyph ?: return
-        // The ZIP recommends driving progress during a scan. Stay below the
-        // check-mark threshold so scanning can never imply authentication.
-        if (ValueAnimator.areAnimatorsEnabled()) {
-            animator=ValueAnimator.ofFloat(0f,.20f).apply {
-                duration=650L
-                repeatMode=ValueAnimator.REVERSE
-                repeatCount=ValueAnimator.INFINITE
-                interpolator=LinearInterpolator()
-                addUpdateListener { d.progress=it.animatedValue as Float }
-                start()
-            }
-        }
-        main.removeCallbacks(expire)
-        main.postDelayed(expire,8000L)
+        main.postDelayed(expire, 8000L)
     }
 
     private fun confirmed() {
-        if (phase == 2 || !ensureGlyph()) return
-        phase=2
-        main.removeCallbacks(stop)
+        if (phase == 2 || !ensureView()) return
+        phase = 2
+        main.removeCallbacks(scanStopped)
         main.removeCallbacks(expire)
-        animator?.cancel()
-        val d=glyph ?: return
-        if (ValueAnimator.areAnimatorsEnabled()) {
-            animator=ValueAnimator.ofFloat(d.progress,1f).apply {
-                duration=(500f*(1f-d.progress)).toLong().coerceAtLeast(1L)
-                interpolator=LinearInterpolator()
-                addUpdateListener { d.progress=it.animatedValue as Float }
-                start()
-            }
-        } else d.progress=1f
-        main.postDelayed(expire,800L)
-    }
-
-    private fun reverseAndHide() {
-        if (phase != 1) return
-        val d = glyph ?: return clear()
-        phase = 3
-        animator?.cancel()
-        main.removeCallbacks(expire)
-        if (!ValueAnimator.areAnimatorsEnabled()) { clear(); return }
-        animator = ValueAnimator.ofFloat(d.progress, 0f).apply {
-            duration = 200L
-            interpolator = LinearInterpolator()
-            addUpdateListener { d.progress = it.animatedValue as Float }
-            start()
-        }
-        main.postDelayed(expire, 200L)
+        val v = animation ?: return
+        // Full original 500 ms animation from the original locked face.
+        v.setProgress(0f)
+        v.unlock()
+        main.postDelayed(expire, v.unlockDurationMs + 350L)
     }
 
     private fun clear() {
-        main.removeCallbacks(expire); main.removeCallbacks(stop); main.removeCallbacks(validate)
-        animator?.cancel(); animator=null
-        glyph?.let { owner.get()?.overlay?.remove(it) }
-        glyph=null; owner.clear(); phase=0
+        main.removeCallbacks(expire)
+        main.removeCallbacks(scanStopped)
+        main.removeCallbacks(validate)
+        val v = animation
+        val root = owner.get()
+        animation = null
+        owner.clear()
+        phase = 0
+        if (v != null) {
+            v.setProgress(0f)
+            root?.overlay?.remove(v)
+        }
     }
 
-    fun refresh() { event("refresh") { if (!enabled()) clear() } }
-
-    private class GlyphDrawable : Drawable() {
-        private val face = FaceAuthGlyph()
-        var progress=0f
-            set(value) { field=value; invalidateSelf() }
-        override fun draw(canvas: Canvas) {
-            val b=bounds
-            val size=minOf(b.width(),b.height())*.70f
-            if (size<=0f) return
-            val saved=canvas.save()
-            canvas.translate(b.exactCenterX()-size/2f,b.exactCenterY()-size/2f)
-            canvas.scale(size/172f,size/172f)
-            face.draw(canvas,progress)
-            canvas.restoreToCount(saved)
+    fun refresh() {
+        event("refresh") {
+            val h = host.get()
+            if (!enabled() || h == null || !allowed(h)) clear()
+            else monitor.get()?.let { if (it.call("isFaceAuthOrDetectionRunning") == true) scanning() }
         }
-        override fun setAlpha(alpha: Int) {}
-        override fun setColorFilter(colorFilter: ColorFilter?) {}
-        @Deprecated("Deprecated in Android")
-        override fun getOpacity()=PixelFormat.TRANSLUCENT
     }
 }
