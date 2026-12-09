@@ -1,6 +1,7 @@
 import com.android.build.api.variant.impl.VariantOutputImpl
 import java.io.FileInputStream
 import java.util.Properties
+import java.security.MessageDigest
 
 plugins {
     alias(libs.plugins.android.application)
@@ -131,7 +132,7 @@ val verifyFaceReference by tasks.registering {
             "Missing exact face reference: upload app/src/main/assets/face_scan_reference.webp before building."
         }
         val expected = "93af729c51721513e69e2c83369b13e8b7cf1aace4f75b6bfc5d41184ebd8f95"
-        val actual = java.security.MessageDigest.getInstance("SHA-256")
+        val actual = MessageDigest.getInstance("SHA-256")
             .digest(file.readBytes()).joinToString("") { "%02x".format(it.toInt() and 0xff) }
         check(actual == expected) { "Face reference atlas is not the verified beta.8 asset." }
     }
