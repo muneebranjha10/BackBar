@@ -198,6 +198,10 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             RootedMenuRow("Launcher menus", "Long-press app shortcuts", R.drawable.ic_section_system_apps,
                 state.settings.isOn(GlassToggle.LAUNCHER_POPUP), enabled, { viewModel.onToggle(GlassToggle.LAUNCHER_POPUP, it) }, null)
         }
+        item(key = "quick_panel_detail_glass") {
+            RootedMenuRow("Quick panel Liquid Glass", "Wi-Fi, Bluetooth and supported detail panels", R.drawable.ic_section_glass,
+                state.settings.isOn(GlassToggle.DIALOGS), enabled, { viewModel.onToggle(GlassToggle.DIALOGS, it) }) { onOpen(GlassPage.DIALOGS) }
+        }
         item(key = "dialogs") {
             RootedMenuRow("Installer dialogs", "Install and uninstall prompts", R.drawable.ic_section_dialogs,
                 state.settings.isOn(GlassToggle.INSTALLER_DIALOGS), enabled, { viewModel.onToggle(GlassToggle.INSTALLER_DIALOGS, it) }) { onOpen(GlassPage.INSTALLER_DIALOGS) }

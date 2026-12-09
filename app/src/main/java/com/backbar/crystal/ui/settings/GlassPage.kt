@@ -205,7 +205,7 @@ enum class GlassPage(
         GlassToggle.DIALOGS,
         GlassSurface.DIALOGS,
         true,
-        listOf(GlassLevel.DIALOG_TINT, GlassLevel.DIALOG_BUTTON_TINT, GlassLevel.DIALOG_ACCENT_TINT, GlassLevel.DIALOG_ACTIVE_TINT)
+        listOf(GlassLevel.DIALOG_TINT)
     ),
     BUTTONS(
         R.string.mod_buttons,

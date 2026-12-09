@@ -40,7 +40,7 @@ internal fun levelLabel(level: GlassLevel): Int = when (level) {
     GlassLevel.ACTIVE_VOLUME_PANEL_BUTTON_TINT -> R.string.level_active_button_tint
     GlassLevel.VOLUME_PANEL_SLIDER_TINT -> R.string.level_brightness_tint
     GlassLevel.ACTIVE_VOLUME_PANEL_SLIDER_TINT -> R.string.level_active_brightness_tint
-    GlassLevel.DIALOG_TINT -> R.string.level_volume_tint
+    GlassLevel.DIALOG_TINT -> R.string.level_quick_panel_dialog_tint
     GlassLevel.DIALOG_BUTTON_TINT -> R.string.level_power_menu_button_tint
     GlassLevel.DIALOG_ACCENT_TINT -> R.string.level_power_menu_accent_tint
     GlassLevel.DIALOG_ACTIVE_TINT -> R.string.level_active_item_tint

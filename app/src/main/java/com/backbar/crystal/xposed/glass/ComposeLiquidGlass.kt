@@ -175,8 +175,9 @@ object ComposeLiquidGlass : BackdropClient {
         tint: Int,
         style: LiquidGlassStyle,
         alpha: Float = 1f,
-        key: Int = 0
-    ): Boolean = render(drawScope, key, blurRadius, tint, style, alpha) { width, height, _ ->
+        key: Int = 0,
+        requireExcluded: Boolean = false
+    ): Boolean = render(drawScope, key, blurRadius, tint, style, alpha, requireExcluded = requireExcluded) { width, height, _ ->
         val outline = ComposeToolkit.outline(shape, drawScope) ?: return@render null
         val path = ComposeToolkit.outlinePath(outline) ?: return@render null
         val radius = ComposeToolkit.outlineCornerRadius(outline) ?: (minOf(width, height) / 2f)
@@ -398,6 +399,7 @@ object ComposeLiquidGlass : BackdropClient {
         style: LiquidGlassStyle,
         alpha: Float,
         fine: Boolean = false,
+        requireExcluded: Boolean = false,
         clip: (Float, Float, Path) -> GlassSegment?
     ): Boolean {
         frameState?.call("getIntValue")
@@ -462,6 +464,16 @@ object ComposeLiquidGlass : BackdropClient {
         }
 
         refreshExcludedLayers()
+        if (requireExcluded) {
+            val root = surface.root?.get()
+            val excludedRoot = root != null && synchronized(excluded) {
+                excluded.any { it.root.get() === root && it.surface.isValid }
+            }
+            if (!excludedRoot || surface.rect.isEmpty) {
+                synchronized(surfaces) { surfaces.remove(node) }
+                return false
+            }
+        }
         if (!registered) {
             registered = true
             BackdropCapture.register(this)
@@ -469,6 +481,10 @@ object ComposeLiquidGlass : BackdropClient {
         composeOwner(coordinator)?.let { watch(it) }
 
         val current = frameFor(surface) ?: return false
+        if (requireExcluded && (current.bitmap.isRecycled ||
+                SystemClock.uptimeMillis() - current.capturedAt !in 0L..250L ||
+                !current.screenRect.contains(surface.rect) ||
+                (current.token as? WeakReference<*>)?.get() !== surface.root?.get())) return false
         val canvas = ComposeToolkit.nativeCanvas(drawScope) ?: return false
         val segment = clip(width, height, surface.path(key)) ?: return false
 

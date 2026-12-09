@@ -216,3 +216,7 @@ The supplied GlassLayer v1.4.0 LiquidSlider.kt was matched to upstream blob 3f71
 ### Beta.16 — Samsung firmware-specific notification hooks
 
 The supplied SystemUI DEX declares NotificationEntry.setHeadsUp(boolean), HeadsUpManagerImpl$HeadsUpEntry.setRowPinnedStatus(PinnedStatus), HeadsUpAppearanceController callbacks, and ActivatableNotificationView.mBackgroundNormal/mBackgroundNormalEffect. This update observes those native state changes and registers both background views, rendering on the visible effect background or normal background rather than both. Existing native eligibility, notification delivery, privacy and capture exclusion are preserved. Runtime confirmation requires device logs.
+
+### Beta.17 — Samsung Quick Settings detail glass
+
+Firmware inspection identified PopupDetailSceneKt.DetailBG-J5j9r9c and its scoped BackgroundKt.background-bw27NRU call. The new Quick panel Liquid Glass switch reuses the existing dialog preference and tint/style controls. It appends a drawing modifier only to this background; native shape, content, controls and transitions remain intact. Live glass requires valid excluded-window capture and a fresh same-root frame. Otherwise stock material remains with a subtle tint and rim. No lockscreen capture or notification-delivery changes. Verify supported panels on-device.

@@ -23,6 +23,7 @@ object SystemUiModule {
         "LockscreenCrystalSurfaces" to LockscreenCrystalSurfaces::install,
         "NativeCrystalSwitch" to { NativeCrystalSwitch.install(quickPanelDetails = true) { GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false) } },
         "QuickPanelComposeSwitch" to QuickPanelComposeSwitch::install,
+        "QuickPanelDetailGlass" to QuickPanelDetailGlass::install,
         "IosNotificationPopup" to IosNotificationPopup::install
     )
 
@@ -33,6 +34,7 @@ object SystemUiModule {
         LockscreenCrystalSurfaces::refresh,
         NativeCrystalSwitch::refresh,
         QuickPanelComposeSwitch::refresh,
+        QuickPanelDetailGlass::refresh,
         IosNotificationPopup::refresh
     )
 
