@@ -27,15 +27,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.backbar.crystal.data.source.PinWallpaperAsset
-import com.backbar.crystal.data.source.FaceReferenceAsset
 import com.backbar.crystal.ui.display.GlassAppearanceActivity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import com.faceid.animation.FaceIdView
-import com.backbar.crystal.ui.components.FaceScanPanel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.backbar.crystal.R
@@ -57,64 +53,6 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) NotificationDemo.send(context)
         else Toast.makeText(context, "Allow notifications in LiquidBar app settings to run the demo.", Toast.LENGTH_LONG).show()
-    }
-    var faceAssetReady by remember { mutableStateOf(FaceReferenceAsset.available(context)) }
-    var importingFaceAsset by remember { mutableStateOf(false) }
-    val faceAssetPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && !importingFaceAsset) {
-            importingFaceAsset = true
-            scope.launch {
-                try {
-                    val ok = withContext(Dispatchers.IO) { FaceReferenceAsset.importReference(context, uri) }
-                    if (ok) {
-                        FaceScanPanel.retryReference()
-                        faceAssetReady = true
-                    }
-                    Toast.makeText(context, if (ok) "Exact dark animation imported. Restart SystemUI if needed." else
-                        "Incorrect file. Select the supplied face_scan_reference.webp.", Toast.LENGTH_LONG).show()
-                } finally { importingFaceAsset = false }
-            }
-        }
-    }
-    var scanPreview by remember { mutableStateOf(false) }
-    if (scanPreview) {
-        val panel = remember(context) { FaceScanPanel(context) }
-        AlertDialog(
-            onDismissRequest = { scanPreview = false },
-            title = { Text("Dark Face ID reference preview") },
-            text = {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Visual demo only — no biometric authentication.")
-                    Text(if (panel.hasReferenceFrames) "120 FPS target · blended 30 FPS reference" else "Reference asset missing · effect disabled", color = Muted, fontSize = 12.sp)
-                    AndroidView(factory = { panel }, modifier = Modifier.size(132.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { panel.reset(); panel.confirmed() }, enabled = panel.hasReferenceFrames) { Text("Play full demo") }
-                        TextButton(onClick = { panel.begin() }, enabled = panel.hasReferenceFrames) { Text("Scan") }
-                        TextButton(onClick = { panel.reset() }) { Text("Reset") }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { scanPreview = false }) { Text("Close") } }
-        )
-    }
-    var facePreview by remember { mutableStateOf(false) }
-    if (facePreview) {
-        val preview = remember(context) { FaceIdView(context) }
-        AlertDialog(
-            onDismissRequest = { facePreview = false },
-            title = { Text("Original Face ID animation") },
-            text = {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Visual demo only — no biometric authentication.")
-                    AndroidView(factory = { preview }, modifier = Modifier.size(80.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { preview.unlock() }) { Text("Play") }
-                        TextButton(onClick = { preview.lock() }) { Text("Reverse") }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { facePreview = false }) { Text("Close") } }
-        )
     }
     var presetDialog by remember { mutableStateOf(false) }
     var applyingPreset by remember { mutableStateOf(false) }
@@ -229,26 +167,6 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             RootedMenuRow("Crystal lock screen cards", "Transparent notification glass · lock screen only",
                 R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS), enabled,
                 { viewModel.onToggle(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, it) })
-        }
-        item(key = "face_auth_animation") {
-            RootedMenuRow("Face recognition animation", "Experimental · glowing scan panel on lock screen",
-                R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FACE_AUTH_ANIMATION), enabled,
-                { viewModel.onToggle(GlassToggle.FACE_AUTH_ANIMATION, it) })
-        }
-        item(key = "face_reference_import") {
-            RootedMenuRow("Import exact dark animation",
-                if (importingFaceAsset) "Verifying file…" else if (faceAssetReady) "Reference available · tap to import again" else "Select face_scan_reference.webp once",
-                R.drawable.ic_section_lockscreen, onOpen = {
-                    if (!importingFaceAsset) faceAssetPicker.launch(arrayOf("image/webp", "application/octet-stream"))
-                })
-        }
-        item(key = "face_scan_panel_preview") {
-            RootedMenuRow("Preview face scan panel", "Dark reference · original video playback when installed",
-                R.drawable.ic_section_lockscreen, onOpen = { scanPreview = true })
-        }
-        item(key = "face_auth_preview") {
-            RootedMenuRow("Preview original Face ID", "Test the supplied forward and reverse animation",
-                R.drawable.ic_section_lockscreen, onOpen = { facePreview = true })
         }
         item(key = "ios_notification_popup") {
             RootedMenuRow("iOS notification popup", "Experimental · live glass, blur and capsule motion",

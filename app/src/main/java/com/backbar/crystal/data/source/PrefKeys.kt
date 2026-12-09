@@ -61,7 +61,6 @@ object PrefKeys {
     const val SEARCH_BARS = "liquid_search_bars"
     const val CRYSTAL_PIN_SURFACES = "crystal_pin_surfaces"
     const val CRYSTAL_LOCKSCREEN_CARDS = "crystal_lockscreen_cards"
-    const val FACE_AUTH_ANIMATION = "face_auth_animation"
     const val GLOBAL_GLASS_TINT = "global_glass_tint"
     const val SWITCH_PRESS = "switch_press"
     const val BUTTON_PRESS = "button_press"

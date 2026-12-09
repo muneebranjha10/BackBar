@@ -1,7 +1,6 @@
 import com.android.build.api.variant.impl.VariantOutputImpl
 import java.io.FileInputStream
 import java.util.Properties
-import java.security.MessageDigest
 
 plugins {
     alias(libs.plugins.android.application)
@@ -19,8 +18,8 @@ android {
         applicationId = "com.backbar.crystal"
         minSdk = 36
         targetSdk = 37
-        versionCode = 57
-        versionName = "2.9.0-beta.10"
+        versionCode = 58
+        versionName = "2.9.0-beta.11"
     }
 
     val keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -121,21 +120,3 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation("junit:junit:4.13.2")
 }
-
-
-// Optional bundled reference: reject a substituted atlas; a missing one can be imported in-app.
-val verifyFaceReference by tasks.registering {
-    val asset = layout.projectDirectory.file("src/main/assets/face_scan_reference.webp")
-    doLast {
-        val file = asset.asFile
-        if (!file.isFile) {
-            logger.lifecycle("Face reference not bundled; use Import exact dark animation in LiquidBar.")
-            return@doLast
-        }
-        val expected = "93af729c51721513e69e2c83369b13e8b7cf1aace4f75b6bfc5d41184ebd8f95"
-        val actual = MessageDigest.getInstance("SHA-256")
-            .digest(file.readBytes()).joinToString("") { "%02x".format(it.toInt() and 0xff) }
-        check(actual == expected) { "Face reference atlas is not the verified beta.8 asset." }
-    }
-}
-tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(verifyFaceReference) }

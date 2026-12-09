@@ -1,1 +1,0 @@
-Required beta.8 reference atlas: face_scan_reference.webp, 2304 x 2688 pixels, 12 columns x 14 rows of 192px cells. Frames 0–158 are cropped from the uploaded video at 30 fps. SHA-256: 93af729c51721513e69e2c83369b13e8b7cf1aace4f75b6bfc5d41184ebd8f95. Frames 139–158 are success-only. A missing or substituted asset fails the build; no approximate fallback is used.
