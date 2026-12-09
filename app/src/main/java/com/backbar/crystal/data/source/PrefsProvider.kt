@@ -41,6 +41,20 @@ class PrefsProvider : ContentProvider() {
     // The optional image is intentionally not available to the general
     // preferences allowlist. Only same-user SystemUI and this app may read it.
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        if (uri == PrefsContract.FACE_REFERENCE_URI && mode == "r") {
+            val ctx = context ?: throw FileNotFoundException("No context")
+            val uid = Binder.getCallingUid()
+            // Only the app or the same-user SystemUI UID can access this
+            // fixed, checksum-verified public animation asset.
+            if (uid != Process.myUid()) {
+                val expected = runCatching { ctx.packageManager.getPackageUid("com.android.systemui", 0) }.getOrNull()
+                if (expected != uid || android.os.UserHandle.getUserHandleForUid(uid) != Process.myUserHandle())
+                    throw SecurityException("Face reference reader not authorized")
+            }
+            val file = FaceReferenceAsset.file(ctx)
+            if (!file.isFile) throw FileNotFoundException("Import the reference in LiquidBar first")
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
         if(uri != PrefsContract.PIN_WALLPAPER_URI || mode != "r")
             throw FileNotFoundException("Unsupported path or mode")
         val ctx=context ?: throw FileNotFoundException("No context")
@@ -50,7 +64,11 @@ class PrefsProvider : ContentProvider() {
         return ParcelFileDescriptor.open(PinWallpaperAsset.file(ctx),ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
-    override fun getType(uri: Uri): String? = if(uri==PrefsContract.PIN_WALLPAPER_URI) "image/jpeg" else null
+    override fun getType(uri: Uri): String? = when (uri) {
+        PrefsContract.FACE_REFERENCE_URI -> "image/webp"
+        PrefsContract.PIN_WALLPAPER_URI -> "image/jpeg"
+        else -> null
+    }
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
 
