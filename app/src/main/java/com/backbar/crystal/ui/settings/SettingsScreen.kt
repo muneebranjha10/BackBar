@@ -85,7 +85,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             text = {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Visual demo only — no biometric authentication.")
-                    Text(if (panel.hasReferenceFrames) "Reference video frames · 30 FPS" else "Reference asset missing · effect disabled", color = Muted, fontSize = 12.sp)
+                    Text(if (panel.hasReferenceFrames) "120 FPS target · blended 30 FPS reference" else "Reference asset missing · effect disabled", color = Muted, fontSize = 12.sp)
                     AndroidView(factory = { panel }, modifier = Modifier.size(132.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { panel.reset(); panel.confirmed() }, enabled = panel.hasReferenceFrames) { Text("Play full demo") }
