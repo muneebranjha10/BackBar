@@ -12,6 +12,8 @@ import android.graphics.RectF
 import android.os.SystemClock
 import android.util.Log
 import android.view.View
+import com.backbar.crystal.data.source.FaceReferenceAsset
+import com.backbar.crystal.data.source.PrefsContract
 
 /**
  * Playback of the supplied 30 fps dark Face ID reference video.
@@ -31,26 +33,39 @@ internal class FaceScanPanel(context: Context) : View(context) {
         private const val ROWS = 14
         private const val ASSET = "face_scan_reference.webp"
         private var sharedAtlas: Bitmap? = null
-        private var attempted = false
+        private var lastAttempt = -10000L
 
         @Synchronized
         private fun atlas(context: Context): Bitmap? {
-            if (!attempted) {
-                attempted = true
+            sharedAtlas?.let { return it }
+            val now = SystemClock.uptimeMillis()
+            if (now - lastAttempt < 1500L) return null
+            lastAttempt = now
+            val bytes = runCatching {
+                val module = if (context.packageName == "com.backbar.crystal") context
+                    else context.createPackageContext("com.backbar.crystal", 0)
+                module.assets.open(ASSET).use(FaceReferenceAsset::readVerified)
+            }.getOrNull() ?: runCatching {
+                if (context.packageName == "com.backbar.crystal")
+                    FaceReferenceAsset.file(context).inputStream().use(FaceReferenceAsset::readVerified)
+                else context.contentResolver.openInputStream(PrefsContract.FACE_REFERENCE_URI)
+                    ?.use(FaceReferenceAsset::readVerified)
+            }.getOrNull()
+            if (bytes != null) {
                 sharedAtlas = runCatching {
-                    val module = if (context.packageName == "com.backbar.crystal") context
-                        else context.createPackageContext("com.backbar.crystal", 0)
-                    module.assets.open(ASSET).use { input ->
-                        BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply {
-                            inScaled = false
-                            inPreferredConfig = Bitmap.Config.ARGB_8888
-                        })?.takeIf { it.width == COLS * CELL && it.height == ROWS * CELL }
-                    }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+                        inScaled = false
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    })?.takeIf { it.width == COLS * CELL && it.height == ROWS * CELL }
                 }.getOrNull()
-                if (sharedAtlas == null) Log.w("LiquidBarFace", "Reference atlas absent or invalid; effect disabled")
             }
+            if (sharedAtlas == null) Log.w("LiquidBarFace", "Import the verified reference in LiquidBar")
             return sharedAtlas
         }
+
+        @Synchronized
+        fun retryReference() { lastAttempt = -10000L }
+
     }
 
     private val reference = atlas(context)
