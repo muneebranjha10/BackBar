@@ -181,3 +181,46 @@ Keep the original press spring running while the value travels; cancel it only w
 ## 2.9.0-beta.4 — community welcome and recommended glass preset
 
 Add @S23_hype55 TikTok profile to About and a two-step optional welcome dialog. Text reveals gradually, with reduced-motion support. Explicit visit action opens the profile; the second dialog asks for self-reported follow confirmation. Skip remains available; no TikTok account data, verification, automatic link opening or follow enforcement. Telegram remains accessible. A new one-time social welcome key also reaches existing users. Add Best Liquid Glass settings with confirmation, a single local preference transaction and existing remote sync. Recommend 12dp blur, 120% refraction, 125% reflection, 110% rim, 80% shadow, 8% global tint, balanced 60fps, battery/thermal saver and selected effects. Reset per-surface style overrides, preserve master and switch colour, explicitly leave PIN/bouncer/retired notification effects off. This is a conservative preset, not a benchmark. Add two regression tests; CI must pass before distribution.
+
+
+## Experimental iOS notification popup (beta branch)
+
+Enable **iOS notification popup** in LiquidBar, with the master switch enabled and SystemUI scoped in LSPosed. The setting reuses the previously retired notification preference (false for new installations; an old saved ON preference may carry over). The effect is for native unlocked heads-up notifications only; the regular shade, lock-screen cards, back gesture and launcher are not modified. It uses the existing GlassLayer GPU refraction shader with an 8 dp live backdrop blur, clipped to the OEM notification background and with coordinate-aware sampling during scaling. The 540 ms entrance and 360 ms exit are approximate keyframe timings estimated from the supplied 30 FPS visual references. OEM layout, text, icons, native translation, dismissal timing and input remain intact; replacement notifications and exit may differ by firmware. If the native animation ends early or owns the scale, the custom motion yields to it. A missing excluded or fresh capture leaves the stock material. No notification content is collected or logged. Protected content is not requested.
+
+Validation checklist: trigger a new heads-up from another app, trigger a second notification, swipe upward, let it time out, tap it, expand the shade, rotate, enable battery saver, test dark/light UI and verify that the feature stays off at the lock screen. Compare slow-motion captures with the reference. Disable the feature or remove the SystemUI scope and restart if there is a visual problem. Build and device verification are pending; the branch is not an exact reproduction of Apple's proprietary UI.
+
+### Local notification demo
+
+Use **Send test notification** under the iOS notification popup switch. Grant notification permission, then stay in the app or go Home during the two-second delay. The test sends a real high-importance Android notification from LiquidBar with the title S23_Hype, a TikTok-inspired colored music-note icon and clearly labeled demo text. It is not sent by TikTok and makes no network request. Use **Demo notification settings** to enable alerting and Samsung's Show as pop-up option if needed. DND, channel settings and firmware can suppress the heads-up banner. The demo is repeatable, replaces the previous demo and expires after 15 seconds. It can also be used with the effect switched off for a stock comparison. Build and device testing are pending.
+
+### Beta.11 — Lock screen cleanup
+
+Removed the experimental face recognition overlay and related settings, previews and imported artwork. Samsung's native authentication is unchanged. Restart SystemUI after upgrading.
+
+### Beta.12 — Slider responsiveness
+
+Settings sliders use a stationary full-width gesture target with absolute finger position and immediate matching fill/thumb movement. Vertical scrolling remains available. Active fills use the selected toggle color, including on the separate Liquid Glass appearance page. Only the press/release optics are animated. Added coordinate mapping regression tests.
+
+### Beta.13 — Smoked notification liquid glass
+
+The existing iOS notification popup switch is now Liquid notification glass. It applies a dedicated moderate-density smoked material to unlocked shade notification cards and heads-up banners, with 26 dp backdrop blur, softer refraction/rim and a stock-material fallback when safe capture is unavailable. The existing lockscreen-only switch remains independent. Popup motion is a centered 340 ms expansion with restrained overshoot and 190 ms dismissal; native lifecycle, clicks, reduced-motion settings and privacy remain in control. Exact timing depends on the OEM's own heads-up animation. Added motion regression tests.
+
+### Beta.14 — Notification recovery and liquid slider optics
+
+Restores the original combined track/scene lens, spring expansion and liquid thumb shading while retaining direct position tracking. Reopens notification settings with independent Dialog tint and Popup tint levels. Supports inherited notification background drawing, alternative heads-up state fields and missing OEM corner geometry. Safe excluded live capture is preferred; a visible smoked gradient and soft rim are used over native material if unavailable. The module does not bypass notification channel settings, DND or secure windows. Diagnostic messages report hook and capture state without notification content.
+
+### Beta.15 — Original GlassLayer slider optics and notification compatibility
+
+The supplied GlassLayer v1.4.0 LiquidSlider.kt was matched to upstream blob 3f719eaa60a8529b3b569b0c133fba9d93c49474. Its drawBackdrop optical block, combined track capture, press/scale springs and velocity stretch are restored. Stable full-width pointer input and theme-dependent active color remain intentional adaptations. Notifications now discover actual row-owned background view classes, install inherited draw hooks once, and apply the same notification style controls to shade and heads-up materials. Native notification delivery and safe capture restrictions remain unchanged. GPL and upstream attribution retained.
+
+### Beta.16 — Samsung firmware-specific notification hooks
+
+The supplied SystemUI DEX declares NotificationEntry.setHeadsUp(boolean), HeadsUpManagerImpl$HeadsUpEntry.setRowPinnedStatus(PinnedStatus), HeadsUpAppearanceController callbacks, and ActivatableNotificationView.mBackgroundNormal/mBackgroundNormalEffect. This update observes those native state changes and registers both background views, rendering on the visible effect background or normal background rather than both. Existing native eligibility, notification delivery, privacy and capture exclusion are preserved. Runtime confirmation requires device logs.
+
+### Beta.17 — Samsung Quick Settings detail glass
+
+Firmware inspection identified PopupDetailSceneKt.DetailBG-J5j9r9c and its scoped BackgroundKt.background-bw27NRU call. The new Quick panel Liquid Glass switch reuses the existing dialog preference and tint/style controls. It appends a drawing modifier only to this background; native shape, content, controls and transitions remain intact. Live glass requires valid excluded-window capture and a fresh same-root frame. Otherwise stock material remains with a subtle tint and rim. No lockscreen capture or notification-delivery changes. Verify supported panels on-device.
+
+### Beta.18 — Torch slider and text action toolbar
+
+The supplied SystemUI DEX confirms FlashlightDetailContent invokes SeslLevelSlider and the separate SeslLevelSliderTemplate.Thumb.Level and Track.Horizontal.Level functions. The torch-only thumb modifier draws the existing Kyant capsule optics with native position and interaction source; the native track, five tick positions, brightness callbacks and safety warning are untouched. It uses the Quick panel Liquid Glass switch. The framework DEX confirms LocalFloatingToolbarPopup.preparePopupContent and its main/overflow panels. In Settings, Settings Intelligence and One UI Home, the search-bar switch now also enables a smoked optical edge on supported native text-action popup backgrounds. It does not read clipboard content or capture screens. Native background blur, if present, is preserved; no cross-window blur is claimed. Recents blur is deferred until the launcher APK can be inspected.

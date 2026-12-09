@@ -35,6 +35,8 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.backbar.crystal.domain.model.GlassToggle
 import com.backbar.crystal.GlassLayerApp
 import com.backbar.crystal.domain.model.GlassLevel
 import com.backbar.crystal.domain.model.GlobalGlassTint
@@ -66,7 +68,9 @@ class GlassAppearanceActivity : ComponentActivity() {
                 val value = draft.roundToInt().coerceIn(0,100).toFloat()
                 lifecycleScope.launch { container.setLevel(GlassLevel.GLOBAL_GLASS_TINT,value) }
             }
-            GlassLayerTheme(dark = true) {
+            val settingsFlow = remember { container.observeSettings() }
+            val settings by settingsFlow.collectAsStateWithLifecycle(initialValue = container.getDefaultSettings())
+            GlassLayerTheme(dark = true, greenSwitches = settings.isOn(GlassToggle.SWITCH_COLOR_GREEN)) {
                 PageScaffold("Liquid Glass", onBack = { finish() }) {
                     item(key = "scene") {
                         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp)) {
@@ -75,7 +79,7 @@ class GlassAppearanceActivity : ComponentActivity() {
                     }
                     item(key = "amount") {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                            // Same component, spring driver, track, lens and palette
+                            // Same direct-tracking component, track, lens and palette
                             // as the Installer dialogs reference. Do not tint this
                             // control with the value it edits.
                             Row(Modifier.fillMaxWidth().height(48.dp),

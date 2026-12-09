@@ -1,5 +1,8 @@
 package com.backbar.crystal.ui.settings
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +50,10 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) NotificationDemo.send(context)
+        else Toast.makeText(context, "Allow notifications in LiquidBar app settings to run the demo.", Toast.LENGTH_LONG).show()
+    }
     var presetDialog by remember { mutableStateOf(false) }
     var applyingPreset by remember { mutableStateOf(false) }
     if (presetDialog) AlertDialog(
@@ -161,19 +168,39 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS), enabled,
                 { viewModel.onToggle(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, it) })
         }
+        item(key = "ios_notification_popup") {
+            RootedMenuRow("Liquid notification glass", "Smoked shade cards + native popup motion",
+                R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.NOTIFICATIONS), enabled,
+                { viewModel.onToggle(GlassToggle.NOTIFICATIONS, it) }) { onOpen(GlassPage.NOTIFICATIONS) }
+        }
+        item(key = "test_notification_popup") {
+            RootedMenuRow("Send test notification", "S23_Hype · TikTok-style demo · 2 second delay",
+                R.drawable.ic_demo_music_color, onOpen = {
+                    if (NotificationDemo.hasPermission(context)) NotificationDemo.send(context)
+                    else notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                })
+        }
+        item(key = "test_notification_channel") {
+            RootedMenuRow("Demo notification settings", "Enable alerting and Show as pop-up if needed",
+                R.drawable.ic_section_notifications, onOpen = { NotificationDemo.openChannelSettings(context) })
+        }
         item(key = "original_shade") {
             RootedMenuRow("Notification panel", "Original GlassLayer · native blur and transparency",
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SHADE_BACKGROUND), enabled,
                 { viewModel.onToggle(GlassToggle.SHADE_BACKGROUND, it) }) { onOpen(GlassPage.BACKGROUND) }
         }
         item(key = "search_bars") {
-            RootedMenuRow("Liquid Glass search bars", "Settings, Settings search and One UI Home",
+            RootedMenuRow("Liquid Glass search bars", "Settings, One UI Home search and text toolbar glass finish",
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SEARCH_BARS), enabled,
                 { viewModel.onToggle(GlassToggle.SEARCH_BARS, it) }, onOpenStatus)
         }
         item(key = "launcher") {
             RootedMenuRow("Launcher menus", "Long-press app shortcuts", R.drawable.ic_section_system_apps,
                 state.settings.isOn(GlassToggle.LAUNCHER_POPUP), enabled, { viewModel.onToggle(GlassToggle.LAUNCHER_POPUP, it) }, null)
+        }
+        item(key = "quick_panel_detail_glass") {
+            RootedMenuRow("Quick panel Liquid Glass", "Wi-Fi, Bluetooth, Torch glass and liquid brightness thumb", R.drawable.ic_section_glass,
+                state.settings.isOn(GlassToggle.DIALOGS), enabled, { viewModel.onToggle(GlassToggle.DIALOGS, it) }) { onOpen(GlassPage.DIALOGS) }
         }
         item(key = "dialogs") {
             RootedMenuRow("Installer dialogs", "Install and uninstall prompts", R.drawable.ic_section_dialogs,
