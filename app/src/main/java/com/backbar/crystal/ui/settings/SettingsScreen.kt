@@ -32,6 +32,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.faceid.animation.FaceIdView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.backbar.crystal.R
@@ -53,6 +55,25 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) NotificationDemo.send(context)
         else Toast.makeText(context, "Allow notifications in LiquidBar app settings to run the demo.", Toast.LENGTH_LONG).show()
+    }
+    var facePreview by remember { mutableStateOf(false) }
+    if (facePreview) {
+        val preview = remember(context) { FaceIdView(context) }
+        AlertDialog(
+            onDismissRequest = { facePreview = false },
+            title = { Text("Original Face ID animation") },
+            text = {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Visual demo only — no biometric authentication.")
+                    AndroidView(factory = { preview }, modifier = Modifier.size(80.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { preview.unlock() }) { Text("Play") }
+                        TextButton(onClick = { preview.lock() }) { Text("Reverse") }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { facePreview = false }) { Text("Close") } }
+        )
     }
     var presetDialog by remember { mutableStateOf(false) }
     var applyingPreset by remember { mutableStateOf(false) }
@@ -172,6 +193,10 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             RootedMenuRow("Face recognition animation", "Experimental · iOS-style face-to-check on lock screen",
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FACE_AUTH_ANIMATION), enabled,
                 { viewModel.onToggle(GlassToggle.FACE_AUTH_ANIMATION, it) })
+        }
+        item(key = "face_auth_preview") {
+            RootedMenuRow("Preview original Face ID", "Test the supplied forward and reverse animation",
+                R.drawable.ic_section_lockscreen, onOpen = { facePreview = true })
         }
         item(key = "ios_notification_popup") {
             RootedMenuRow("iOS notification popup", "Experimental · live glass, blur and capsule motion",
