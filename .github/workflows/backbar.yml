@@ -3,7 +3,7 @@ run-name: LiquidBar APK · ${{ github.sha }}
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, ios-notification-popup-beta]
     paths:
       - '.github/workflows/backbar.yml'
       - 'app/**'
@@ -44,6 +44,6 @@ jobs:
         run: bash gradlew testDebugUnitTest assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-beta.4-debug
+          name: LiquidBar-2.9.0-beta.5-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
