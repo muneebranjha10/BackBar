@@ -224,6 +224,7 @@ internal object FaceAuthAnimation {
             isFocusable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
+        if (!v.hasReferenceFrames) return false
         animation = v
         owner = WeakReference(root)
         if (!place(h, root)) { clear(); return false }
