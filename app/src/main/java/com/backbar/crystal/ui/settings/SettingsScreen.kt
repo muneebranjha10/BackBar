@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.backbar.crystal.data.source.PinWallpaperAsset
+import com.backbar.crystal.data.source.FaceReferenceAsset
 import com.backbar.crystal.ui.display.GlassAppearanceActivity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +57,24 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) NotificationDemo.send(context)
         else Toast.makeText(context, "Allow notifications in LiquidBar app settings to run the demo.", Toast.LENGTH_LONG).show()
+    }
+    var faceAssetReady by remember { mutableStateOf(FaceReferenceAsset.available(context)) }
+    var importingFaceAsset by remember { mutableStateOf(false) }
+    val faceAssetPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !importingFaceAsset) {
+            importingFaceAsset = true
+            scope.launch {
+                try {
+                    val ok = withContext(Dispatchers.IO) { FaceReferenceAsset.importReference(context, uri) }
+                    if (ok) {
+                        FaceScanPanel.retryReference()
+                        faceAssetReady = true
+                    }
+                    Toast.makeText(context, if (ok) "Exact dark animation imported. Restart SystemUI if needed." else
+                        "Incorrect file. Select the supplied face_scan_reference.webp.", Toast.LENGTH_LONG).show()
+                } finally { importingFaceAsset = false }
+            }
+        }
     }
     var scanPreview by remember { mutableStateOf(false) }
     if (scanPreview) {
@@ -215,6 +234,13 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             RootedMenuRow("Face recognition animation", "Experimental · glowing scan panel on lock screen",
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FACE_AUTH_ANIMATION), enabled,
                 { viewModel.onToggle(GlassToggle.FACE_AUTH_ANIMATION, it) })
+        }
+        item(key = "face_reference_import") {
+            RootedMenuRow("Import exact dark animation",
+                if (importingFaceAsset) "Verifying file…" else if (faceAssetReady) "Reference available · tap to import again" else "Select face_scan_reference.webp once",
+                R.drawable.ic_section_lockscreen, onOpen = {
+                    if (!importingFaceAsset) faceAssetPicker.launch(arrayOf("image/webp", "application/octet-stream"))
+                })
         }
         item(key = "face_scan_panel_preview") {
             RootedMenuRow("Preview face scan panel", "Dark reference · original video playback when installed",
