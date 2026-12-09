@@ -1,5 +1,8 @@
 package com.backbar.crystal.ui.settings
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +50,10 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) NotificationDemo.send(context)
+        else Toast.makeText(context, "Allow notifications in LiquidBar app settings to run the demo.", Toast.LENGTH_LONG).show()
+    }
     var presetDialog by remember { mutableStateOf(false) }
     var applyingPreset by remember { mutableStateOf(false) }
     if (presetDialog) AlertDialog(
@@ -165,6 +172,17 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             RootedMenuRow("iOS notification popup", "Experimental · live glass, blur and capsule motion",
                 R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.NOTIFICATIONS), enabled,
                 { viewModel.onToggle(GlassToggle.NOTIFICATIONS, it) })
+        }
+        item(key = "test_notification_popup") {
+            RootedMenuRow("Send test notification", "S23_Hype · TikTok-style demo · 2 second delay",
+                R.drawable.ic_demo_music_color, onOpen = {
+                    if (NotificationDemo.hasPermission(context)) NotificationDemo.send(context)
+                    else notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                })
+        }
+        item(key = "test_notification_channel") {
+            RootedMenuRow("Demo notification settings", "Enable alerting and Show as pop-up if needed",
+                R.drawable.ic_section_notifications, onOpen = { NotificationDemo.openChannelSettings(context) })
         }
         item(key = "original_shade") {
             RootedMenuRow("Notification panel", "Original GlassLayer · native blur and transparency",
