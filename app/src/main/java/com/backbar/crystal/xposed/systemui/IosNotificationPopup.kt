@@ -7,6 +7,8 @@ import android.app.KeyguardManager
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.graphics.RectF
+import com.backbar.crystal.xposed.glass.GlassRim
 import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
@@ -25,7 +27,7 @@ import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 /**
- * Optional unlocked native heads-up banner treatment. Never creates an overlay,
+ * Optional unlocked notification card material and native heads-up motion. Never creates an overlay,
  * reads notification contents, changes posting/dismissal, or alters shade layout.
  * The OEM owns lifetime, touches, accessibility and notification privacy.
  */
@@ -56,8 +58,9 @@ internal object IosNotificationPopup {
     private fun pinned(row: View) = row.call("isPinned") == true
     private fun away(row: View) = row.call("isHeadsUpAnimatingAway") == true ||
         row.field("mHeadsUpAnimatingAway") == true
-    private fun eligible(row: View) = enabled() && unlocked(row) && row.isAttachedToWindow &&
-        (pinned(row) || away(row))
+    private fun cardEligible(row: View) = enabled() && unlocked(row) && row.isAttachedToWindow && row.isShown
+
+    private fun eligible(row: View) = cardEligible(row) && (pinned(row) || away(row))
 
     private fun rowOf(view: View): View? {
         var current = view.parent
@@ -93,12 +96,12 @@ internal object IosNotificationPopup {
             val result = chain.proceed()
             Guard.run("IosNotificationPopup.draw", Unit) {
                 val row = rowOf(view)
-                if (row == null || !eligible(row)) {
+                if (row == null || !cardEligible(row)) {
                     if (backgrounds.remove(view) != null) ComposeLiquidGlass.stopCrystalView(view)
                     if (row != null && motions.containsKey(row)) cleanup(row)
                 } else {
+                    if (eligible(row)) sync(row) else if (motions.containsKey(row)) cleanup(row)
                     backgrounds[view] = WeakReference(row)
-                    sync(row)
                     material(view, row, canvas)
                 }
             }
@@ -127,24 +130,32 @@ internal object IosNotificationPopup {
 
     private fun animate(row: View, motion: Motion, entering: Boolean) {
         // Never take over an OEM scale animation. On collision leave it stock.
-        motion.animator?.cancel()
-        motion.animator = null
+        if (!ValueAnimator.areAnimatorsEnabled()) return
+        val prior = motion.animator
+        motion.animator = null // cancel must not restore the previous transform before reversal
+        prior?.cancel()
+        if (motion.ownsTransform && !ownsScale(row, motion)) restore(row, motion)
         if (!motion.ownsTransform && (kotlin.math.abs(row.scaleX - 1f) > 0.01f ||
                     kotlin.math.abs(row.scaleY - 1f) > 0.01f)) return
+        val continuing = motion.ownsTransform
         if (!motion.ownsTransform) {
             motion.originalPivotX = row.pivotX
             motion.originalPivotY = row.pivotY
             motion.ownsTransform = true
             motion.lastX = row.scaleX
             motion.lastY = row.scaleY
-            row.pivotX = if (row.layoutDirection == View.LAYOUT_DIRECTION_RTL) row.width.toFloat() else 0f
+            row.pivotX = row.width / 2f
             row.pivotY = 0f
         }
-        val fromX = if (entering) 0.13f else row.scaleX
-        val fromY = if (entering) 0.15f else row.scaleY
+        val fromX = if (entering && !continuing) .72f else row.scaleX
+        val fromY = if (entering && !continuing) .82f else row.scaleY
+        row.scaleX = fromX
+        row.scaleY = fromY
+        motion.lastX = fromX
+        motion.lastY = fromY
         val ref = WeakReference(row)
         val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = if (entering) 540L else 360L
+            duration = if (entering) 340L else 190L
             interpolator = LinearInterpolator()
         }
         motion.animator = animator
@@ -155,16 +166,8 @@ internal object IosNotificationPopup {
                 return@addUpdateListener
             }
             val t = animation.animatedValue as Float
-            // Measured visual keyframes: tiny horizontal capsule, descending
-            // native row, quick horizontal expansion, very slight settle.
-            val sx = if (entering) sample(t, floatArrayOf(0f, .25f, .42f, .63f, .83f, 1f),
-                floatArrayOf(fromX, .16f, .31f, .73f, 1.015f, 1f))
-                else sample(t, floatArrayOf(0f, .22f, .52f, .79f, 1f),
-                    floatArrayOf(fromX, fromX * .95f, fromX * .60f, .24f, .13f))
-            val sy = if (entering) sample(t, floatArrayOf(0f, .25f, .42f, .63f, .83f, 1f),
-                floatArrayOf(fromY, .19f, .48f, .84f, 1.02f, 1f))
-                else sample(t, floatArrayOf(0f, .22f, .52f, .79f, 1f),
-                    floatArrayOf(fromY, fromY * .95f, fromY * .57f, .24f, .15f))
+            val sx = NotificationMotion.scale(t, fromX, entering, horizontal = true)
+            val sy = NotificationMotion.scale(t, fromY, entering, horizontal = false)
             target.scaleX = sx
             target.scaleY = sy
             motion.lastX = sx
@@ -185,14 +188,6 @@ internal object IosNotificationPopup {
         animator.start()
     }
 
-    private fun sample(t: Float, times: FloatArray, values: FloatArray): Float {
-        val x = t.coerceIn(0f, 1f)
-        val i = (1 until times.size).firstOrNull { x <= times[it] } ?: times.lastIndex
-        val fraction = ((x - times[i - 1]) / (times[i] - times[i - 1])).coerceIn(0f, 1f)
-        val eased = fraction * fraction * (3f - 2f * fraction)
-        return values[i - 1] + (values[i] - values[i - 1]) * eased
-    }
-
     private fun ownsScale(row: View, motion: Motion) = motion.ownsTransform &&
         kotlin.math.abs(row.scaleX - motion.lastX) < .015f &&
         kotlin.math.abs(row.scaleY - motion.lastY) < .015f
@@ -204,8 +199,10 @@ internal object IosNotificationPopup {
             row.scaleX = 1f
             row.scaleY = 1f
         }
-        row.pivotX = motion.originalPivotX
-        row.pivotY = motion.originalPivotY
+        if (row.pivotX == row.width / 2f && row.pivotY == 0f) {
+            row.pivotX = motion.originalPivotX
+            row.pivotY = motion.originalPivotY
+        }
         motion.ownsTransform = false
     }
 
@@ -228,14 +225,22 @@ internal object IosNotificationPopup {
         main.post {
             val rows = motions.keys.toList()
             rows.forEach { row -> if (!eligible(row)) cleanup(row) }
-            backgrounds.keys.toList().forEach { it.invalidate() }
+            backgrounds.keys.toList().forEach { view ->
+                val row = backgrounds[view]?.get()
+                if (row == null || !cardEligible(row)) {
+                    ComposeLiquidGlass.stopCrystalView(view)
+                    backgrounds.remove(view)
+                }
+                view.invalidate()
+            }
         }
     }
 
     private fun material(view: View, row: View, canvas: Canvas) {
         if (!canvas.isHardwareAccelerated || !view.isShown || view.isPressed ||
             row.isPressed || view.field("mExpandAnimationRunning") == true ||
-            row.field("mOnKeyguard") == true || !ComposeLiquidGlass.isViewCaptureAvailable) {
+            row.field("mOnKeyguard") == true ||
+            (row.call("isSummaryWithChildren") == true && row.field("mShowNoBackground") == true)) {
             ComposeLiquidGlass.stopCrystalView(view)
             return
         }
@@ -260,20 +265,34 @@ internal object IosNotificationPopup {
             ComposeLiquidGlass.stopCrystalView(view)
             return
         }
-        val surface = GlassConfig.surface(PrefKeys.HEADS_UP)
+        val popup = pinned(row) || away(row)
+        val surface = GlassConfig.surface(if (popup) PrefKeys.HEADS_UP else PrefKeys.NOTIFICATIONS)
         val density = view.resources.displayMetrics.density
         val dark = (view.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        val tint = if (dark) 0x38000000 else 0x38FFFFFF
+        // Moderate smoked density; retain background color and soften optical edges.
+        val tint = if (dark) 0x9617191D.toInt() else 0xA6E6E8ED.toInt()
         val save = canvas.save()
         try {
             canvas.clipRect(rect.left, top, rect.right, bottom)
-            ComposeLiquidGlass.drawView(view, canvas, rect.left.toFloat(), rect.top.toFloat(),
-                rect.width().toFloat(), rect.height().toFloat(), radii.copyOf(8),
-                8f * density, tint, surface.style.copy(crystal = true, overlay = false,
-                    edgeScale = .82f, refraction = surface.style.refraction * .9f,
-                    reflection = surface.style.reflection * 1.2f, rim = surface.style.rim * 1.25f,
-                    rimWidthScale = 1.15f),
-                opacity / 255f, openSmallEdges = true, trackViewScale = true)
+            val corners = radii.copyOf(8)
+            val alpha = opacity / 255f
+            val captured = if (ComposeLiquidGlass.isViewCaptureAvailable) {
+                ComposeLiquidGlass.drawView(view, canvas, rect.left.toFloat(), rect.top.toFloat(),
+                    rect.width().toFloat(), rect.height().toFloat(), corners,
+                    26f * density, tint, surface.style.copy(crystal = true, overlay = false,
+                        edgeScale = .60f,
+                        refraction = (.38f * surface.style.refraction).coerceIn(.20f,.70f),
+                        reflection = (.48f * surface.style.reflection).coerceIn(.15f,.72f),
+                        rim = (.42f * surface.style.rim).coerceIn(.12f,.65f),
+                        rimWidthScale = .85f, shadow = .55f),
+                    alpha, openSmallEdges = true, stableCapture = popup, trackViewScale = popup)
+            } else false
+            if (!captured) {
+                // Stock backdrop remains visible while excluded capture is unavailable.
+                // A subtle rim harmonizes native cards without faking live refraction.
+                GlassRim.drawSegment(canvas, rect, corners, density, alpha,
+                    rim = .45f, reflection = .30f)
+            }
         } finally {
             canvas.restoreToCount(save)
         }

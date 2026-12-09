@@ -169,7 +169,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 { viewModel.onToggle(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, it) })
         }
         item(key = "ios_notification_popup") {
-            RootedMenuRow("iOS notification popup", "Experimental · live glass, blur and capsule motion",
+            RootedMenuRow("Liquid notification glass", "Smoked shade cards + iOS-style popup motion",
                 R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.NOTIFICATIONS), enabled,
                 { viewModel.onToggle(GlassToggle.NOTIFICATIONS, it) })
         }

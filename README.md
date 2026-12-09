@@ -200,3 +200,7 @@ Removed the experimental face recognition overlay and related settings, previews
 ### Beta.12 — Slider responsiveness
 
 Settings sliders use a stationary full-width gesture target with absolute finger position and immediate matching fill/thumb movement. Vertical scrolling remains available. Active fills use the selected toggle color, including on the separate Liquid Glass appearance page. Only the press/release optics are animated. Added coordinate mapping regression tests.
+
+### Beta.13 — Smoked notification liquid glass
+
+The existing iOS notification popup switch is now Liquid notification glass. It applies a dedicated moderate-density smoked material to unlocked shade notification cards and heads-up banners, with 26 dp backdrop blur, softer refraction/rim and a stock-material fallback when safe capture is unavailable. The existing lockscreen-only switch remains independent. Popup motion is a centered 340 ms expansion with restrained overshoot and 190 ms dismissal; native lifecycle, clicks, reduced-motion settings and privacy remain in control. Exact timing depends on the OEM's own heads-up animation. Added motion regression tests.
