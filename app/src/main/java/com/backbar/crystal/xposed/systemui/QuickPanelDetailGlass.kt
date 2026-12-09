@@ -15,6 +15,7 @@ import com.backbar.crystal.xposed.glass.ComposeLiquidGlass
 import com.backbar.crystal.xposed.glass.GlassRim
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.findMethod
+import com.backbar.crystal.xposed.hook.field
 import com.backbar.crystal.xposed.hook.intercept
 import java.util.WeakHashMap
 
@@ -27,6 +28,7 @@ internal object QuickPanelDetailGlass {
     private val drawers = WeakHashMap<Any, Any>()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var logged = false
+    private val liveSince = WeakHashMap<Any,Long>()
 
     fun install(): Int {
         val detail = HookEnv.findClass(DETAIL)?.findMethod("DetailBG-J5j9r9c") {
@@ -80,23 +82,32 @@ internal object QuickPanelDetailGlass {
         val dark = (owner.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES
         val tint = NotificationMaterial.tint(dark,GlassConfig.dialogTint)
         val surface = GlassConfig.surface(PrefKeys.DIALOGS)
-        val style = surface.style.copy(overlay=false,crystal=false,edgeScale=.65f,
-            refraction=surface.style.refraction*.65f,reflection=surface.style.reflection*.55f,
-            rim=surface.style.rim*.65f,shadow=surface.style.shadow*.6f)
+        val style = surface.style.copy(overlay=false,crystal=false,edgeScale=.80f,
+            refraction=(surface.style.refraction*.90f).coerceIn(0f,1.6f),reflection=(surface.style.reflection*.80f).coerceIn(0f,1.4f),
+            rim=(surface.style.rim*.80f).coerceIn(0f,1.4f),shadow=surface.style.shadow*.55f)
+        // Keep one consistent smoked base and rim, whether capture is ready or not.
+        paint.color = tint
+        paint.alpha = (Color.alpha(tint)*.45f).toInt().coerceIn(0,255)
+        canvas.drawPath(path,paint)
+        val node = draw.field("drawNode")
+        val now = android.os.SystemClock.uptimeMillis()
+        val since = node?.let { liveSince[it] } ?: now
+        val opacity = .68f * ((now-since)/150f).coerceIn(.02f,1f)
         val drawn = ComposeLiquidGlass.isAvailable && runCatching {
-            ComposeLiquidGlass.draw(draw,shape,surface.blurRadiusPx,tint,style,requireExcluded=true)
+            ComposeLiquidGlass.draw(draw,shape,surface.blurRadiusPx.coerceIn(12f*density,32f*density),
+                tint,style.copy(rim=0f),alpha=opacity,requireExcluded=true)
         }.getOrDefault(false)
-        if (!drawn) {
-            // Visible but modest tint over Samsung's own native blurred background.
-            paint.color = tint
-            paint.alpha = (Color.alpha(tint)*.36f).toInt().coerceIn(0,255)
-            canvas.drawPath(path,paint)
-            val corner = (ComposeToolkit.outlineCornerRadius(outline) ?: 24f*density)
-                .coerceIn(0f,minOf(bounds.width(),bounds.height())/2f)
-            GlassRim.draw(canvas,bounds,FloatArray(8){corner},density,1f,
-                rim=style.rim,reflection=style.reflection)
-        } else if (!logged) {
-            logged = true
+        if (node != null) {
+            if (drawn) {
+                if (!liveSince.containsKey(node)) liveSince[node]=now
+            } else liveSince.remove(node)
+        }
+        val corner = (ComposeToolkit.outlineCornerRadius(outline) ?: 24f*density)
+            .coerceIn(0f,minOf(bounds.width(),bounds.height())/2f)
+        GlassRim.draw(canvas,bounds,FloatArray(8){corner},density,1f,
+            rim=style.rim,reflection=style.reflection)
+        if (drawn && !logged) {
+            logged=true
             HookEnv.log("QuickPanelDetailGlass: live excluded backdrop rendered")
         }
     }

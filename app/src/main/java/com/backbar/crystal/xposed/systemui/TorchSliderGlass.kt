@@ -85,7 +85,8 @@ internal object TorchSliderGlass {
     }
 
     private class Skin {
-        val motion = ViewSwitchMotion()
+        val motion = TorchThumbMotion()
+        val thumb = KyantThumb()
         var enabled = true
         var held = false
         var track = 0xFF777777.toInt()
@@ -106,13 +107,16 @@ internal object TorchSliderGlass {
             val d = (draw.call("getDensity") as? Number)?.toFloat() ?: return false
             if (!canvas.isHardwareAccelerated || !w.isFinite() || !h.isFinite() || !d.isFinite() ||
                 minOf(w,h,d)<=0f || maxOf(w,h)>80f*d) return false
-            motion.update(0f,held && enabled && ValueAnimator.areAnimatorsEnabled(),SystemClock.uptimeMillis())
+            val position = com.backbar.crystal.xposed.glass.ComposeLiquidGlass.screenPosition(draw)
+            val x = position?.let { Float.fromBits((it ushr 32).toInt()) }
+            motion.update(x?.takeIf { it.isFinite() }?.div(240f*d),held && enabled && ValueAnimator.areAnimatorsEnabled(),SystemClock.uptimeMillis())
             val color = if(ModulePrefs.boolean(PrefKeys.SWITCH_COLOR_GREEN,false)) ToggleSpec.GREEN_ON else ToggleSpec.BLUE_ON
             val save = canvas.save()
             try {
-                motion.thumb.drawSliderThumb(canvas,w,h,true,
+                thumb.drawSliderThumb(canvas,w,h,true,
                     draw.call("getLayoutDirection")?.toString()!="Rtl",
-                    motion.press,d,color,track,0xFF25252C.toInt(),if(enabled) 1f else .38f)
+                    motion.press,d,color,track,0xFF25252C.toInt(),if(enabled) 1f else .38f,
+                    appScaleX=motion.scaleX,appScaleY=motion.scaleY,appVelocity=motion.velocity)
             } finally { canvas.restoreToCount(save) }
             if (motion.animating && !pending) {
                 pending=true

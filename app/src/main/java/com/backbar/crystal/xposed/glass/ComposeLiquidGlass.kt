@@ -429,6 +429,14 @@ object ComposeLiquidGlass : BackdropClient {
         val bottom = top + height * scaleY
         val axisX = localToScreen?.invoke(coordinator, packOffset(width, 0f)) as? Long
         val axisY = localToScreen?.invoke(coordinator, packOffset(0f, height)) as? Long
+        if (requireExcluded) {
+            // Reject mirrored, skewed or uninitialized layout transforms rather than sampling the wrong background.
+            if (axisX == null || axisY == null || corner == null || !left.isFinite() || !top.isFinite() ||
+                scaleX <= 0f || scaleY <= 0f || width <= 0f || height <= 0f || !width.isFinite() || !height.isFinite()) return false
+            val ax = Float.fromBits(axisX.toInt()) - top
+            val ay = Float.fromBits((axisY ushr 32).toInt()) - left
+            if (!ax.isFinite() || !ay.isFinite() || abs(ax)>1.5f || abs(ay)>1.5f) return false
+        }
         if (axisX != null && axisY != null) {
             GlassLight.fromAxes(
                 Float.fromBits((axisX ushr 32).toInt()) - left,
@@ -451,6 +459,9 @@ object ComposeLiquidGlass : BackdropClient {
                     ceil(maxOf(left, right)).toInt(),
                     ceil(maxOf(top, bottom)).toInt()
                 )
+                if (requireExcluded && (it.lastDrawn == 0L || now-it.lastDrawn>300L || it.coordinator !== coordinator)) {
+                    it.sessionStartedAt=now
+                }
                 it.lastDrawn = now
                 it.originX = floor(left).toInt()
                 it.originY = floor(top).toInt()
@@ -458,6 +469,7 @@ object ComposeLiquidGlass : BackdropClient {
                 val owner = composeOwner(coordinator)?.rootView
                 if (owner != null && it.root?.get() !== owner) {
                     it.root = WeakReference(owner)
+                    if (requireExcluded) it.sessionStartedAt=now
                     excludedAt = 0L
                 }
             }
@@ -482,7 +494,7 @@ object ComposeLiquidGlass : BackdropClient {
 
         val current = frameFor(surface) ?: return false
         if (requireExcluded && (current.bitmap.isRecycled ||
-                SystemClock.uptimeMillis() - current.capturedAt !in 0L..250L ||
+                SystemClock.uptimeMillis() - current.capturedAt !in 0L..180L || current.capturedAt < surface.sessionStartedAt ||
                 !current.screenRect.contains(surface.rect) ||
                 (current.token as? WeakReference<*>)?.get() !== surface.root?.get())) return false
         val canvas = ComposeToolkit.nativeCanvas(drawScope) ?: return false

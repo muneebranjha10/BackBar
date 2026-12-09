@@ -195,7 +195,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 { viewModel.onToggle(GlassToggle.SEARCH_BARS, it) }, onOpenStatus)
         }
         item(key = "launcher") {
-            RootedMenuRow("Launcher menus", "Long-press app shortcuts", R.drawable.ic_section_system_apps,
+            RootedMenuRow("Launcher menus + Recents blur", "Glass shortcuts and deeper recent-apps background blur", R.drawable.ic_section_system_apps,
                 state.settings.isOn(GlassToggle.LAUNCHER_POPUP), enabled, { viewModel.onToggle(GlassToggle.LAUNCHER_POPUP, it) }, null)
         }
         item(key = "quick_panel_detail_glass") {
