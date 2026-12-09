@@ -251,7 +251,7 @@ internal object FaceAuthAnimation {
         main.removeCallbacks(expire)
         val v = animation ?: return
         v.confirmed()
-        main.postDelayed(expire, FaceScanPanel.SUCCESS_MS + 350L)
+        main.postDelayed(expire, v.remainingSuccessMs() + 500L)
     }
 
     private fun clear() {
