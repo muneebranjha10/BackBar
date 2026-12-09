@@ -13,6 +13,7 @@ object PrefsContract {
 
     val BASE_URI: Uri = Uri.Builder().scheme("content").authority(AUTHORITY).build()
     val CHANGED_URI: Uri = BASE_URI.buildUpon().appendPath(PATH_CHANGED).build()
+    val FACE_REFERENCE_URI: Uri = BASE_URI.buildUpon().appendPath("face_reference").build()
     val PIN_WALLPAPER_URI: Uri = BASE_URI.buildUpon().appendPath("pin_wallpaper").build()
     val SCOPE: Set<String> = setOf(ReportContract.SYSTEMUI_PACKAGE) + ReportContract.APP_SCOPES
 
