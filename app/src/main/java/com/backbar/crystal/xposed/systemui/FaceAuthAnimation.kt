@@ -35,6 +35,13 @@ internal object FaceAuthAnimation {
     private val scanStopped = Runnable { if (phase == 1) clear() }
     private val hostLocation = IntArray(2)
     private val rootLocation = IntArray(2)
+    private val layoutListener = View.OnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+        event("layout") {
+            if (host.get() === view && phase == 0) monitor.get()?.let {
+                if (it.call("isFaceAuthOrDetectionRunning") == true) scanning()
+            }
+        }
+    }
 
     private val validate = object : Runnable {
         override fun run() {
@@ -66,7 +73,7 @@ internal object FaceAuthAnimation {
             cls.declaredMethods.none { it.name == "isFaceAuthOrDetectionRunning" && it.parameterCount == 0 }) return 0
 
         var count = cls.hookAllAfter("onFaceAuthenticated") { chain, _ ->
-            val instance = chain.thisObject
+            val instance = chain.thisObject ?: return@hookAllAfter
             val user = chain.args.firstOrNull() as? Int ?: return@hookAllAfter
             event("success") {
                 // Never infer success from a scan stopping, timer, fingerprint or generic unlock.
@@ -117,7 +124,7 @@ internal object FaceAuthAnimation {
         count += controller.hookAllAfter("onViewDetached") { chain, _ ->
             val view = chain.thisObject.field("mView") as? View ?: return@hookAllAfter
             event("detached") {
-                if (host.get() === view) { clear(); host.clear() }
+                if (host.get() === view) { clear(); view?.removeOnLayoutChangeListener(layoutListener); host.clear() }
             }
         }
         DozeTracker.addListener(::refresh)
@@ -132,7 +139,9 @@ internal object FaceAuthAnimation {
     private fun registerHost(view: View) {
         if (host.get() !== view) {
             clear()
+            host.get()?.removeOnLayoutChangeListener(layoutListener)
             host = WeakReference(view)
+            view.addOnLayoutChangeListener(layoutListener)
         }
         if (phase == 0) monitor.get()?.let {
             if (it.call("isFaceAuthOrDetectionRunning") == true) scanning()
