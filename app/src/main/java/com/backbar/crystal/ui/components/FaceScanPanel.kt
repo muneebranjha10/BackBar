@@ -16,7 +16,7 @@ import com.backbar.crystal.data.source.FaceReferenceAsset
 import com.backbar.crystal.data.source.PrefsContract
 
 /**
- * Playback of the supplied 30 fps dark Face ID reference video.
+ * Display-synchronized playback of the supplied 30 fps reference, with 120 Hz frame blending.
  *
  * No procedural replacement: the cropped lossless atlas preserves the source
  * panel, green glow, face morph, ring rotation and circled check. The native
@@ -28,6 +28,7 @@ internal class FaceScanPanel(context: Context) : View(context) {
         private const val LAST_FRAME = 158
         private const val LAST_SCAN_FRAME = 138 // Frame 139 is the first check pixel.
         private const val FPS = 30L
+        private const val TARGET_REFRESH = 120f
         private const val CELL = 192
         private const val COLS = 12
         private const val ROWS = 14
@@ -76,7 +77,7 @@ internal class FaceScanPanel(context: Context) : View(context) {
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private var scanAt = 0L
     private var successAt = 0L
-    private var successStartFrame = 0
+    private var successStartPosition = 0.0
     private var scanning = false
     private val reducedMotion get() = !ValueAnimator.areAnimatorsEnabled()
 
@@ -90,7 +91,7 @@ internal class FaceScanPanel(context: Context) : View(context) {
         if (!hasReferenceFrames) return
         scanAt = SystemClock.uptimeMillis()
         successAt = 0L
-        successStartFrame = 0
+        successStartPosition = 0.0
         scanning = true
         invalidate()
     }
@@ -98,7 +99,7 @@ internal class FaceScanPanel(context: Context) : View(context) {
     fun confirmed() {
         if (!hasReferenceFrames || successAt != 0L) return
         val now = SystemClock.uptimeMillis()
-        successStartFrame = if (scanning) frameAt(now - scanAt).coerceIn(0, LAST_SCAN_FRAME) else 0
+        successStartPosition = if (scanning) positionAt(now - scanAt).coerceIn(0.0, LAST_SCAN_FRAME.toDouble()) else 0.0
         successAt = now
         scanning = false
         invalidate()
@@ -108,15 +109,23 @@ internal class FaceScanPanel(context: Context) : View(context) {
         scanning = false
         scanAt = 0L
         successAt = 0L
-        successStartFrame = 0
+        successStartPosition = 0.0
         invalidate()
     }
 
-    private fun frameAt(elapsed: Long): Int =
-        ((elapsed.coerceAtLeast(0L) * FPS / 1000L).coerceAtMost(LAST_FRAME.toLong())).toInt()
+    private fun positionAt(elapsed: Long): Double =
+        (elapsed.coerceAtLeast(0L) * FPS / 1000.0).coerceAtMost(LAST_FRAME.toDouble())
 
     fun remainingSuccessMs(): Long = if (!hasReferenceFrames || reducedMotion) 0L else
-        ((LAST_FRAME - successStartFrame) * 1000L + FPS - 1L) / FPS
+        kotlin.math.ceil((LAST_FRAME - successStartPosition) * 1000.0 / FPS).toLong()
+
+    private fun drawFrame(canvas: Canvas, bitmap: Bitmap, frame: Int, alpha: Int) {
+        val x = (frame % COLS) * CELL
+        val y = (frame / COLS) * CELL
+        sourceRect.set(x, y, x + CELL, y + CELL)
+        imagePaint.alpha = alpha
+        canvas.drawBitmap(bitmap, sourceRect, destRect, imagePaint)
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -125,28 +134,43 @@ internal class FaceScanPanel(context: Context) : View(context) {
         if (side <= 0f) return
         val now = SystemClock.uptimeMillis()
         val success = successAt != 0L
-        val frame = when {
-            reducedMotion -> if (success) LAST_FRAME else 0
-            success -> (successStartFrame + frameAt(now - successAt)).coerceIn(0, LAST_FRAME)
-            scanning -> frameAt(now - scanAt).coerceIn(0, LAST_SCAN_FRAME)
-            else -> 0
+        // Never sample (even partially) a confirmed-success frame before the
+        // native authentication adapter confirms success.
+        val limit = if (success) LAST_FRAME else LAST_SCAN_FRAME
+        val position = when {
+            reducedMotion -> if (success) LAST_FRAME.toDouble() else 0.0
+            success -> (successStartPosition + positionAt(now - successAt)).coerceIn(0.0, LAST_FRAME.toDouble())
+            scanning -> positionAt(now - scanAt).coerceIn(0.0, LAST_SCAN_FRAME.toDouble())
+            else -> 0.0
         }
-        val x = (frame % COLS) * CELL
-        val y = (frame / COLS) * CELL
-        sourceRect.set(x, y, x + CELL, y + CELL)
+        val frame = position.toInt().coerceIn(0, limit)
+        val next = (frame + 1).coerceAtMost(limit)
+        val blend = ((position - frame) * 255.0 + .5).toInt().coerceIn(0, 255)
+        val moving = !reducedMotion && (scanning || success) && position < limit
+        // API 35+ view-local vote, not a forced global display setting.
+        // Android may choose a lower refresh rate according to device policy.
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            runCatching {
+                setRequestedFrameRate(if (moving) TARGET_REFRESH else View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT)
+            }
+        }
         destRect.set((width - side) / 2f, (height - side) / 2f,
             (width + side) / 2f, (height + side) / 2f)
-        // The panel's rounded silhouette is present in the source pixels;
-        // clip away the surrounding app background outside that silhouette.
         mask.rewind()
         mask.addRoundRect(destRect, side * .26f, side * .26f, Path.Direction.CW)
         val saved = canvas.save()
         try {
             canvas.clipPath(mask)
-            canvas.drawBitmap(bitmap, sourceRect, destRect, imagePaint)
-        } finally { canvas.restoreToCount(saved) }
-        if (!reducedMotion && (scanning && frame < LAST_SCAN_FRAME ||
-                    success && frame < LAST_FRAME)) postInvalidateOnAnimation()
+            // Preserve all original source frames at their original timestamps.
+            // Between them, blend on the GPU at display vsync. No extra atlas
+            // allocations, no four-times speedup, no motion extrapolation.
+            drawFrame(canvas, bitmap, frame, 255)
+            if (next != frame && blend > 0) drawFrame(canvas, bitmap, next, blend)
+        } finally {
+            imagePaint.alpha = 255
+            canvas.restoreToCount(saved)
+        }
+        if (moving) postInvalidateOnAnimation()
     }
 
     override fun onDetachedFromWindow() {
