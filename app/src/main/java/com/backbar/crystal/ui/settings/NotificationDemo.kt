@@ -67,6 +67,10 @@ internal object NotificationDemo {
             Toast.makeText(app, "Allow LiquidBar notifications first.", Toast.LENGTH_LONG).show()
             return
         }
+        if (manager(app).currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE ||
+            manager(app).currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALARMS) {
+            Toast.makeText(app, "Do Not Disturb may suppress pop-ups. Check your notification settings.", Toast.LENGTH_LONG).show()
+        }
         if (channel(app).importance < NotificationManager.IMPORTANCE_HIGH) {
             Toast.makeText(app, "Enable alerting / Show as pop-up for the demo channel.", Toast.LENGTH_LONG).show()
             openChannelSettings(app)
@@ -105,6 +109,7 @@ internal object NotificationDemo {
             .setSubText("TikTok-style demo · LiquidBar")
             .setStyle(Notification.BigTextStyle().bigText("Liquid Glass notification test ♡ — local demo from LiquidBar, not a TikTok message."))
             .setCategory(Notification.CATEGORY_MESSAGE)
+            .setOnlyAlertOnce(false)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(content)
             .setAutoCancel(true)
@@ -112,7 +117,9 @@ internal object NotificationDemo {
             .setWhen(System.currentTimeMillis())
             .setTimeoutAfter(15000L)
         if (icon != null) builder.setLargeIcon(icon)
-        runCatching { manager.notify(NOTIFICATION_ID, builder.build()) }.onFailure {
+        runCatching { manager.notify(NOTIFICATION_ID, builder.build()) }.onSuccess {
+            Toast.makeText(context, "Test posted. If no banner appears, enable Show as pop-up in Demo notification settings.", Toast.LENGTH_SHORT).show()
+        }.onFailure {
             Toast.makeText(context, "Unable to post demo notification.", Toast.LENGTH_SHORT).show()
         }
     }

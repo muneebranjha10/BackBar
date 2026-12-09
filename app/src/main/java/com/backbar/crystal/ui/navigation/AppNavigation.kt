@@ -62,9 +62,7 @@ fun AppNavigation(container: AppContainer) {
                 )
             }
             entry<PageRoute> { route ->
-                // Notification cards remain retired; the original shade background is available.
-                val page = if (route.page == GlassPage.NOTIFICATIONS)
-                    GlassPage.PERFORMANCE else route.page
+                val page = route.page
                 GlassPageScreen(
                     page = page,
                     viewModel = viewModel(factory = settingsViewModelFactory(container)),

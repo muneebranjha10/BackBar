@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -35,6 +37,13 @@ import com.backbar.crystal.ui.theme.LocalGlassTint
 import com.backbar.crystal.ui.theme.ToggleOn
 import com.backbar.crystal.ui.theme.ToggleTrack
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.shadow.InnerShadow
+import com.kyant.backdrop.shadow.Shadow
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.highlight.Highlight
@@ -63,6 +72,13 @@ fun LiquidSlider(
         label = "sliderPress"
     )
     val fraction = SliderMotion.fraction(value, valueRange)
+    val trackBackdrop = rememberLayerBackdrop()
+    val thumbBackdrop = rememberCombinedBackdrop(backdrop, rememberBackdrop(trackBackdrop) { drawBackdrop ->
+        val p = press.coerceIn(0f, 1f)
+        scale(lerp(2f/3f,1f,p),lerp(.05f,1f,p)) { drawBackdrop() }
+    })
+    val stretchX by animateFloatAsState(if (pressed) 1.5f else 1f, spring(.6f,250f), label = "sliderStretchX")
+    val stretchY by animateFloatAsState(if (pressed) 1.5f else 1f, spring(.7f,250f), label = "sliderStretchY")
 
     // One stationary full-width touch target. The value is never spring-animated:
     // the thumb, track and preview all use the same draft value during dragging.
@@ -122,7 +138,7 @@ fun LiquidSlider(
         contentAlignment = Alignment.CenterStart
     ) {
         val widthPx = constraints.maxWidth.toFloat()
-        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(6.dp)
+        Box(Modifier.layerBackdrop(trackBackdrop).fillMaxWidth().padding(horizontal = 20.dp).height(6.dp)
             .clip(Capsule()).background(trackColor), contentAlignment = Alignment.CenterStart) {
             if (fraction > 0f) {
                 Box(Modifier.fillMaxWidth(fraction).height(6.dp).clip(Capsule()).background(activeColor))
@@ -132,17 +148,25 @@ fun LiquidSlider(
             Modifier.graphicsLayer {
                 val travel = (widthPx - size.width).coerceAtLeast(0f)
                 translationX = travel * fraction * if (isLtr) 1f else -1f
-                val p = press.coerceIn(0f, 1f)
-                scaleX = 1f + .16f * p
-                scaleY = 1f + .12f * p
+                scaleX = stretchX
+                scaleY = stretchY
             }.then(
                 if (press > .001f) Modifier.drawBackdrop(
-                    backdrop = backdrop,
+                    backdrop = thumbBackdrop,
                     shape = { Capsule() },
-                    effects = { lens(6.dp.toPx() * press.coerceIn(0f,1f), 8.dp.toPx() * press.coerceIn(0f,1f), chromaticAberration = true) },
-                    highlight = { Highlight.Ambient.copy(alpha = press.coerceIn(0f,1f)) },
-                    // Keep a readable white thumb instead of disappearing into the backdrop.
-                    onDrawSurface = { drawRect(Color.White.copy(alpha = GlobalGlassTint.opacity(1f - .38f * press.coerceIn(0f,1f), tint))) }
+                    effects = {
+                        val p = press.coerceIn(0f,1f)
+                        blur(8.dp.toPx() * (1f-p))
+                        lens(10.dp.toPx()*p,14.dp.toPx()*p,chromaticAberration=true)
+                    },
+                    highlight = {
+                        val p = press.coerceIn(0f,1f)
+                        Highlight.Ambient.copy(width = Highlight.Ambient.width/1.5f,
+                            blurRadius=Highlight.Ambient.blurRadius/1.5f, alpha=p)
+                    },
+                    shadow = { Shadow(radius=4.dp,color=Color.Black.copy(alpha=.05f)) },
+                    innerShadow = { InnerShadow(radius=4.dp*press.coerceIn(0f,1f),alpha=press.coerceIn(0f,1f)) },
+                    onDrawSurface = { drawRect(Color.White.copy(alpha = GlobalGlassTint.opacity(1f - .90f * press.coerceIn(0f,1f), tint))) }
                 ) else Modifier.clip(Capsule()).background(Color.White)
             ).size(40.dp, 24.dp)
         )

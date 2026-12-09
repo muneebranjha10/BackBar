@@ -74,7 +74,7 @@ enum class GlassPage(
         GlassToggle.NOTIFICATIONS,
         GlassSurface.NOTIFICATIONS,
         true,
-        emptyList(),
+        listOf(GlassLevel.NOTIFICATION_TINT, GlassLevel.HEADS_UP_TINT),
         listOf(StyleParam.REFRACTION, StyleParam.REFLECTION, StyleParam.RIM, StyleParam.SHADOW)
     ),
     HEADS_UP(

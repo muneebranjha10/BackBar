@@ -171,7 +171,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         item(key = "ios_notification_popup") {
             RootedMenuRow("Liquid notification glass", "Smoked shade cards + iOS-style popup motion",
                 R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.NOTIFICATIONS), enabled,
-                { viewModel.onToggle(GlassToggle.NOTIFICATIONS, it) })
+                { viewModel.onToggle(GlassToggle.NOTIFICATIONS, it) }) { onOpen(GlassPage.NOTIFICATIONS) }
         }
         item(key = "test_notification_popup") {
             RootedMenuRow("Send test notification", "S23_Hype · TikTok-style demo · 2 second delay",

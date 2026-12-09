@@ -204,3 +204,7 @@ Settings sliders use a stationary full-width gesture target with absolute finger
 ### Beta.13 — Smoked notification liquid glass
 
 The existing iOS notification popup switch is now Liquid notification glass. It applies a dedicated moderate-density smoked material to unlocked shade notification cards and heads-up banners, with 26 dp backdrop blur, softer refraction/rim and a stock-material fallback when safe capture is unavailable. The existing lockscreen-only switch remains independent. Popup motion is a centered 340 ms expansion with restrained overshoot and 190 ms dismissal; native lifecycle, clicks, reduced-motion settings and privacy remain in control. Exact timing depends on the OEM's own heads-up animation. Added motion regression tests.
+
+### Beta.14 — Notification recovery and liquid slider optics
+
+Restores the original combined track/scene lens, spring expansion and liquid thumb shading while retaining direct position tracking. Reopens notification settings with independent Dialog tint and Popup tint levels. Supports inherited notification background drawing, alternative heads-up state fields and missing OEM corner geometry. Safe excluded live capture is preferred; a visible smoked gradient and soft rim are used over native material if unavailable. The module does not bypass notification channel settings, DND or secure windows. Diagnostic messages report hook and capture state without notification content.
