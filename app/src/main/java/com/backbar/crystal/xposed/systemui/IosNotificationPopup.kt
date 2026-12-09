@@ -43,6 +43,10 @@ import java.util.WeakHashMap
 internal object IosNotificationPopup {
     private const val ROW = "${SystemUiModule.PACKAGE}.statusbar.notification.row.ExpandableNotificationRow"
     private const val BACKGROUND = "${SystemUiModule.PACKAGE}.statusbar.notification.row.NotificationBackgroundView"
+    private const val ACTIVATABLE = "${SystemUiModule.PACKAGE}.statusbar.notification.row.ActivatableNotificationView"
+    private const val ENTRY = "${SystemUiModule.PACKAGE}.statusbar.notification.collection.NotificationEntry"
+    private const val HEADS_ENTRY = "${SystemUiModule.PACKAGE}.statusbar.notification.headsup.HeadsUpManagerImpl\$HeadsUpEntry"
+    private const val APPEARANCE = "${SystemUiModule.PACKAGE}.statusbar.phone.HeadsUpAppearanceController"
     private val main = Handler(Looper.getMainLooper())
     private val motions = WeakHashMap<View, Motion>()
     private val backgrounds = WeakHashMap<View, WeakReference<View>>()
@@ -77,8 +81,9 @@ internal object IosNotificationPopup {
         runCatching { row.context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false }
             .getOrDefault(false)
 
-    private fun pinned(row: View) = row.call("isPinned") == true || row.field("mIsPinned") == true
-    private fun headsUp(row: View) = pinned(row) || row.call("isHeadsUp") == true ||
+    private fun pinned(row: View) = row.call("isPinned") == true || row.field("mIsPinned") == true ||
+        row.field("mPinnedStatus").call("isPinned") == true
+    private fun headsUp(row: View) = pinned(row) || row.call("isHeadsUpState") == true || row.call("isHeadsUp") == true ||
         row.field("mIsHeadsUp") == true || row.field("mHeadsUp") == true
     private fun away(row: View) = row.call("isHeadsUpAnimatingAway") == true ||
         row.field("mHeadsUpAnimatingAway") == true
@@ -87,6 +92,9 @@ internal object IosNotificationPopup {
     private fun eligible(row: View) = cardEligible(row) && (headsUp(row) || away(row))
 
     private fun rowOf(view: View): View? {
+        rowBackgrounds[view]?.get()?.let { row ->
+            if (row.isAttachedToWindow && (row.field("mBackgroundNormal") === view || row.field("mBackgroundNormalEffect") === view)) return row
+        }
         var current = view.parent
         repeat(16) {
             val candidate = current as? View ?: return null
@@ -97,15 +105,44 @@ internal object IosNotificationPopup {
         return rowBackgrounds[view]?.get()
     }
 
+    private fun isRow(view: View) = generateSequence(view.javaClass as Class<*>?) { it.superclass }.any { it.name == ROW }
+
     private fun registerRow(row: View) {
-        val bg = (row.field("mBackgroundNormal") as? View)
+        if (!isRow(row)) return
+        // Both fields are present on the supplied Samsung SystemUI DEX.
+        val normal = (row.field("mBackgroundNormal") as? View)
             ?: (row.field("mBackgroundView") as? View)
             ?: (row.call("getBackgroundNormal") as? View)
-        if (bg != null) {
+        val effect = row.field("mBackgroundNormalEffect") as? View
+        listOfNotNull(normal, effect).distinct().forEach { bg ->
             rowBackgrounds[bg] = WeakReference(row)
             installBackgroundDraw(bg.javaClass)
             if (bg.isAttachedToWindow) bg.invalidate()
         }
+    }
+
+    private fun activeBackground(view: View, row: View): Boolean {
+        val effect = row.field("mBackgroundNormalEffect") as? View ?: return true
+        val normal = row.field("mBackgroundNormal") as? View ?: return true
+        if (effect === normal) return true
+        val effectVisible = effect.isShown && effect.alpha > .01f &&
+            effect.width > 0 && effect.height > 0 &&
+            ((effect.field("mDrawableAlpha") as? Number)?.toInt() ?: 255) > 0
+        return if (effectVisible) view === effect else view === normal
+    }
+
+    private fun entryChanged(entry: Any?) {
+        val row = entry.field("row") as? View ?: return
+        if (!isRow(row)) return
+        // OEM owns notification eligibility and visibility. React after state changes.
+        val task = Runnable {
+            Guard.run("IosNotificationPopup.entry", Unit) {
+                registerRow(row)
+                sync(row)
+                row.invalidate()
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) task.run() else main.post(task)
     }
 
     private fun installBackgroundDraw(type: Class<*>): Int {
@@ -125,6 +162,9 @@ internal object IosNotificationPopup {
                         backgrounds.remove(view)
                         if (row != null && motions.containsKey(row)) cleanup(row)
                         if (enabled() && row == null) diagnostic("notification row not found")
+                    } else if (!activeBackground(view, row)) {
+                        ComposeLiquidGlass.stopCrystalView(view)
+                        backgrounds.remove(view)
                     } else {
                         if (eligible(row)) sync(row) else if (motions.containsKey(row)) cleanup(row)
                         backgrounds[view] = WeakReference(row)
@@ -166,6 +206,30 @@ internal object IosNotificationPopup {
         count += rowClass.hookAllAfter("onDetachedFromWindow") { chain, _ ->
             val row = chain.thisObject as? View ?: return@hookAllAfter
             Guard.run("IosNotificationPopup.detach", Unit) { cleanup(row) }
+        }
+        // Verified in supplied firmware: NotificationEntry.setHeadsUp(boolean),
+        // HeadsUpEntry.setRowPinnedStatus(PinnedStatus), and appearance callbacks.
+        val entryClass = HookEnv.findClass(ENTRY)
+        count += entryClass.hookAllAfter("setHeadsUp") { chain, _ ->
+            entryChanged(chain.thisObject)
+        }
+        count += HookEnv.findClass(HEADS_ENTRY).hookAllAfter("setRowPinnedStatus") { chain, _ ->
+            entryChanged(chain.thisObject.field("mEntry"))
+        }
+        val appearance = HookEnv.findClass(APPEARANCE)
+        for (name in listOf("onHeadsUpPinned", "onHeadsUpUnPinned", "onHeadsUpStateChanged")) {
+            count += appearance.hookAllAfter(name) { chain, _ -> entryChanged(chain.args.firstOrNull()) }
+        }
+        val activatable = HookEnv.findClass(ACTIVATABLE)
+        for (name in listOf("initBackground", "initBlurBackground", "applyHeadsUpBackground", "updateBlurBackground")) {
+            count += activatable.hookAllAfter(name) { chain, _ ->
+                val row = chain.thisObject as? View ?: return@hookAllAfter
+                if (isRow(row)) Guard.run("IosNotificationPopup.nativeBackground", Unit) { registerRow(row) }
+            }
+        }
+        count += activatable.hookAllAfter("onDetachedFromWindow") { chain, _ ->
+            val row = chain.thisObject as? View ?: return@hookAllAfter
+            if (isRow(row)) Guard.run("IosNotificationPopup.nativeDetach", Unit) { cleanup(row) }
         }
         val backgroundClass = HookEnv.findClass(BACKGROUND)
         if (backgroundClass != null) count += installBackgroundDraw(backgroundClass)

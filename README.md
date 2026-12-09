@@ -212,3 +212,7 @@ Restores the original combined track/scene lens, spring expansion and liquid thu
 ### Beta.15 — Original GlassLayer slider optics and notification compatibility
 
 The supplied GlassLayer v1.4.0 LiquidSlider.kt was matched to upstream blob 3f719eaa60a8529b3b569b0c133fba9d93c49474. Its drawBackdrop optical block, combined track capture, press/scale springs and velocity stretch are restored. Stable full-width pointer input and theme-dependent active color remain intentional adaptations. Notifications now discover actual row-owned background view classes, install inherited draw hooks once, and apply the same notification style controls to shade and heads-up materials. Native notification delivery and safe capture restrictions remain unchanged. GPL and upstream attribution retained.
+
+### Beta.16 — Samsung firmware-specific notification hooks
+
+The supplied SystemUI DEX declares NotificationEntry.setHeadsUp(boolean), HeadsUpManagerImpl$HeadsUpEntry.setRowPinnedStatus(PinnedStatus), HeadsUpAppearanceController callbacks, and ActivatableNotificationView.mBackgroundNormal/mBackgroundNormalEffect. This update observes those native state changes and registers both background views, rendering on the visible effect background or normal background rather than both. Existing native eligibility, notification delivery, privacy and capture exclusion are preserved. Runtime confirmation requires device logs.
