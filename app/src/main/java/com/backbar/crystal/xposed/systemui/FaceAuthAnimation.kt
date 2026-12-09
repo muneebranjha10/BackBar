@@ -13,12 +13,12 @@ import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.field
 import com.backbar.crystal.xposed.hook.hookAllAfter
 import com.backbar.crystal.xposed.prefs.ModulePrefs
-import com.faceid.animation.FaceIdView
+import com.backbar.crystal.ui.components.FaceScanPanel
 import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 
 /**
- * Samsung SystemUI adapter for the unmodified supplied FaceIdView and FaceGlyph.
+ * Samsung SystemUI adapter for the video-inspired FaceScanPanel.
  * Cosmetic only: no authentication, unlock timing, camera, input or native icon changes.
  */
 internal object FaceAuthAnimation {
@@ -29,7 +29,7 @@ internal object FaceAuthAnimation {
     private var host = WeakReference<View>(null)
     private var monitor = WeakReference<Any>(null)
     private var owner = WeakReference<ViewGroup>(null)
-    private var animation: FaceIdView? = null
+    private var animation: FaceScanPanel? = null
     private var phase = 0 // hidden / native face scan / accepted face success
     private val expire = Runnable { clear() }
     private val scanStopped = Runnable { if (phase == 1) clear() }
@@ -84,14 +84,14 @@ internal object FaceAuthAnimation {
         }
         if (count == 0) return 0
         count += cls.hookAllAfter("setFaceRunningState") { chain, _ ->
-            val instance = chain.thisObject
+            val instance = chain.thisObject ?: return@hookAllAfter
             event("running") {
                 monitor = WeakReference(instance)
                 updateRunning(instance)
             }
         }
         count += cls.hookAllAfter("handleFaceAcquired") { chain, _ ->
-            val instance = chain.thisObject
+            val instance = chain.thisObject ?: return@hookAllAfter
             event("acquired") {
                 monitor = WeakReference(instance)
                 if (instance.call("isFaceAuthOrDetectionRunning") == true) scanning()
@@ -163,17 +163,44 @@ internal object FaceAuthAnimation {
         val v = animation ?: return false
         if (root.width <= 0 || root.height <= 0 || h.width <= 0 || h.height <= 0) return false
         val density = root.resources.displayMetrics.density
-        val side = (v.faceSizeDp * density * 1.42f).roundToInt().coerceAtLeast(1)
-        h.getLocationOnScreen(hostLocation)
+        // Samsung's host may span the entire display; anchor to its actual icon.
+        val icon = listOf("mSecLockIcon", "mLottieIcon", "mlockIcon")
+            .mapNotNull { h.field(it) as? View }
+            .firstOrNull { it.isShown && it.width > 0 && it.height > 0 } ?: h
+        icon.getLocationOnScreen(hostLocation)
         root.getLocationOnScreen(rootLocation)
-        val gap = (8f * density).roundToInt()
+        val gap = (6f * density).roundToInt()
         val safeTop = root.rootWindowInsets?.getInsetsIgnoringVisibility(
             android.view.WindowInsets.Type.statusBars() or android.view.WindowInsets.Type.displayCutout())?.top ?: 0
-        // Adjacent to the Samsung native icon, never on top of it or its hit target.
-        val x = hostLocation[0] - rootLocation[0] + h.width / 2 - side / 2
-        val below = hostLocation[1] - rootLocation[1] + h.height + gap
-        val above = hostLocation[1] - rootLocation[1] - side - gap
-        val y = if (above >= safeTop) above else below
+        val left = hostLocation[0] - rootLocation[0]
+        val top = hostLocation[1] - rootLocation[1]
+        val right = left + icon.width
+        val bottom = top + icon.height
+        // Keep the entire card above the clock/date region. Try centered above
+        // the lock first; otherwise use the free space beside the native icon.
+        // Never cover the native lock, camera privacy indicator or status bar.
+        val desired = (FaceScanPanel.SIDE_DP * density).roundToInt()
+        val above = top - gap - desired
+        val centerX = left + icon.width / 2 - desired / 2
+        val side: Int
+        val x: Int
+        val y: Int
+        if (above >= safeTop && centerX >= gap && centerX + desired <= root.width - gap) {
+            side = desired
+            x = centerX
+            y = above
+        } else {
+            val available = bottom + (10f * density).roundToInt() - safeTop
+            side = minOf(desired, available)
+            if (side < (32f * density).roundToInt()) return false
+            y = (top + icon.height / 2 - side / 2).coerceAtLeast(safeTop)
+            if (y + side > bottom + (10f * density).roundToInt()) return false
+            x = when {
+                right + gap + side <= root.width - gap -> right + gap
+                left - gap - side >= gap -> left - gap - side
+                else -> return false
+            }
+        }
         if (x < 0 || x + side > root.width || y < safeTop || y + side > root.height) return false
         if (v.width != side || v.height != side) {
             val spec = View.MeasureSpec.makeMeasureSpec(side, View.MeasureSpec.EXACTLY)
@@ -190,9 +217,8 @@ internal object FaceAuthAnimation {
         val root = h.rootView as? ViewGroup ?: return false
         if (animation != null && owner.get() === root) return place(h, root)
         clear()
-        // Original class: no replacement renderer, no changes to geometry,
-        // size, colors, interpolators, duration or source animation timeline.
-        val v = FaceIdView(h.context).apply {
+        // Non-interactive presentation; original FaceGlyph artwork is retained.
+        val v = FaceScanPanel(h.context).apply {
             isClickable = false
             isLongClickable = false
             isFocusable = false
@@ -213,8 +239,7 @@ internal object FaceAuthAnimation {
         if (phase == 2 || !ensureView()) return
         if (phase == 1) return
         phase = 1
-        // The original View starts with its locked face, not a synthetic success loop.
-        animation?.setProgress(0f)
+        animation?.begin()
         main.removeCallbacks(expire)
         main.postDelayed(expire, 8000L)
     }
@@ -225,10 +250,8 @@ internal object FaceAuthAnimation {
         main.removeCallbacks(scanStopped)
         main.removeCallbacks(expire)
         val v = animation ?: return
-        // Full original 500 ms animation from the original locked face.
-        v.setProgress(0f)
-        v.unlock()
-        main.postDelayed(expire, v.unlockDurationMs + 350L)
+        v.confirmed()
+        main.postDelayed(expire, FaceScanPanel.SUCCESS_MS + 350L)
     }
 
     private fun clear() {
@@ -241,7 +264,7 @@ internal object FaceAuthAnimation {
         owner.clear()
         phase = 0
         if (v != null) {
-            v.setProgress(0f)
+            v.reset()
             root?.overlay?.remove(v)
         }
     }
