@@ -230,7 +230,8 @@ object ComposeLiquidGlass : BackdropClient {
         key: Int = 0,
         openSmallEdges: Boolean = false,
         join: GlassJoin? = null,
-        stableCapture: Boolean = false
+        stableCapture: Boolean = false,
+        trackViewScale: Boolean = false
     ): Boolean {
         if (width <= 0f || height <= 0f || !view.isAttachedToWindow) return false
 
@@ -246,10 +247,17 @@ object ComposeLiquidGlass : BackdropClient {
             screenTop = ghostPlacement[1] + top * scaleY
         } else {
             view.getLocationOnScreen(viewLocation)
-            scaleX = 1f
-            scaleY = 1f
-            screenLeft = viewLocation[0] + left
-            screenTop = viewLocation[1] + top
+            val transform = if (trackViewScale) android.graphics.Matrix().also {
+                view.transformMatrixToGlobal(it)
+            } else null
+            val components = if (transform != null) FloatArray(9).also { transform.getValues(it) } else null
+            if (components != null && (kotlin.math.abs(components[android.graphics.Matrix.MSKEW_X]) > 0.001f ||
+                        kotlin.math.abs(components[android.graphics.Matrix.MSKEW_Y]) > 0.001f)) return false
+            scaleX = components?.get(android.graphics.Matrix.MSCALE_X) ?: 1f
+            scaleY = components?.get(android.graphics.Matrix.MSCALE_Y) ?: 1f
+            if (!scaleX.isFinite() || !scaleY.isFinite() || scaleX <= 0f || scaleY <= 0f) return false
+            screenLeft = viewLocation[0] + left * scaleX
+            screenTop = viewLocation[1] + top * scaleY
         }
         val root = ghostRoot ?: view.rootView
         val now = SystemClock.uptimeMillis()
