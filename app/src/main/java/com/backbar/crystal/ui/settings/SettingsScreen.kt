@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.faceid.animation.FaceIdView
+import com.backbar.crystal.ui.components.FaceScanPanel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.backbar.crystal.R
@@ -55,6 +56,26 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) NotificationDemo.send(context)
         else Toast.makeText(context, "Allow notifications in LiquidBar app settings to run the demo.", Toast.LENGTH_LONG).show()
+    }
+    var scanPreview by remember { mutableStateOf(false) }
+    if (scanPreview) {
+        val panel = remember(context) { FaceScanPanel(context) }
+        AlertDialog(
+            onDismissRequest = { scanPreview = false },
+            title = { Text("Face scan panel preview") },
+            text = {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Visual demo only — no biometric authentication.")
+                    AndroidView(factory = { panel }, modifier = Modifier.size(112.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { panel.begin() }) { Text("Scan") }
+                        TextButton(onClick = { panel.confirmed() }) { Text("Finish demo") }
+                        TextButton(onClick = { panel.reset() }) { Text("Reset") }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { scanPreview = false }) { Text("Close") } }
+        )
     }
     var facePreview by remember { mutableStateOf(false) }
     if (facePreview) {
@@ -190,9 +211,13 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 { viewModel.onToggle(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, it) })
         }
         item(key = "face_auth_animation") {
-            RootedMenuRow("Face recognition animation", "Experimental · iOS-style face-to-check on lock screen",
+            RootedMenuRow("Face recognition animation", "Experimental · glowing scan panel on lock screen",
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FACE_AUTH_ANIMATION), enabled,
                 { viewModel.onToggle(GlassToggle.FACE_AUTH_ANIMATION, it) })
+        }
+        item(key = "face_scan_panel_preview") {
+            RootedMenuRow("Preview face scan panel", "Video-style orbit, glow and circled check",
+                R.drawable.ic_section_lockscreen, onOpen = { scanPreview = true })
         }
         item(key = "face_auth_preview") {
             RootedMenuRow("Preview original Face ID", "Test the supplied forward and reverse animation",
