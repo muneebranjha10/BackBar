@@ -39,7 +39,9 @@ internal class FaceScanPanel(context: Context) : View(context) {
             if (!attempted) {
                 attempted = true
                 sharedAtlas = runCatching {
-                    context.assets.open(ASSET).use { input ->
+                    val module = if (context.packageName == "com.backbar.crystal") context
+                        else context.createPackageContext("com.backbar.crystal", 0)
+                    module.assets.open(ASSET).use { input ->
                         BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply {
                             inScaled = false
                             inPreferredConfig = Bitmap.Config.ARGB_8888
