@@ -196,3 +196,7 @@ Use **Send test notification** under the iOS notification popup switch. Grant no
 ### Beta.11 — Lock screen cleanup
 
 Removed the experimental face recognition overlay and related settings, previews and imported artwork. Samsung's native authentication is unchanged. Restart SystemUI after upgrading.
+
+### Beta.12 — Slider responsiveness
+
+Settings sliders use a stationary full-width gesture target with absolute finger position and immediate matching fill/thumb movement. Vertical scrolling remains available. Active fills use the selected toggle color, including on the separate Liquid Glass appearance page. Only the press/release optics are animated. Added coordinate mapping regression tests.
