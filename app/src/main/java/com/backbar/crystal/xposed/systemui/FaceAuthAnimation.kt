@@ -28,18 +28,19 @@ internal object FaceAuthAnimation {
     private var owner = WeakReference<View>(null)
     private var glyph: GlyphDrawable? = null
     private var animator: ValueAnimator? = null
-    private var phase = 0 // hidden, scanning, confirmed success
+    private var phase = 0 // hidden, scanning, confirmed success, reverse
     private var monitor = WeakReference<Any>(null)
     private val expire = Runnable { clear() }
-    private val stop = Runnable { if (phase == 1) clear() }
+    private val stop = Runnable { if (phase == 1) reverseAndHide() }
     private val validate = object : Runnable {
         override fun run() {
             val v = owner.get()
-            if (v == null || !allowed(v) || !v.isAttachedToWindow || !v.isShown) {
+            val h = host.get()
+            if (v == null || h == null || !h.isShown || !h.isAttachedToWindow || !allowed(v) || !v.isAttachedToWindow || !v.isShown) {
                 clear()
                 return
             }
-            place(v)
+            Guard.run("FaceAuthAnimation.place", Unit) { place(v) }
             main.postDelayed(this, 100L)
         }
     }
@@ -84,7 +85,10 @@ internal object FaceAuthAnimation {
                 if (instance.call("isFaceDetectionRunning") == true) scanning()
             }
         }
-        for (method in listOf("handleFaceAuthFailed","handleFaceError","handleStartedGoingToSleep",
+        for (method in listOf("handleFaceAuthFailed","handleFaceError")) {
+            count += cls.hookAllAfter(method) { _, _ -> event("failed") { reverseAndHide() } }
+        }
+        for (method in listOf("handleStartedGoingToSleep",
                 "handleFinishedGoingToSleep","handleUserSwitching")) {
             count += cls.hookAllAfter(method) { _, _ -> event("reset") { clear() } }
         }
@@ -151,6 +155,8 @@ internal object FaceAuthAnimation {
         main.removeCallbacks(stop)
         if (phase == 2 || !ensureGlyph()) return
         if (phase == 1) return
+        animator?.cancel()
+        main.removeCallbacks(expire)
         phase=1
         val d=glyph ?: return
         // The ZIP recommends driving progress during a scan. Stay below the
@@ -185,6 +191,22 @@ internal object FaceAuthAnimation {
             }
         } else d.progress=1f
         main.postDelayed(expire,800L)
+    }
+
+    private fun reverseAndHide() {
+        if (phase != 1) return
+        val d = glyph ?: return clear()
+        phase = 3
+        animator?.cancel()
+        main.removeCallbacks(expire)
+        if (!ValueAnimator.areAnimatorsEnabled()) { clear(); return }
+        animator = ValueAnimator.ofFloat(d.progress, 0f).apply {
+            duration = 200L
+            interpolator = LinearInterpolator()
+            addUpdateListener { d.progress = it.animatedValue as Float }
+            start()
+        }
+        main.postDelayed(expire, 200L)
     }
 
     private fun clear() {
