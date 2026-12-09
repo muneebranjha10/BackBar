@@ -62,11 +62,12 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         val panel = remember(context) { FaceScanPanel(context) }
         AlertDialog(
             onDismissRequest = { scanPreview = false },
-            title = { Text("Face scan panel preview") },
+            title = { Text("Dark Face ID reference preview") },
             text = {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Visual demo only — no biometric authentication.")
-                    AndroidView(factory = { panel }, modifier = Modifier.size(112.dp))
+                    Text(if (panel.hasReferenceFrames) "Reference video frames · 30 FPS" else "Reference asset missing · approximate fallback", color = Muted, fontSize = 12.sp)
+                    AndroidView(factory = { panel }, modifier = Modifier.size(132.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { panel.begin() }) { Text("Scan") }
                         TextButton(onClick = { panel.confirmed() }) { Text("Finish demo") }
@@ -216,7 +217,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 { viewModel.onToggle(GlassToggle.FACE_AUTH_ANIMATION, it) })
         }
         item(key = "face_scan_panel_preview") {
-            RootedMenuRow("Preview face scan panel", "Video-style orbit, glow and circled check",
+            RootedMenuRow("Preview face scan panel", "Dark reference · original video playback when installed",
                 R.drawable.ic_section_lockscreen, onOpen = { scanPreview = true })
         }
         item(key = "face_auth_preview") {
