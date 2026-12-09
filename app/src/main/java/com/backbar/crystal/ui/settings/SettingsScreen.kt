@@ -161,6 +161,11 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS), enabled,
                 { viewModel.onToggle(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, it) })
         }
+        item(key = "ios_notification_popup") {
+            RootedMenuRow("iOS notification popup", "Experimental · live glass, blur and capsule motion",
+                R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.NOTIFICATIONS), enabled,
+                { viewModel.onToggle(GlassToggle.NOTIFICATIONS, it) })
+        }
         item(key = "original_shade") {
             RootedMenuRow("Notification panel", "Original GlassLayer · native blur and transparency",
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SHADE_BACKGROUND), enabled,
