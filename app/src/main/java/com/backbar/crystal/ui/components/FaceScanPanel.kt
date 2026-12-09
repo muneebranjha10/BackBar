@@ -1,6 +1,9 @@
 package com.backbar.crystal.ui.components
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Rect
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -23,10 +26,39 @@ import kotlin.math.sin
 internal class FaceScanPanel(context: Context) : View(context) {
     companion object {
         const val SIDE_DP = 58f
-        const val SUCCESS_MS = 650L
-        private const val GREEN = 0xFFA2F1A1.toInt()
+        const val SUCCESS_MS = 5100L
+        private const val LAST_FRAME = 153
+        private const val LAST_SCAN_FRAME = 138
+        private const val CELL = 192
+        private const val COLS = 12
+        private const val ASSET = "face_scan_reference.webp"
+        private var sharedAtlas: Bitmap? = null
+        private var attempted = false
+
+        @Synchronized private fun atlas(context: Context): Bitmap? {
+            if (!attempted) {
+                attempted = true
+                sharedAtlas = runCatching {
+                    context.assets.open(ASSET).use { input ->
+                        BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply {
+                            inScaled = false
+                            inPreferredConfig = Bitmap.Config.ARGB_8888
+                        })?.takeIf { it.width == 2304 && it.height == 2496 }
+                    }
+                }.getOrNull()
+            }
+            return sharedAtlas
+        }
+        private const val GREEN = 0xFF91F28F.toInt()
     }
     private val glyph = FaceGlyph()
+    private val reference = atlas(context)
+    val hasReferenceFrames: Boolean get() = reference != null
+    private val sourceRect = Rect()
+    private val destRect = RectF()
+    private val mask = Path()
+    private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private var successStartFrame = 0
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -54,6 +86,7 @@ internal class FaceScanPanel(context: Context) : View(context) {
     fun begin() {
         scanAt = SystemClock.uptimeMillis()
         successAt = 0L
+        successStartFrame = 0
         scanning = true
         invalidate()
     }
@@ -63,7 +96,8 @@ internal class FaceScanPanel(context: Context) : View(context) {
         val now = SystemClock.uptimeMillis()
         if (scanAt == 0L) scanAt = now
         val elapsed = (now - scanAt).coerceAtLeast(0)
-        successMix = smooth(((elapsed - 650f) / 330f).coerceIn(0f, 1f))
+        successStartFrame = ((elapsed * 30L / 1000L).toInt()).coerceIn(0, LAST_SCAN_FRAME)
+        successMix = smooth(((elapsed - 1700f) / 500f).coerceIn(0f, 1f))
         successAngle = elapsed * .006f
         successAt = now
         scanning = false
@@ -74,7 +108,43 @@ internal class FaceScanPanel(context: Context) : View(context) {
         scanning = false
         scanAt = 0L
         successAt = 0L
+        successStartFrame = 0
         invalidate()
+    }
+
+    fun remainingSuccessMs(): Long = if (reference == null) 3200L else
+        ((LAST_FRAME - successStartFrame) * 1000L / 30L).coerceAtLeast(0L)
+
+    // The atlas is cropped from the uploaded 30 fps video, with no surrounding
+    // status bar or app UI. The only path that can enter checkmark frames is confirmed().
+    private fun drawReference(canvas: Canvas, side: Float): Boolean {
+        val bitmap = reference ?: return false
+        val now = SystemClock.uptimeMillis()
+        val success = successAt != 0L
+        val frame = when {
+            reducedMotion -> if (success) LAST_FRAME else 0
+            success -> (successStartFrame + ((now - successAt).coerceAtLeast(0L) * 30L / 1000L).toInt())
+                .coerceIn(0, LAST_FRAME)
+            scanning -> (((now - scanAt).coerceAtLeast(0L) * 30L / 1000L).toInt())
+                .coerceIn(0, LAST_SCAN_FRAME)
+            else -> 0
+        }
+        val x = (frame % COLS) * CELL
+        val y = (frame / COLS) * CELL
+        sourceRect.set(x, y, x + CELL, y + CELL)
+        destRect.set((width - side) / 2f, (height - side) / 2f,
+            (width + side) / 2f, (height + side) / 2f)
+        mask.rewind()
+        mask.addRoundRect(destRect, side * .26f, side * .26f, Path.Direction.CW)
+        val saved = canvas.save()
+        try {
+            canvas.clipPath(mask)
+            canvas.drawBitmap(bitmap, sourceRect, destRect, imagePaint)
+        } finally { canvas.restoreToCount(saved) }
+        if (!reducedMotion && (scanning && frame < LAST_SCAN_FRAME || success && frame < LAST_FRAME)) {
+            postInvalidateOnAnimation()
+        }
+        return true
     }
 
     private fun smooth(x: Float): Float {
@@ -87,13 +157,14 @@ internal class FaceScanPanel(context: Context) : View(context) {
         super.onDraw(canvas)
         val side = minOf(width, height).toFloat()
         if (side <= 0f) return
+        if (drawReference(canvas, side)) return
         val save = canvas.save()
         canvas.translate(width / 2f, height / 2f)
         canvas.scale(side / 100f, side / 100f)
         rect.set(-48f, -48f, 48f, 48f)
         fill.color = Color.BLACK
         canvas.drawRoundRect(rect, 27f, 27f, fill)
-        stroke.color = 0xFF25452B.toInt()
+        stroke.color = 0xFF102519.toInt()
         stroke.strokeWidth = .7f
         canvas.drawRoundRect(rect, 27f, 27f, stroke)
 
@@ -101,15 +172,15 @@ internal class FaceScanPanel(context: Context) : View(context) {
         val elapsed = if (scanAt != 0L) (now - scanAt).coerceAtLeast(0) else 0L
         val success = successAt != 0L
         val sinceSuccess = if (success) (now - successAt).coerceAtLeast(0) else 0L
-        val settle = if (success) smooth(sinceSuccess / 250f) else 0f
+        val settle = if (success) smooth(sinceSuccess / 2100f) else smooth((elapsed - 3500f) / 600f)
         val mix = when {
             reducedMotion -> if (success) 1f else 0f
-            success -> successMix + (1f - successMix) * smooth(sinceSuccess / 220f)
-            scanning -> smooth((elapsed - 650f) / 330f)
+            success -> successMix + (1f - successMix) * smooth(sinceSuccess / 500f)
+            scanning -> smooth((elapsed - 1700f) / 500f)
             else -> 0f
         }
         if (mix < 1f) {
-            val pulse = if (scanning && !reducedMotion) .76f + .24f * sin(elapsed * .008f) else 1f
+            val pulse = if (scanning && !reducedMotion) .69f + .31f * cos(elapsed * .010f) else 1f
             val a = opacity((1f - mix) * pulse)
             val faceSave = canvas.saveLayerAlpha(-30f, -30f, 30f, 30f, a)
             val size = 46f * (1f - .10f * mix)
@@ -145,7 +216,7 @@ internal class FaceScanPanel(context: Context) : View(context) {
 
             // Only explicit confirmed state draws a check inside the settled circle.
             if (success) {
-                val progress = if (reducedMotion) 1f else smooth((sinceSuccess - 250f) / 320f)
+                val progress = if (reducedMotion) 1f else smooth((sinceSuccess - 2700f) / 480f)
                 if (progress > 0f) {
                     tickPart.rewind()
                     tickMeasure.getSegment(0f, tickMeasure.length * progress, tickPart, true)
