@@ -46,7 +46,7 @@ internal object IosNotificationPopup {
         var ownsTransform = false
     }
 
-    private fun enabled() = GlassConfig.enabled &&
+    private fun enabled() = GlassConfig.enabled && !GlassConfig.powerPaused &&
         ModulePrefs.boolean(PrefKeys.NOTIFICATIONS, false) && !DozeTracker.isDozing
 
     private fun unlocked(row: View): Boolean = row.field("mOnKeyguard") != true &&
@@ -239,24 +239,30 @@ internal object IosNotificationPopup {
             ComposeLiquidGlass.stopCrystalView(view)
             return
         }
-        val stock = view.field("mBackground") as? Drawable ?: return
+        val stock = view.field("mBackground") as? Drawable ?: run { ComposeLiquidGlass.stopCrystalView(view); return }
         if (stock.field("mIsPressed") == true ||
             (stock.field("mAnimator") as? ValueAnimator)?.isRunning == true) {
             ComposeLiquidGlass.stopCrystalView(view)
             return
         }
         val rect = Rect(stock.bounds)
-        val radii = view.field("mCornerRadii") as? FloatArray ?: return
-        if (rect.isEmpty || radii.size < 8 || radii.any { !it.isFinite() || it < 0f }) return
+        val radii = view.field("mCornerRadii") as? FloatArray ?: run { ComposeLiquidGlass.stopCrystalView(view); return }
+        if (rect.isEmpty || radii.size < 8 || radii.any { !it.isFinite() || it < 0f }) {
+            ComposeLiquidGlass.stopCrystalView(view)
+            return
+        }
         val top = ((view.field("mClipTopAmount") as? Number)?.toInt() ?: 0).coerceAtLeast(rect.top)
         val bottomClip = ((view.field("mClipBottomAmount") as? Number)?.toInt() ?: 0).coerceAtLeast(0)
         val actualHeight = (view.field("mActualHeight") as? Number)?.toInt()?.takeIf { it > 0 } ?: view.height
         val bottom = (actualHeight - bottomClip).coerceAtMost(rect.bottom)
         val opacity = ((view.field("mDrawableAlpha") as? Number)?.toInt() ?: stock.alpha).coerceIn(0,255)
-        if (top >= bottom || opacity == 0) return
+        if (top >= bottom || opacity == 0) {
+            ComposeLiquidGlass.stopCrystalView(view)
+            return
+        }
         val surface = GlassConfig.surface(PrefKeys.HEADS_UP)
         val density = view.resources.displayMetrics.density
-        val dark = view.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        val dark = (view.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val tint = if (dark) 0x38000000 else 0x38FFFFFF
         val save = canvas.save()
         try {
