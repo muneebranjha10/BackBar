@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.backbar.crystal.domain.model.BatterySaverAction
 import com.backbar.crystal.domain.model.GlassLevel
+import com.backbar.crystal.domain.model.GlassPreset
 import com.backbar.crystal.domain.model.GlassSurface
 import com.backbar.crystal.domain.model.GlassToggle
 import com.backbar.crystal.domain.model.PerformanceMode
@@ -43,7 +44,7 @@ class SettingsViewModel(
     private val setThermalAction: SetThermalActionUseCase,
     private val setBatterySaverBackground: SetBatterySaverBackgroundUseCase,
     private val restartSystemUi: RestartSystemUiUseCase,
-    private val applyRecommendedGlass: suspend () -> Boolean
+    private val applyRecommendedGlass: suspend (GlassPreset) -> Boolean
 ) : ViewModel() {
 
     private val defaults = getDefaultSettings()
@@ -104,7 +105,7 @@ class SettingsViewModel(
         viewModelScope.launch { setStyle(surface, param, null) }
     }
 
-    suspend fun applyBestGlassPreset(): Boolean = applyRecommendedGlass()
+    suspend fun applyBestGlassPreset(preset: GlassPreset = GlassPreset.CRYSTAL): Boolean = applyRecommendedGlass(preset)
 
     fun applyOptimizerPreset() {
         viewModelScope.launch {

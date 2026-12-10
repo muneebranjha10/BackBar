@@ -71,6 +71,7 @@ object ComposeLiquidGlass : BackdropClient {
 
     @Volatile
     private var pendingRoot: WeakReference<View>? = null
+    @Volatile private var requiredCaptureLayer: SurfaceControl? = null
 
     @Volatile
     private var inFlightRoot: WeakReference<View>? = null
@@ -622,6 +623,10 @@ object ComposeLiquidGlass : BackdropClient {
                 if (out.isEmpty) out.set(requested) else out.union(requested)
             }
             crystalOnlyCapture = hasCrystal && !hasOther
+            requiredCaptureLayer = if (hasCrystal && chosen != null) synchronized(excluded) {
+                excluded.firstOrNull { it.root.get() === chosen && it.surface.isValid }?.surface
+            } else null
+            if (hasCrystal && requiredCaptureLayer == null) out.setEmpty()
         }
         if (out.isEmpty) mainHandler.post { Guard.run("ComposeLiquidGlass.idle", Unit) { stopIfIdle() } }
         return !out.isEmpty
@@ -630,6 +635,9 @@ object ComposeLiquidGlass : BackdropClient {
     override fun excludeLayers(out: MutableCollection<SurfaceControl>) {
         val chosen = pendingRoot?.get()
         inFlightRoot = pendingRoot
+        // Retain the required exclusion even if the layer becomes invalid
+        // between choosing a root and issuing capture. The bridge rejects it.
+        requiredCaptureLayer?.let { out.add(it) }
         val roots = synchronized(surfaces) { glassRoots.toList() }
         synchronized(excluded) {
             val chosenIndex = excluded.indexOfFirst { it.root.get() === chosen }

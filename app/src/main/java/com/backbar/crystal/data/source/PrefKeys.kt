@@ -59,6 +59,8 @@ object PrefKeys {
     const val QS_JELLY_SLIDERS = "preview_qs_jelly_sliders"
     const val QS_CRYSTAL_TILES = "preview_qs_crystal_tiles"
     const val CLIPBOARD_CRYSTAL = "preview_clipboard_crystal"
+    const val RECENTS_BLUR = "preview_recents_blur"
+    const val LAUNCHER_INDICATOR = "preview_launcher_indicator"
     const val SWITCH_COLOR_GREEN = "native_switch_color_green"
     const val SWITCH_SINGLE_TAP = "native_switch_single_tap"
     const val SEARCH_BARS = "liquid_search_bars"

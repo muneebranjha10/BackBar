@@ -164,9 +164,12 @@ object ScreenCaptureBridge {
     }
 
     private fun Any.toBitmap(): Bitmap? {
-        val bitmap = call("asBitmap") as? Bitmap
-        (call("getHardwareBuffer") as? HardwareBuffer)?.close()
-        return bitmap
+        val buffer = call("getHardwareBuffer") as? HardwareBuffer
+        return try {
+            // Protected output is never an optical source, even if a vendor
+            // unexpectedly returns a secure-layer result.
+            if (call("containsSecureLayers") == true) null else call("asBitmap") as? Bitmap
+        } finally { buffer?.close() }
     }
 
     private fun firstClass(suffix: String): Class<*>? = captureClassPrefixes.firstNotNullOfOrNull { prefix ->

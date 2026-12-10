@@ -2,6 +2,7 @@ package com.backbar.crystal.domain.repository
 
 import com.backbar.crystal.domain.model.BatterySaverAction
 import com.backbar.crystal.domain.model.GlassLevel
+import com.backbar.crystal.domain.model.GlassPreset
 import com.backbar.crystal.domain.model.GlassSettings
 import com.backbar.crystal.domain.model.GlassSurface
 import com.backbar.crystal.domain.model.GlassToggle
@@ -14,7 +15,7 @@ import kotlinx.coroutines.flow.Flow
 interface SettingsRepository {
     val settings: Flow<GlassSettings>
     val defaults: GlassSettings
-    suspend fun applyRecommendedGlass(): Boolean
+    suspend fun applyRecommendedGlass(preset: GlassPreset = GlassPreset.CRYSTAL): Boolean
     suspend fun setToggle(toggle: GlassToggle, enabled: Boolean)
     suspend fun setLevel(level: GlassLevel, value: Float)
     suspend fun setStyle(param: StyleParam, value: Float)

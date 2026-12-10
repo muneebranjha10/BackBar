@@ -172,7 +172,7 @@ object BackdropCapture {
 
         val cap = maxFps
         if (cap > 0) refreshRate = if (refreshRate > 0f) minOf(refreshRate, cap.toFloat()) else cap.toFloat()
-        if (refreshRate > 0f) {
+        if (refreshRate.isFinite() && refreshRate > 0f) {
             frameIntervalMs = ceil(1000.0 / refreshRate).toLong().coerceAtLeast(MIN_FRAME_INTERVAL_MS)
         }
         if (crop.isEmpty) return
@@ -192,7 +192,9 @@ object BackdropCapture {
         inFlightSince = startedAt
         inFlight.set(true)
         val request = ++generation
-        val captureScale = scale.coerceIn(MIN_SCALE, MAX_SCALE)
+        val bounds = if (fullDisplay) ScreenCaptureBridge.displayBounds(displayId) else crop
+        val pixels = bounds?.let { it.width().toLong() * it.height() } ?: Long.MAX_VALUE
+        val captureScale = CaptureBudget.scale(scale.coerceIn(MIN_SCALE, MAX_SCALE), pixels, cap)
         val captureRect = if (fullDisplay) Rect() else Rect(crop)
         val started = ScreenCaptureBridge.capture(
             displayId,

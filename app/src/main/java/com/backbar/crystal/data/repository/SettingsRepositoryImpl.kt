@@ -7,6 +7,7 @@ import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.data.source.XposedServiceSource
 import com.backbar.crystal.domain.model.BatterySaverAction
 import com.backbar.crystal.domain.model.GlassLevel
+import com.backbar.crystal.domain.model.GlassPreset
 import com.backbar.crystal.domain.model.GlassSettings
 import com.backbar.crystal.domain.model.RecommendedGlassPreset
 import com.backbar.crystal.domain.model.GlassSurface
@@ -41,10 +42,10 @@ class SettingsRepositoryImpl(
         style = StyleParam.entries.associateWith(GlassPrefMapper::default)
     )
 
-    override suspend fun applyRecommendedGlass(): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun applyRecommendedGlass(preset: GlassPreset): Boolean = withContext(Dispatchers.IO) {
         // Save all preset values in one local transaction, then mirror the
         // same values through the existing remote preference channel.
-        val changes = RecommendedGlassPreset.values()
+        val changes = RecommendedGlassPreset.values(preset)
         val saved = local.commitBatch {
             changes.forEach { (key,value) ->
                 when (value) {

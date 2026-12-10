@@ -18,7 +18,7 @@ import com.backbar.crystal.xposed.prefs.ModulePrefs
 import java.util.WeakHashMap
 
 /**
- * Cosmetic, non-capturing material layer. The verified Samsung tile mBg and
+ * Scoped material layer with guarded live backdrop and local rim fallback. The verified Samsung tile mBg and
  * SystemUI ClipboardOverlayView action fields are the only eligible targets.
  * Never inspect a clipboard value, preview, label, listener or click callback.
  */
@@ -101,12 +101,20 @@ internal object ScopedCrystalControls {
         val saved=canvas.save()
         try {
             canvas.clipRect(b)
-            val color=shape.color?.defaultColor ?: Color.GRAY
+            val color=shape.color?.getColorForState(view.drawableState,shape.color?.defaultColor ?: Color.GRAY) ?: Color.GRAY
             val bright=(Color.red(color)*.2126f+Color.green(color)*.7152f+Color.blue(color)*.0722f)/255f
-            GlassRim.draw(canvas,b,corners,d,if(view.isPressed)1f else .8f,
+            val tint=Color.argb(if(view is ImageView)150 else 75,Color.red(color),Color.green(color),Color.blue(color))
+            val live=LiveControlGlass.draw(view,canvas,b.left,b.top,b.width(),b.height(),corners,tint,
+                if(view is ImageView) PrefKeys.TILES else PrefKeys.BUTTONS)
+            if(!live) GlassRim.draw(canvas,b,corners,d,if(view.isPressed)1f else .8f,
                 sheen=true,rim=if(bright>.7f)1.1f else 1.65f,reflection=if(bright>.7f).55f else 1.4f)
             known[view]=true
         } finally { canvas.restoreToCount(saved) }
     }
-    fun refresh() { main.post { known.keys.toList().forEach { it.invalidate() } } }
+    fun refresh() { main.post {
+        known.keys.toList().forEach {
+            com.backbar.crystal.xposed.glass.ComposeLiquidGlass.stopCrystalView(it)
+            it.invalidate()
+        }
+    } }
 }

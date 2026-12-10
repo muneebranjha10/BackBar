@@ -33,6 +33,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.backbar.crystal.R
 import com.backbar.crystal.domain.model.GlassToggle
+import com.backbar.crystal.domain.model.GlassPreset
+import androidx.compose.material3.RadioButton
 import com.backbar.crystal.ui.components.*
 import com.backbar.crystal.ui.components.liquid.LiquidToggle
 import com.backbar.crystal.ui.components.liquid.ToggleSpec
@@ -49,16 +51,27 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
     val scope = rememberCoroutineScope()
     var presetDialog by remember { mutableStateOf(false) }
     var applyingPreset by remember { mutableStateOf(false) }
+    var selectedPreset by remember { mutableStateOf(GlassPreset.CRYSTAL) }
     if (presetDialog) AlertDialog(
         onDismissRequest = { presetDialog = false },
         title = { Text("Best Liquid Glass settings") },
-        text = { Text("Apply the recommended crystal appearance and balanced 60 FPS profile. Enables selected glass effects, replaces global style and per-surface style overrides, and keeps your master switch and switch colour. Experimental PIN stays off.") },
+        text = {
+            Column {
+                Text("Choose a material. Applies the balanced 60 FPS profile and replaces style overrides. Experimental controls stay at their current settings; PIN stays off.")
+                GlassPreset.entries.forEach { preset ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = selectedPreset == preset, onClick = { selectedPreset = preset })
+                        Text(preset.label, Modifier.pressable(Role.RadioButton) { selectedPreset = preset })
+                    }
+                }
+            }
+        },
         confirmButton = { TextButton(onClick = {
             presetDialog = false
             applyingPreset = true
             scope.launch {
                 try {
-                    val saved = viewModel.applyBestGlassPreset()
+                    val saved = viewModel.applyBestGlassPreset(selectedPreset)
                     Toast.makeText(context, if (saved) "Recommended glass settings applied ♡" else "Could not save preset", Toast.LENGTH_SHORT).show()
                 } finally { applyingPreset = false }
             }
@@ -185,6 +198,16 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             RootedMenuRow("Liquid Glass search bars", "Settings, Settings search and One UI Home",
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SEARCH_BARS), enabled,
                 { viewModel.onToggle(GlassToggle.SEARCH_BARS, it) }, onOpenStatus)
+        }
+        item(key = "recents_blur_preview") {
+            RootedMenuRow("Recent apps blur", "Experimental · enhanced native transition blur",
+                R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.RECENTS_BLUR), enabled,
+                { viewModel.onToggle(GlassToggle.RECENTS_BLUR, it) })
+        }
+        item(key = "indicator_preview") {
+            RootedMenuRow("Liquid page indicator", "Experimental · elastic active pill; native dots retained",
+                R.drawable.ic_section_navigation, state.settings.isOn(GlassToggle.LAUNCHER_INDICATOR), enabled,
+                { viewModel.onToggle(GlassToggle.LAUNCHER_INDICATOR, it) })
         }
         item(key = "launcher") {
             RootedMenuRow("Launcher menus", "Long-press app shortcuts", R.drawable.ic_section_system_apps,

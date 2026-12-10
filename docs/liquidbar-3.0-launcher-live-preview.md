@@ -1,0 +1,9 @@
+# Launcher, material presets and live control preview
+
+Opt-in recents blur uses verified RecentScreen.getBlurFactor and Transition override, bounded to the existing normalized range. It preserves OEM transition progress and task content; no task screenshots. Active page marker uses an elastic pill under native children. On the verified launcher build, it can refract the dedicated currently drawn wallpaper image when the source shares the root and covers the pill; otherwise local material is used. This is not full compositor capture and does not sample live wallpaper surfaces outside the view.
+
+Quick Panel tile backgrounds, slider thumb and clipboard action backgrounds now attempt the existing real-time excluded-window crop engine on compatible unlocked SystemUI roots. All still have their local fallback. No clipboard APIs, clipboard content, secure or locked screen capture, scope expansion, screenshot permission changes, or storage. The capture bridge rejects secure-layer results and retains mandatory exclusion through the capture request. The page indicator and launcher popups do not have unrestricted full live background refraction. Existing native switches and app-specific surfaces are not converted by this commit.
+
+Four named material presets update shared settings in the existing batch transaction; they leave preview feature switches alone. Prism increases lens/reflection/rim (not a separate RGB dispersion control); Midnight is an opacity/dimmer style, not an AMOLED override of every underlying surface. Crop area and FPS cap now limit resolution (minimum .25 scale); actual GPU load, frame rate and visual quality need measurement.
+
+No merge to main or release. Build and runtime tests required: scope One UI Home and SystemUI, opt in each surface, check locked/unlocked transition, clipboard privacy, background changes, page dot preservation, recents entry/exit, rotation, slider endpoints and thermal modes.

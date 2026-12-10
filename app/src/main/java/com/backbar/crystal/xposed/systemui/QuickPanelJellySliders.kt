@@ -12,6 +12,7 @@ import android.widget.AbsSeekBar
 import android.widget.SeekBar
 import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.xposed.hook.Guard
+import com.backbar.crystal.xposed.hook.field
 import com.backbar.crystal.xposed.hook.hookAll
 import com.backbar.crystal.xposed.prefs.ModulePrefs
 import java.util.WeakHashMap
@@ -49,7 +50,7 @@ internal object QuickPanelJellySliders {
         val skin=skins.getOrPut(view){ Skin() }
         val animate=view.isEnabled && ValueAnimator.areAnimatorsEnabled()
         val now=SystemClock.uptimeMillis()
-        skin.motion.update(fraction,view.isPressed && view.isEnabled,now,animate)
+        skin.motion.update(fraction,(view.isPressed || view.field("isTracking")==true) && view.isEnabled,now,animate)
         val dark=view.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK==Configuration.UI_MODE_NIGHT_YES
         val base=if(dark) 0xFF25252C.toInt() else 0xFFF0F0F4.toInt()
         val activeColor=ThumbContrast.againstThumb(view.progressTintList?.getColorForState(view.drawableState,Color.WHITE) ?: 0xFFB5C8E8.toInt())
@@ -63,6 +64,20 @@ internal object QuickPanelJellySliders {
                 if(view.isEnabled)1f else .38f,boundsTop=top,boundsBottom=bottom)
         } finally { skin.node.endRecording() }
         canvas.drawRenderNode(skin.node)
+        // Sample the real excluded-window backdrop through the moving thumb.
+        // The existing local optical thumb remains as fallback.
+        val reach=20f*d*1.3f*1.1f
+        val centerX=left+reach+(right-left-2f*reach)*
+            (if(view.layoutDirection==android.view.View.LAYOUT_DIRECTION_RTL)1f-fraction else fraction)
+        val centerY=(top+bottom)/2f
+        val stretch=(kotlin.math.abs(skin.motion.velocity)*.6f).coerceAtMost(.1f)
+        val scale=1f+.3f*skin.motion.press.coerceIn(0f,1f)
+        val tw=(40f*d*scale*(1f+stretch)).coerceAtMost(2f*minOf(centerX-left,right-centerX))
+        val th=(24f*d*scale*(1f-stretch/2f)).coerceAtMost(bottom-top)
+        if(tw>0f && th>0f && view.isEnabled) {
+            LiveControlGlass.draw(view,canvas,centerX-tw/2f,centerY-th/2f,tw,th,
+                FloatArray(8){th/2f},0x20FFFFFF,PrefKeys.SLIDERS)
+        }
         if(animate && skin.motion.moving) view.postInvalidateOnAnimation()
         return true
     }
