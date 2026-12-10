@@ -18,7 +18,7 @@ android {
         applicationId = "com.backbar.crystal"
         minSdk = 36
         targetSdk = 37
-        versionCode = 51
+        versionCode = 56
         versionName = "2.9.0-beta.4"
     }
 
