@@ -23,7 +23,7 @@ internal object GlassLight {
     fun fromAxes(axisXx: Float, axisXy: Float, axisYx: Float, axisYy: Float, out: FloatArray) {
         val lengthX = sqrt(axisXx * axisXx + axisXy * axisXy)
         val lengthY = sqrt(axisYx * axisYx + axisYy * axisYy)
-        if (lengthX < EPSILON || lengthY < EPSILON) {
+        if (!lengthX.isFinite() || !lengthY.isFinite() || lengthX < EPSILON || lengthY < EPSILON) {
             out[0] = defaultX
             out[1] = defaultY
             return
@@ -31,7 +31,7 @@ internal object GlassLight {
         val x = (axisXx * defaultX + axisXy * defaultY) / lengthX
         val y = (axisYx * defaultX + axisYy * defaultY) / lengthY
         val length = sqrt(x * x + y * y)
-        if (length < EPSILON) {
+        if (!length.isFinite() || length < EPSILON) {
             out[0] = defaultX
             out[1] = defaultY
             return

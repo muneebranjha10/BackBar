@@ -48,11 +48,12 @@ class LiquidGlassRenderer(private val resolution: Float = 1f) {
         screenScaleY: Float = 1f
     ): Boolean {
         if (!canvas.isHardwareAccelerated || frame.bitmap.isRecycled) return false
-        if (width <= 0f || height <= 0f || alpha <= 0f) return true
+        if (!RenderGeometry.valid(width, height, alpha, radii)) return false
 
         val pad = ceil(blurRadius + minOf(width, height) * 0.25f).toInt()
-        val nodeWidth = ceil((width + pad * 2) * resolution).toInt()
-        val nodeHeight = ceil((height + pad * 2) * resolution).toInt()
+        val nodeWidth = ceil((width + pad * 2f) * resolution).toInt()
+        val nodeHeight = ceil((height + pad * 2f) * resolution).toInt()
+        if (!RenderGeometry.validNode(nodeWidth, nodeHeight)) return false
 
         if (sourceBitmap !== frame.bitmap) {
             sourceBitmap = frame.bitmap
@@ -63,8 +64,9 @@ class LiquidGlassRenderer(private val resolution: Float = 1f) {
 
         node.setPosition(0, 0, nodeWidth, nodeHeight)
         val recording = node.beginRecording(nodeWidth, nodeHeight)
-        recording.drawRect(0f, 0f, nodeWidth.toFloat(), nodeHeight.toFloat(), bitmapPaint)
-        node.endRecording()
+        try {
+            recording.drawRect(0f, 0f, nodeWidth.toFloat(), nodeHeight.toFloat(), bitmapPaint)
+        } finally { node.endRecording() }
 
         LiquidGlassShader.update(
             shader,
@@ -82,12 +84,13 @@ class LiquidGlassRenderer(private val resolution: Float = 1f) {
         node.setRenderEffect(effectFor(blurRadius * resolution))
         node.alpha = alpha
 
-        canvas.save()
-        canvas.clipPath(clip)
-        canvas.translate(-pad.toFloat(), -pad.toFloat())
-        canvas.scale(1f / resolution, 1f / resolution)
-        canvas.drawRenderNode(node)
-        canvas.restore()
+        val saved = canvas.save()
+        try {
+            canvas.clipPath(clip)
+            canvas.translate(-pad.toFloat(), -pad.toFloat())
+            canvas.scale(1f / resolution, 1f / resolution)
+            canvas.drawRenderNode(node)
+        } finally { canvas.restoreToCount(saved) }
         return true
     }
 
@@ -111,18 +114,20 @@ class LiquidGlassRenderer(private val resolution: Float = 1f) {
         join: GlassJoin? = null
     ): Boolean {
         if (!canvas.isHardwareAccelerated || frame.bitmap.isRecycled) return false
-        if (width <= 0f || height <= 0f || alpha <= 0f) return true
+        if (!RenderGeometry.valid(width, height, alpha, radii)) return false
 
         val pad = ceil(minOf(width, height) * 0.25f).toInt()
-        val nodeWidth = ceil((width + pad * 2) * resolution).toInt()
-        val nodeHeight = ceil((height + pad * 2) * resolution).toInt()
+        val nodeWidth = ceil((width + pad * 2f) * resolution).toInt()
+        val nodeHeight = ceil((height + pad * 2f) * resolution).toInt()
+        if (!RenderGeometry.validNode(nodeWidth, nodeHeight)) return false
 
         node.setPosition(0, 0, nodeWidth, nodeHeight)
         val recording = node.beginRecording(nodeWidth, nodeHeight)
-        backdropMatrix(matrix, frame, screenLeft, screenTop, screenScaleX, screenScaleY, pad.toFloat(), resolution)
-        recording.concat(matrix)
-        recording.drawRenderNode(backdrop)
-        node.endRecording()
+        try {
+            backdropMatrix(matrix, frame, screenLeft, screenTop, screenScaleX, screenScaleY, pad.toFloat(), resolution)
+            recording.concat(matrix)
+            recording.drawRenderNode(backdrop)
+        } finally { node.endRecording() }
 
         LiquidGlassShader.update(
             shader,
@@ -141,12 +146,13 @@ class LiquidGlassRenderer(private val resolution: Float = 1f) {
         node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "image"))
         node.alpha = alpha
 
-        canvas.save()
-        canvas.clipPath(clip)
-        canvas.translate(-pad.toFloat(), -pad.toFloat())
-        canvas.scale(1f / resolution, 1f / resolution)
-        canvas.drawRenderNode(node)
-        canvas.restore()
+        val saved = canvas.save()
+        try {
+            canvas.clipPath(clip)
+            canvas.translate(-pad.toFloat(), -pad.toFloat())
+            canvas.scale(1f / resolution, 1f / resolution)
+            canvas.drawRenderNode(node)
+        } finally { canvas.restoreToCount(saved) }
         return true
     }
 
@@ -164,20 +170,22 @@ class LiquidGlassRenderer(private val resolution: Float = 1f) {
         blurRadius: Float = 0f
     ): Boolean {
         if (!canvas.isHardwareAccelerated) return false
-        if (width <= 0f || height <= 0f || alpha <= 0f) return true
+        if (!RenderGeometry.valid(width, height, alpha, radii)) return false
 
         val pad = ceil(blurRadius + minOf(width, height) * 0.25f).toInt()
-        val nodeWidth = ceil((width + pad * 2) * resolution).toInt()
-        val nodeHeight = ceil((height + pad * 2) * resolution).toInt()
+        val nodeWidth = ceil((width + pad * 2f) * resolution).toInt()
+        val nodeHeight = ceil((height + pad * 2f) * resolution).toInt()
+        if (!RenderGeometry.validNode(nodeWidth, nodeHeight)) return false
 
         node.setPosition(0, 0, nodeWidth, nodeHeight)
         val recording = node.beginRecording(nodeWidth, nodeHeight)
-        matrix.set(sourceMatrix)
-        matrix.postTranslate(pad.toFloat(), pad.toFloat())
-        matrix.postScale(resolution, resolution)
-        recording.concat(matrix)
-        recording.drawRenderNode(source)
-        node.endRecording()
+        try {
+            matrix.set(sourceMatrix)
+            matrix.postTranslate(pad.toFloat(), pad.toFloat())
+            matrix.postScale(resolution, resolution)
+            recording.concat(matrix)
+            recording.drawRenderNode(source)
+        } finally { node.endRecording() }
 
         LiquidGlassShader.update(
             shader,
@@ -195,12 +203,13 @@ class LiquidGlassRenderer(private val resolution: Float = 1f) {
         node.setRenderEffect(effectFor(blurRadius * resolution))
         node.alpha = alpha
 
-        canvas.save()
-        canvas.clipPath(clip)
-        canvas.translate(-pad.toFloat(), -pad.toFloat())
-        canvas.scale(1f / resolution, 1f / resolution)
-        canvas.drawRenderNode(node)
-        canvas.restore()
+        val saved = canvas.save()
+        try {
+            canvas.clipPath(clip)
+            canvas.translate(-pad.toFloat(), -pad.toFloat())
+            canvas.scale(1f / resolution, 1f / resolution)
+            canvas.drawRenderNode(node)
+        } finally { canvas.restoreToCount(saved) }
         return true
     }
 
@@ -224,7 +233,7 @@ class LiquidGlassRenderer(private val resolution: Float = 1f) {
         join: GlassJoin? = null
     ): Boolean {
         if (!canvas.isHardwareAccelerated || backdrop.isRecycled) return false
-        if (width <= 0f || height <= 0f || alpha <= 0f) return true
+        if (!RenderGeometry.valid(width, height, alpha, radii)) return false
 
         val bitmapShader = directShader?.takeIf { directBitmap === backdrop }
             ?: BitmapShader(backdrop, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {

@@ -72,6 +72,20 @@ object LiquidGlassShader {
             float bend = band * band * band;
             if (crystal > 0.5) bend = band * band;
             float2 offset = -normal * refraction * bend;
+            // Appndroid Store 2.1.0 (IQ200Y, GPL-3.0) optical-lens concept,
+            // adapted to this renderer's local coordinates and rounded shapes.
+            // A small convex core complements the existing edge-only lens.
+            // Avoid shifting joined shapes or overlay-only surfaces.
+            if (crystal > 0.5 && join < 0.5 && overlay < 0.5) {
+                float2 radial = coord - origin - size * 0.5;
+                float2 halfSize = max(size * 0.5, float2(1.0));
+                float2 normalized = radial / halfSize;
+                float core = clamp(1.0 - dot(normalized, normalized), 0.0, 1.0);
+                float2 coreOffset = -radial * core * 0.10;
+                float limit = min(refraction * 0.25, 3.0);
+                coreOffset *= min(1.0, max(limit, 0.0) / max(length(coreOffset), 0.0001));
+                offset += coreOffset * (1.0 - band);
+            }
             float rimBand = smoothstep(-rimWidth, 0.0, d);
             float light = clamp(dot(normal, lightDir), 0.0, 1.0);
             float shade = clamp(dot(normal, normalize(float2(0.5, 0.85))), 0.0, 1.0);
@@ -95,6 +109,14 @@ object LiquidGlassShader {
 
             half lit = half(clamp(rim * rimBand * (0.18 + 0.5 * light) + reflection * bend * 0.12 * light, 0.0, 1.0));
             half dark = half(clamp(shadow * bend * 0.06 * shade, 0.0, 1.0));
+            // Preserve edge readability on white and black backdrops without
+            // temporal sampling or an additional texture read.
+            if (crystal > 0.5) {
+                float luminance = clamp(float(luma) / max(float(color.a), 0.01), 0.0, 1.0);
+                float bright = smoothstep(0.55, 0.95, luminance);
+                lit *= half(1.0 - 0.35 * bright);
+                dark = max(dark, half(clamp(rim * rimBand * bright * 0.075, 0.0, 0.12)));
+            }
             color.rgb += half3(lit);
             color.rgb -= half3(dark * color.a);
             color.a = clamp(max(color.a, lit + dark), 0.0, 1.0);

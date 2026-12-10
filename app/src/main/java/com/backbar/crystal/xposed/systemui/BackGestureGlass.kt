@@ -111,6 +111,11 @@ object BackGestureGlass {
         val leftPanel = panel.field("isLeftPanel") == true
         val left = if (leftPanel) start else panel.width - end
         val right = if (leftPanel) end else panel.width - start
+        if (!left.isFinite() || !right.isFinite() || !top.isFinite() || !bottom.isFinite() ||
+            right <= left || bottom <= top) {
+            ComposeLiquidGlass.stopCrystalView(panel)
+            return false
+        }
         val edgeRadius = edge * scale
         val farRadius = far * scale
         val startRadius = if (leftPanel) edgeRadius else farRadius
