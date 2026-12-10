@@ -112,7 +112,7 @@ internal object ScopedCrystalControls {
                 if(view is ImageView) PrefKeys.TILES else PrefKeys.BUTTONS)
             if(!live) GlassRim.draw(canvas,b,corners,d,if(view.isPressed)1f else .8f,
                 sheen=true,rim=if(bright>.7f)1.1f else 1.65f,reflection=if(bright>.7f).55f else 1.4f)
-            if(known.put(view,true)==null) com.backbar.crystal.xposed.hook.HookEnv.log("ScopedCrystalControls: ${if(view is ImageView) "image" else "action"} rendered; live=$live")
+            if(known.put(view,true)==null && known.size<=8) com.backbar.crystal.xposed.hook.HookEnv.log("ScopedCrystalControls: ${if(view is ImageView) "image" else "action"} rendered; live=$live")
         } finally { canvas.restoreToCount(saved) }
     }
     fun refresh() { main.post {

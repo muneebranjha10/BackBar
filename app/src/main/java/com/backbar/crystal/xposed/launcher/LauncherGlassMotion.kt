@@ -43,6 +43,7 @@ internal object LauncherGlassMotion {
     private val skins=WeakHashMap<ViewGroup,Skin>()
     private val main=Handler(Looper.getMainLooper())
     private val blurHook=ThreadLocal<Boolean>()
+    private var indicatorReported=false
     private fun active(key:String)=ModulePrefs.boolean(PrefKeys.ENABLED,false) && ModulePrefs.boolean(key,false)
     fun install() {
         var count=0
@@ -128,8 +129,7 @@ internal object LauncherGlassMotion {
         try{
             val source=wallpaper.get()?.call("getBlurImageView") as? ImageView
             val live=if(source!=null) Guard.run("LauncherGlassMotion.wallpaper",false){
-                // Keep native marker visible: overlay only the optical rim after children.
-                false
+                renderWallpaper(v,c,skin,source,x,y,width,height,r)
             }else false
             if(!live){
                 skin.paint.color=if((v.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES)
@@ -140,6 +140,7 @@ internal object LauncherGlassMotion {
             }
         }finally{c.restoreToCount(saved)}
         if(skin.velocity!=0f || skin.x!=goal)v.postInvalidateOnAnimation()
+        if(!indicatorReported){indicatorReported=true;HookEnv.log("LauncherGlassMotion: active indicator rendered") }
         // Native children, markers, accessibility and click targets draw next.
     }
     private fun renderWallpaper(v:ViewGroup,c:Canvas,skin:Skin,source:ImageView,

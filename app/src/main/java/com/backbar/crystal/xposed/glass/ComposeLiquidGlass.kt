@@ -433,8 +433,30 @@ object ComposeLiquidGlass : BackdropClient {
             light[1] = GlassLight.defaultY
         }
 
+        // Crystal Compose controls use only a known, non-secure SystemUI
+        // root that can be excluded from its own backdrop. The older
+        // non-crystal Compose paths retain their existing behavior.
+        val crystalRoot=if(style.crystal) {
+            val owner=composeOwner(coordinator) ?: return false
+            val root=owner.rootView
+            val lp=root.layoutParams as? WindowManager.LayoutParams ?: return false
+            val km=owner.context.getSystemService(android.app.KeyguardManager::class.java) ?: return false
+            if(!owner.isAttachedToWindow || !owner.isShown || owner.display?.displayId!=0 ||
+                lp.type<WindowManager.LayoutParams.FIRST_SYSTEM_WINDOW ||
+                lp.flags and WindowManager.LayoutParams.FLAG_SECURE!=0 || km.isKeyguardLocked ||
+                !left.isFinite() || !top.isFinite() || !right.isFinite() || !bottom.isFinite() ||
+                scaleX<=0f || scaleY<=0f || axisX==null || axisY==null ||
+                abs(Float.fromBits(axisX.toInt())-top)>.5f ||
+                abs(Float.fromBits((axisY ushr 32).toInt())-left)>.5f)return false
+            ensureExcluded(root)
+            if(!synchronized(excluded){excluded.any{it.root.get()===root && it.surface.isValid}})return false
+            owner.display?.let{display=it.displayId;displayRefreshRate=it.refreshRate}
+            root
+        } else null
+
         val surface = synchronized(surfaces) {
             surfaces.getOrPut(node) { GlassSurface() }.also {
+                it.crystal=style.crystal
                 val now = SystemClock.uptimeMillis()
                 it.rect.set(
                     floor(minOf(left, right)).toInt(),
@@ -462,6 +484,9 @@ object ComposeLiquidGlass : BackdropClient {
         composeOwner(coordinator)?.let { watch(it) }
 
         val current = frameFor(surface) ?: return false
+        if(style.crystal && (surface.root?.get()!==crystalRoot || current.bitmap.isRecycled ||
+            SystemClock.uptimeMillis()-current.capturedAt !in 0L..CRYSTAL_MAX_FRAME_AGE_MS ||
+            !current.screenRect.contains(surface.rect)))return false
         val canvas = ComposeToolkit.nativeCanvas(drawScope) ?: return false
         val segment = clip(width, height, surface.path(key)) ?: return false
 
@@ -667,6 +692,14 @@ object ComposeLiquidGlass : BackdropClient {
         }
         frameCount++
         frameState?.call("setIntValue", frameCount)
+        // Native host draw nodes do not always observe the same snapshot
+        // state. Explicitly invalidate only active, same-root crystal nodes.
+        val crystalNodes=synchronized(surfaces){
+            surfaces.entries.filter{(key,value)->key !is View && value.crystal &&
+                value.root?.get()===root && SystemClock.uptimeMillis()-value.lastDrawn<=staleMs()}
+                .map{it.key}
+        }
+        crystalNodes.forEach { ComposeToolkit.invalidateDraw(it) }
 
         val now = SystemClock.uptimeMillis()
         if (lastFrameAt > 0L) frameInterval = now - lastFrameAt
