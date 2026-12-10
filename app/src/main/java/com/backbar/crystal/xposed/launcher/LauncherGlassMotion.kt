@@ -68,10 +68,11 @@ internal object LauncherGlassMotion {
         count+=ViewGroup::class.java.hookAll("dispatchDraw") { chain ->
             val v=chain.thisObject as? ViewGroup
             val c=chain.args.firstOrNull() as? Canvas
+            val result=chain.proceed()
             if(v!=null && c!=null && v.javaClass.name==INDICATOR && active(PrefKeys.LAUNCHER_INDICATOR)) {
                 Guard.run("LauncherGlassMotion.indicator",Unit) { draw(v,c) }
             }
-            chain.proceed()
+            result
         }
         ModulePrefs.addListener {
             main.post { skins.keys.toList().forEach{it.invalidate()} }
@@ -127,13 +128,15 @@ internal object LauncherGlassMotion {
         try{
             val source=wallpaper.get()?.call("getBlurImageView") as? ImageView
             val live=if(source!=null) Guard.run("LauncherGlassMotion.wallpaper",false){
-                renderWallpaper(v,c,skin,source,x,y,width,height,r)
+                // Keep native marker visible: overlay only the optical rim after children.
+                false
             }else false
             if(!live){
                 skin.paint.color=if((v.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES)
                     0x407E9DBB else 0x402F4058
+                // The native dots and Finder graphics remain untouched.
                 c.drawRoundRect(skin.rect,r,r,skin.paint)
-                GlassRim.draw(c,skin.rect,FloatArray(8){r},d,.9f)
+                GlassRim.draw(c,skin.rect,FloatArray(8){r},d,1f,rim=2f,reflection=1.5f)
             }
         }finally{c.restoreToCount(saved)}
         if(skin.velocity!=0f || skin.x!=goal)v.postInvalidateOnAnimation()

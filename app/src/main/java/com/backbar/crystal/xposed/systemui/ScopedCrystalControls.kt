@@ -30,7 +30,7 @@ internal object ScopedCrystalControls {
     private fun enabled(key:String)=GlassConfig.enabled && ModulePrefs.boolean(key,false)
 
     fun install():Int {
-        var count=View::class.java.hookAll("draw") { chain ->
+        var count=ImageView::class.java.hookAll("onDraw") { chain ->
             val result=chain.proceed()
             val view=chain.thisObject as? ImageView
             val canvas=chain.args.firstOrNull() as? Canvas
@@ -77,7 +77,7 @@ internal object ScopedCrystalControls {
         repeat(7) {
             val root=ancestor ?: return false
             if(isA(root,CLIP)) {
-                if(root.field("mShareChip")===view || root.field("mRemoteCopyChip")===view)return true
+                if(root.field("mShareChip")===view || root.field("mRemoteCopyChip")===view || root.field("mActionContainerBackground")===view)return true
                 val container=root.field("mActionContainer") as? ViewGroup ?: return false
                 // Immediate action children only, not the preview subtree.
                 return view.parent===container && view.isClickable
@@ -87,28 +87,32 @@ internal object ScopedCrystalControls {
         return false
     }
     private fun decorate(view:View,canvas:Canvas,shape:GradientDrawable?) {
-        if(shape==null || !canvas.isHardwareAccelerated || !view.isShown || !view.isEnabled)return
+        if(!canvas.isHardwareAccelerated || !view.isShown || !view.isEnabled)return
         val d=view.resources.displayMetrics.density
-        val b=if(view is ImageView) RectF(0f,0f,view.width.toFloat(),view.height.toFloat()) else RectF(shape.bounds)
+        val b=if(view is ImageView || shape==null || shape.bounds.isEmpty) RectF(0f,0f,view.width.toFloat(),view.height.toFloat()) else RectF(shape.bounds)
         if(b.isEmpty || b.width()<12*d || b.height()<12*d || !d.isFinite() || d<=0f)return
         if(b.left<0f || b.top<0f || b.right>view.width || b.bottom>view.height)return
-        val radius=if(shape.shape==GradientDrawable.OVAL) minOf(b.width(),b.height())/2f else shape.cornerRadius
-        val corners=if(shape.shape==GradientDrawable.OVAL) FloatArray(8){radius}
-            else shape.cornerRadii?.takeIf{it.size==8}?.copyOf() ?: FloatArray(8){radius}
+        val outline=android.graphics.Outline()
+        view.outlineProvider?.getOutline(view,outline)
+        val nativeRadius=outline.radius.takeIf{it.isFinite() && it>0f}
+        val radius=if(shape?.shape==GradientDrawable.OVAL) minOf(b.width(),b.height())/2f
+            else shape?.cornerRadius?.takeIf{it>0f} ?: nativeRadius ?: minOf(b.width(),b.height())/2f
+        val corners=if(shape?.shape==GradientDrawable.OVAL) FloatArray(8){radius}
+            else shape?.cornerRadii?.takeIf{it.size==8}?.copyOf() ?: FloatArray(8){radius}
         if(corners.any{!it.isFinite() || it<0f} || corners.all{it==0f})return
         val maxRadius=minOf(b.width(),b.height())/2f
         for(i in corners.indices)corners[i]=corners[i].coerceAtMost(maxRadius)
         val saved=canvas.save()
         try {
             canvas.clipRect(b)
-            val color=shape.color?.getColorForState(view.drawableState,shape.color?.defaultColor ?: Color.GRAY) ?: Color.GRAY
+            val color=shape?.color?.getColorForState(view.drawableState,shape.color?.defaultColor ?: Color.GRAY) ?: (view as? ImageView)?.imageTintList?.getColorForState(view.drawableState,Color.GRAY) ?: Color.GRAY
             val bright=(Color.red(color)*.2126f+Color.green(color)*.7152f+Color.blue(color)*.0722f)/255f
             val tint=Color.argb(if(view is ImageView)150 else 75,Color.red(color),Color.green(color),Color.blue(color))
             val live=LiveControlGlass.draw(view,canvas,b.left,b.top,b.width(),b.height(),corners,tint,
                 if(view is ImageView) PrefKeys.TILES else PrefKeys.BUTTONS)
             if(!live) GlassRim.draw(canvas,b,corners,d,if(view.isPressed)1f else .8f,
                 sheen=true,rim=if(bright>.7f)1.1f else 1.65f,reflection=if(bright>.7f).55f else 1.4f)
-            known[view]=true
+            if(known.put(view,true)==null) com.backbar.crystal.xposed.hook.HookEnv.log("ScopedCrystalControls: ${if(view is ImageView) "image" else "action"} rendered; live=$live")
         } finally { canvas.restoreToCount(saved) }
     }
     fun refresh() { main.post {

@@ -28,7 +28,7 @@ class PrefsChangeNotifier(context: Context) {
         } catch (_: Throwable) {
         }
         val snapshot = PrefsSnapshot.of(prefs.all, key)
-        ReportContract.APP_SCOPES.forEach { target ->
+        PrefsContract.SCOPE.forEach { target ->
             try {
                 appContext.sendBroadcast(Intent(PrefsContract.ACTION_CHANGED).setPackage(target).putExtras(snapshot))
             } catch (_: Throwable) {

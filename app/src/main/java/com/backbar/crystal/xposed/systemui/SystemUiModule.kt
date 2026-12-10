@@ -24,6 +24,7 @@ object SystemUiModule {
         "NativeCrystalSwitch" to { NativeCrystalSwitch.install(quickPanelDetails = true) { GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false) } },
         "QuickPanelComposeSwitch" to QuickPanelComposeSwitch::install,
         "QuickPanelJellySliders" to QuickPanelJellySliders::install,
+        "ComposeQuickPanelGlass" to ComposeQuickPanelGlass::install,
         "ScopedCrystalControls" to ScopedCrystalControls::install
     )
 
@@ -35,6 +36,7 @@ object SystemUiModule {
         NativeCrystalSwitch::refresh,
         QuickPanelComposeSwitch::refresh,
         QuickPanelJellySliders::refresh,
+        ComposeQuickPanelGlass::refresh,
         ScopedCrystalControls::refresh
     )
 
@@ -67,6 +69,11 @@ object SystemUiModule {
             }
         }
         HookEnv.owner = ""
+        fun reportPreview() {
+            HookEnv.log("Preview settings: master=${GlassConfig.enabled}, sliders=${ModulePrefs.boolean(PrefKeys.QS_JELLY_SLIDERS,false)}, tiles=${ModulePrefs.boolean(PrefKeys.QS_CRYSTAL_TILES,false)}, clipboard=${ModulePrefs.boolean(PrefKeys.CLIPBOARD_CRYSTAL,false)}")
+        }
+        reportPreview()
+        ModulePrefs.addListener { reportPreview() }
         CapturePacing.start(::refreshAll)
         WindowBlurState.start(ShadeGlass::onBlurChanged)
         startReporter()

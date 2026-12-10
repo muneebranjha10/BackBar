@@ -85,6 +85,18 @@ class SettingsViewModel(
         requestHookReport()
     }
 
+    fun enablePreviewEffects() {
+        viewModelScope.launch {
+            if(uiState.value.status.safeMode)return@launch
+            for(toggle in listOf(GlassToggle.ENABLED, GlassToggle.QS_JELLY_SLIDERS,
+                GlassToggle.QS_CRYSTAL_TILES, GlassToggle.CLIPBOARD_CRYSTAL,
+                GlassToggle.RECENTS_BLUR, GlassToggle.LAUNCHER_INDICATOR)) {
+                setToggle(toggle,true)
+            }
+            requestHookReport()
+        }
+    }
+
     fun onToggle(toggle: GlassToggle, enabled: Boolean) {
         viewModelScope.launch { setToggle(toggle, enabled) }
     }

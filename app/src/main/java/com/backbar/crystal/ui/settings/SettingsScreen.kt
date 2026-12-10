@@ -57,7 +57,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         title = { Text("Best Liquid Glass settings") },
         text = {
             Column {
-                Text("Choose a material. Applies the balanced 60 FPS profile and replaces style overrides. Experimental controls stay at their current settings; PIN stays off.")
+                Text("Choose a material. Applies the balanced 60 FPS profile and replaces style overrides. Use Enable all 3.0 effects to activate preview controls. PIN stays off.")
                 GlassPreset.entries.forEach { preset ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = selectedPreset == preset, onClick = { selectedPreset = preset })
@@ -112,6 +112,20 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             RootedMenuRow("Liquid Glass appearance", "Clear to Tinted · all supported effects",
                 R.drawable.ic_section_glass, onOpen = {
                     context.startActivity(Intent(context, GlassAppearanceActivity::class.java))
+                })
+        }
+        item(key = "activate_preview") {
+            val preview = listOf(GlassToggle.QS_JELLY_SLIDERS, GlassToggle.QS_CRYSTAL_TILES,
+                GlassToggle.CLIPBOARD_CRYSTAL, GlassToggle.RECENTS_BLUR, GlassToggle.LAUNCHER_INDICATOR)
+            RootedMenuRow("Enable all 3.0 effects",
+                "Experimental · ${preview.count { state.settings.isOn(it) }}/5 enabled · reopen SystemUI and One UI Home",
+                R.drawable.ic_section_glass, onOpen = {
+                    if(state.status.safeMode) {
+                        Toast.makeText(context,"Exit module safe mode first",Toast.LENGTH_LONG).show()
+                    } else {
+                        viewModel.enablePreviewEffects()
+                        Toast.makeText(context,"Preview settings requested. Restart SystemUI and One UI Home.",Toast.LENGTH_LONG).show()
+                    }
                 })
         }
         item(key = "surface_heading") { SectionLabel("SYSTEM EFFECTS") }

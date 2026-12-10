@@ -54,7 +54,7 @@ internal object QuickPanelJellySliders {
 
     private fun active() = GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.QS_JELLY_SLIDERS,false)
 
-    fun install(): Int = AbsSeekBar::class.java.hookAll("drawThumb") { chain ->
+    fun install(): Int = AbsSeekBar::class.java.hookAll("onDraw") { chain ->
         val view = chain.thisObject as? SeekBar
         val canvas = chain.args.firstOrNull() as? Canvas
         if (view == null || canvas == null || view.javaClass.name !in supported)
@@ -63,10 +63,10 @@ internal object QuickPanelJellySliders {
             if (skins.containsKey(view)) ComposeLiquidGlass.stopCrystalView(view)
             return@hookAll chain.proceed()
         }
-        // The entire native track, including its icons, thresholds, warning
-        // colors and tick marks, has already been drawn by AbsSeekBar.onDraw.
-        if (Guard.run("QuickPanelJellySliders.nativeThumb",false) { render(view,canvas) }) null
-        else chain.proceed()
+        // Stock always draws, even on an unsupported or failed lens.
+        val result=chain.proceed()
+        Guard.run("QuickPanelJellySliders.nativeThumb",false) { render(view,canvas) }
+        result
     }
 
     private fun render(view: SeekBar, canvas: Canvas): Boolean {
@@ -113,7 +113,7 @@ internal object QuickPanelJellySliders {
         GlassRim.draw(canvas,skin.rect,skin.rim,d,1f,sheen=true,rim=1.6f,reflection=1.45f)
         if(animate && skin.motion.moving)view.postInvalidateOnAnimation()
         val key=view.javaClass.name+if(live) ":live" else ":local"
-        if(reported.add(key))Log.i("LiquidBarSlider","$key native geometry glass rendered")
+        if(reported.add(key))com.backbar.crystal.xposed.hook.HookEnv.log("LiquidBarSlider: $key native geometry glass rendered")
         return true
     }
 

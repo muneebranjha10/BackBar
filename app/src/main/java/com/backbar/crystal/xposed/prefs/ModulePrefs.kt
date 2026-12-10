@@ -47,6 +47,14 @@ object ModulePrefs {
         }
         snapshot = dataDir?.let(::PrefsSnapshotFile)
         seed()
+        // Refresh the cached startup values from the authoritative remote store.
+        runCatching { prefs?.all }.getOrNull()?.let { values ->
+            values.forEach { (key,value) ->
+                val entry=Optional.ofNullable(value)
+                overrides[key]=entry
+                dispatched[key]=entry
+            }
+        }
         prefs?.registerOnSharedPreferenceChangeListener(changeListener)
         attachObserver()
     }
@@ -94,11 +102,12 @@ object ModulePrefs {
             }
             return
         }
+        listenForBroadcasts(context)
         try {
             context.contentResolver.registerContentObserver(PrefsContract.CHANGED_URI, true, observer)
             worker.execute { Guard.run(PROVIDER_TAG, Unit) { readProvider(null) } }
         } catch (_: SecurityException) {
-            listenForBroadcasts(context)
+            HookEnv.log("Preference observer denied; signed broadcast and remote channels remain active")
         } catch (throwable: Throwable) {
             HookEnv.log("Preference change channel unavailable", throwable)
         }
@@ -144,7 +153,12 @@ object ModulePrefs {
 
     private fun onRemoteChange(key: String?) {
         if (key == null) {
-            readProvider(null)
+            val values=try { prefs?.all ?: return } catch (_: Throwable) { return }
+            var changed=false
+            values.forEach { (name,value) ->
+                if(store(name,Optional.ofNullable(value),dispatched[name])) changed=true
+            }
+            if(changed) { persist(true); dispatch(null) }
             return
         }
         // Do not interpret a temporary remote-service error as a removed key.
