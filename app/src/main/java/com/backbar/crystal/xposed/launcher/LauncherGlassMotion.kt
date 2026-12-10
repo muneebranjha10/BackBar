@@ -42,15 +42,20 @@ internal object LauncherGlassMotion {
     private var wallpaper=WeakReference<View>(null)
     private val skins=WeakHashMap<ViewGroup,Skin>()
     private val main=Handler(Looper.getMainLooper())
+    private val blurHook=ThreadLocal<Boolean>()
     private fun active(key:String)=ModulePrefs.boolean(PrefKeys.ENABLED,false) && ModulePrefs.boolean(key,false)
     fun install() {
         var count=0
         for(name in listOf("com.honeyspace.sdk.RecentScreen","com.honeyspace.sdk.RecentScreen\$Transition")) {
             count+=HookEnv.findClass(name).hookAll("getBlurFactor") { chain ->
-                val result=chain.proceed()
-                val value=result as? Float
-                if(active(PrefKeys.RECENTS_BLUR) && value!=null && value.isFinite() && value in 0f..1f)
-                    (value*1.28f).coerceAtMost(1f) else result
+                if(blurHook.get()==true) return@hookAll chain.proceed()
+                blurHook.set(true)
+                try {
+                    val result=chain.proceed()
+                    val value=result as? Float
+                    if(active(PrefKeys.RECENTS_BLUR) && value!=null && value.isFinite() && value in 0f..1f)
+                        (value*1.28f).coerceAtMost(1f) else result
+                }finally{blurHook.remove()}
             }
         }
         val manager=HookEnv.findClass("g4.g")

@@ -81,5 +81,10 @@ internal object QuickPanelJellySliders {
         if(animate && skin.motion.moving) view.postInvalidateOnAnimation()
         return true
     }
-    fun refresh() { main.post { skins.keys.toList().forEach { it.invalidate() } } }
+    fun refresh() { main.post {
+        skins.keys.toList().forEach {
+            com.backbar.crystal.xposed.glass.ComposeLiquidGlass.stopCrystalView(it)
+            it.invalidate()
+        }
+    } }
 }

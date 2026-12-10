@@ -2,6 +2,7 @@ package com.backbar.crystal.xposed.systemui
 
 import android.app.KeyguardManager
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.view.View
 import android.view.WindowManager
 import com.backbar.crystal.xposed.glass.ComposeLiquidGlass
@@ -28,6 +29,19 @@ internal object LiveControlGlass {
         }
         if (!x.isFinite() || !y.isFinite() || !w.isFinite() || !h.isFinite() ||
             w<=0f || h<=0f || radii.size!=8 || radii.any{!it.isFinite()}) return false
+        // The current View capture mapping assumes a unit-scale, unrotated
+        // window transform. During an OEM scale/rotation transition, fall back
+        // instead of refracting a mismatched region.
+        val transform=Matrix()
+        view.transformMatrixToGlobal(transform)
+        val axes=floatArrayOf(1f,0f,0f,1f)
+        transform.mapVectors(axes)
+        if(axes.any{!it.isFinite()} || kotlin.math.abs(axes[0]-1f)>.015f ||
+            kotlin.math.abs(axes[1])>.015f || kotlin.math.abs(axes[2])>.015f ||
+            kotlin.math.abs(axes[3]-1f)>.015f) {
+            ComposeLiquidGlass.stopCrystalView(view)
+            return false
+        }
         return Guard.run("LiveControlGlass.draw",false) {
             val style=GlassConfig.surface(surface).style.copy(crystal=true,overlay=false)
             // Stable cropped live frame, excluding its own window. No full-display
