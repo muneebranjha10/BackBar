@@ -30,6 +30,9 @@ object GlassPrefMapper {
         GlassToggle.SEARCH_BARS -> PrefKeys.SEARCH_BARS
         GlassToggle.CRYSTAL_PIN_SURFACES -> PrefKeys.CRYSTAL_PIN_SURFACES
         GlassToggle.CRYSTAL_LOCKSCREEN_CARDS -> PrefKeys.CRYSTAL_LOCKSCREEN_CARDS
+        GlassToggle.QS_JELLY_SLIDERS -> PrefKeys.QS_JELLY_SLIDERS
+        GlassToggle.QS_CRYSTAL_TILES -> PrefKeys.QS_CRYSTAL_TILES
+        GlassToggle.CLIPBOARD_CRYSTAL -> PrefKeys.CLIPBOARD_CRYSTAL
         GlassToggle.SLIDERS -> PrefKeys.SLIDERS
         GlassToggle.BUTTONS -> PrefKeys.BUTTONS
         GlassToggle.VOLUME_PANEL -> PrefKeys.VOLUME_PANEL
@@ -52,6 +55,7 @@ object GlassPrefMapper {
     fun default(toggle: GlassToggle): Boolean = when (toggle) {
         GlassToggle.ENABLED -> PrefKeys.DEFAULT_ENABLED
         GlassToggle.SWITCH_SINGLE_TAP -> true
+        GlassToggle.QS_JELLY_SLIDERS, GlassToggle.QS_CRYSTAL_TILES, GlassToggle.CLIPBOARD_CRYSTAL -> false
         GlassToggle.CRYSTAL_PIN_SURFACES, GlassToggle.CRYSTAL_LOCKSCREEN_CARDS -> false
         GlassToggle.SEARCH_BARS, GlassToggle.SWITCH_COLOR_GREEN, GlassToggle.SWITCHES, GlassToggle.LAUNCHER_POPUP, GlassToggle.NOTIFICATIONS,
         GlassToggle.SHADE_BACKGROUND, GlassToggle.INSTALLER_DIALOGS -> false

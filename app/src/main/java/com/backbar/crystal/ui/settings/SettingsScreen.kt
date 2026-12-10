@@ -116,6 +116,21 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SWITCHES), enabled,
                 { viewModel.onToggle(GlassToggle.SWITCHES, it) }, onOpenStatus)
         }
+        item(key = "qs_jelly_preview") {
+            RootedMenuRow("Jelly Quick Panel sliders", "Experimental · Samsung brightness and volume",
+                R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.QS_JELLY_SLIDERS), enabled,
+                { viewModel.onToggle(GlassToggle.QS_JELLY_SLIDERS, it) })
+        }
+        item(key = "qs_tiles_preview") {
+            RootedMenuRow("Crystal Quick Panel tiles", "Experimental · native tile edge reflections",
+                R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.QS_CRYSTAL_TILES), enabled,
+                { viewModel.onToggle(GlassToggle.QS_CRYSTAL_TILES, it) })
+        }
+        item(key = "clipboard_preview") {
+            RootedMenuRow("Clipboard Liquid Glass", "Experimental · SystemUI action chips only",
+                R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.CLIPBOARD_CRYSTAL), enabled,
+                { viewModel.onToggle(GlassToggle.CLIPBOARD_CRYSTAL, it) })
+        }
         item(key = "switch_color") {
             val green = state.settings.isOn(GlassToggle.SWITCH_COLOR_GREEN)
             GlassContainer(Panel, Modifier.fillMaxWidth(), exportForControls = false) {
