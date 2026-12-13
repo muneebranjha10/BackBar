@@ -3,8 +3,10 @@ package com.backbar.crystal.xposed
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.apps.AppModule
 import com.backbar.crystal.xposed.apps.SearchBarGlass
+import com.backbar.crystal.xposed.apps.TextToolbarGlass
 import com.backbar.crystal.xposed.apps.DisplayGlassPreference
 import com.backbar.crystal.xposed.launcher.LauncherPopupGlass
+import com.backbar.crystal.xposed.launcher.RecentsBlur
 import com.backbar.crystal.xposed.systemui.SystemUiModule
 import com.backbar.crystal.xposed.systemui.NativeCrystalSwitch
 import com.backbar.crystal.data.source.PrefKeys
@@ -46,6 +48,7 @@ class ModuleMain : XposedModule() {
                 }
                 ModulePrefs.addListener { NativeCrystalSwitch.refresh() }
                 SearchBarGlass.install()
+                TextToolbarGlass.install()
                 DisplayGlassPreference.install()
                 HookEnv.log("LiquidBarSwitch Settings: $hooks draw hooks; preferences initialized")
                 android.util.Log.i("LiquidBarSwitch", "Settings installed $hooks hooks; master=" + ModulePrefs.boolean(PrefKeys.ENABLED, false) + ", switches=" + ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false))
@@ -73,6 +76,7 @@ class ModuleMain : XposedModule() {
                 HookEnv.init(this, param.classLoader)
                 ModulePrefs.init(this, param.applicationInfo?.deviceProtectedDataDir)
                 SearchBarGlass.install()
+                TextToolbarGlass.install()
                 NativeCrystalSwitch.install(discoverSettingsViews = true, useOriginalCompose = false) {
                     ModulePrefs.boolean(PrefKeys.ENABLED,false) && ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES,false)
                 }
@@ -89,7 +93,9 @@ class ModuleMain : XposedModule() {
                 if (!LauncherPopupGlass.claim()) return
                 HookEnv.init(this, param.classLoader)
                 LauncherPopupGlass.start(param.applicationInfo)
+                RecentsBlur.install()
                 SearchBarGlass.install()
+                TextToolbarGlass.install()
                 NativeCrystalSwitch.install(discoverSettingsViews = true, useOriginalCompose = false) {
                     ModulePrefs.boolean(PrefKeys.ENABLED, false) &&
                         ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false)

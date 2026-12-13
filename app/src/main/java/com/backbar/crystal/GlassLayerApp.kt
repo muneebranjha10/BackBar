@@ -23,6 +23,13 @@ class GlassLayerApp : Application() {
 
     @Synchronized
     private fun prepare(): AppContainer = current ?: AppContainer(this).also { created ->
+        // Remove retired animation data from older installations without resetting other settings.
+        if (PrefsStorage.isUnlocked(this)) {
+            PrefsStorage.of(this).edit().remove("face_auth_animation").apply()
+            listOf("face_scan_reference.webp", "face_scan_reference.webp.bak", "face_scan_reference.webp.new").forEach { name ->
+                runCatching { java.io.File(noBackupFilesDir, name).delete() }
+            }
+        }
         prefsNotifier = PrefsChangeNotifier(this).also { it.start() }
         current = created
     }

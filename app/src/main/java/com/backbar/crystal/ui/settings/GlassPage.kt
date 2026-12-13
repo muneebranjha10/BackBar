@@ -74,7 +74,7 @@ enum class GlassPage(
         GlassToggle.NOTIFICATIONS,
         GlassSurface.NOTIFICATIONS,
         true,
-        emptyList(),
+        listOf(GlassLevel.NOTIFICATION_TINT, GlassLevel.HEADS_UP_TINT),
         listOf(StyleParam.REFRACTION, StyleParam.REFLECTION, StyleParam.RIM, StyleParam.SHADOW)
     ),
     HEADS_UP(
@@ -205,7 +205,7 @@ enum class GlassPage(
         GlassToggle.DIALOGS,
         GlassSurface.DIALOGS,
         true,
-        listOf(GlassLevel.DIALOG_TINT, GlassLevel.DIALOG_BUTTON_TINT, GlassLevel.DIALOG_ACCENT_TINT, GlassLevel.DIALOG_ACTIVE_TINT)
+        listOf(GlassLevel.DIALOG_TINT)
     ),
     BUTTONS(
         R.string.mod_buttons,

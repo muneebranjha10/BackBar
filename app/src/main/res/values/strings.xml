@@ -115,8 +115,8 @@
     <string name="mod_media">Media player</string>
     <string name="mod_media_summary">Glass media card</string>
     <string name="page_media_title">Media player</string>
-    <string name="mod_notifications">Notification crystal glass</string>
-    <string name="mod_notifications_summary">Crystal notification cards and heads-up banners</string>
+    <string name="mod_notifications">Liquid notification glass</string>
+    <string name="mod_notifications_summary">Smoked liquid notification cards and heads-up banners</string>
     <string name="page_notifications_title">Notifications</string>
     <string name="mod_heads_up">Heads-up</string>
     <string name="mod_heads_up_summary">Glass pop-up notifications</string>
@@ -156,9 +156,10 @@
     <string name="mod_volume_panel">Expanded volume</string>
     <string name="mod_volume_panel_summary">Glass volume settings sheet</string>
     <string name="page_volume_panel_title">Expanded volume panel</string>
-    <string name="mod_dialogs">Dialogs</string>
-    <string name="mod_dialogs_summary">Glass system dialogs and buttons</string>
-    <string name="page_dialogs_title">System dialogs</string>
+    <string name="mod_dialogs">Quick panel Liquid Glass</string>
+    <string name="mod_dialogs_summary">Liquid Glass material for supported Samsung Quick Settings detail panels</string>
+    <string name="page_dialogs_title">Quick panel glass</string>
+    <string name="level_quick_panel_dialog_tint">Dialog tint</string>
     <string name="mod_toasts">Toasts</string>
     <string name="mod_back_gesture">Back gesture</string>
     <string name="mod_back_gesture_summary">Live crystal refraction and reflective edges</string>
@@ -214,8 +215,9 @@
     <string name="level_background_dim">Scrim tint</string>
     <string name="level_background_blur">Background blur</string>
     <string name="level_notification_tint">Notification tint</string>
+    <string name="level_notification_dialog_tint">Dialog tint (notification cards)</string>
     <string name="level_notification_footer_tint">Footer button tint</string>
-    <string name="level_heads_up_tint">Heads-up tint</string>
+    <string name="level_heads_up_tint">Popup tint</string>
     <string name="level_shortcut_tint">Shortcut tint</string>
     <string name="level_bouncer_tint">Key tint</string>
     <string name="level_volume_tint">Panel tint</string>

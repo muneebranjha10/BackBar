@@ -175,8 +175,9 @@ object ComposeLiquidGlass : BackdropClient {
         tint: Int,
         style: LiquidGlassStyle,
         alpha: Float = 1f,
-        key: Int = 0
-    ): Boolean = render(drawScope, key, blurRadius, tint, style, alpha) { width, height, _ ->
+        key: Int = 0,
+        requireExcluded: Boolean = false
+    ): Boolean = render(drawScope, key, blurRadius, tint, style, alpha, requireExcluded = requireExcluded) { width, height, _ ->
         val outline = ComposeToolkit.outline(shape, drawScope) ?: return@render null
         val path = ComposeToolkit.outlinePath(outline) ?: return@render null
         val radius = ComposeToolkit.outlineCornerRadius(outline) ?: (minOf(width, height) / 2f)
@@ -230,7 +231,8 @@ object ComposeLiquidGlass : BackdropClient {
         key: Int = 0,
         openSmallEdges: Boolean = false,
         join: GlassJoin? = null,
-        stableCapture: Boolean = false
+        stableCapture: Boolean = false,
+        trackViewScale: Boolean = false
     ): Boolean {
         if (width <= 0f || height <= 0f || !view.isAttachedToWindow) return false
 
@@ -246,10 +248,17 @@ object ComposeLiquidGlass : BackdropClient {
             screenTop = ghostPlacement[1] + top * scaleY
         } else {
             view.getLocationOnScreen(viewLocation)
-            scaleX = 1f
-            scaleY = 1f
-            screenLeft = viewLocation[0] + left
-            screenTop = viewLocation[1] + top
+            val transform = if (trackViewScale) android.graphics.Matrix().also {
+                view.transformMatrixToGlobal(it)
+            } else null
+            val components = if (transform != null) FloatArray(9).also { transform.getValues(it) } else null
+            if (components != null && (kotlin.math.abs(components[android.graphics.Matrix.MSKEW_X]) > 0.001f ||
+                        kotlin.math.abs(components[android.graphics.Matrix.MSKEW_Y]) > 0.001f)) return false
+            scaleX = components?.get(android.graphics.Matrix.MSCALE_X) ?: 1f
+            scaleY = components?.get(android.graphics.Matrix.MSCALE_Y) ?: 1f
+            if (!scaleX.isFinite() || !scaleY.isFinite() || scaleX <= 0f || scaleY <= 0f) return false
+            screenLeft = viewLocation[0] + left * scaleX
+            screenTop = viewLocation[1] + top * scaleY
         }
         val root = ghostRoot ?: view.rootView
         val now = SystemClock.uptimeMillis()
@@ -390,6 +399,7 @@ object ComposeLiquidGlass : BackdropClient {
         style: LiquidGlassStyle,
         alpha: Float,
         fine: Boolean = false,
+        requireExcluded: Boolean = false,
         clip: (Float, Float, Path) -> GlassSegment?
     ): Boolean {
         frameState?.call("getIntValue")
@@ -419,6 +429,14 @@ object ComposeLiquidGlass : BackdropClient {
         val bottom = top + height * scaleY
         val axisX = localToScreen?.invoke(coordinator, packOffset(width, 0f)) as? Long
         val axisY = localToScreen?.invoke(coordinator, packOffset(0f, height)) as? Long
+        if (requireExcluded) {
+            // Reject mirrored, skewed or uninitialized layout transforms rather than sampling the wrong background.
+            if (axisX == null || axisY == null || corner == null || !left.isFinite() || !top.isFinite() ||
+                scaleX <= 0f || scaleY <= 0f || width <= 0f || height <= 0f || !width.isFinite() || !height.isFinite()) return false
+            val ax = Float.fromBits(axisX.toInt()) - top
+            val ay = Float.fromBits((axisY ushr 32).toInt()) - left
+            if (!ax.isFinite() || !ay.isFinite() || abs(ax)>1.5f || abs(ay)>1.5f) return false
+        }
         if (axisX != null && axisY != null) {
             GlassLight.fromAxes(
                 Float.fromBits((axisX ushr 32).toInt()) - left,
@@ -441,6 +459,9 @@ object ComposeLiquidGlass : BackdropClient {
                     ceil(maxOf(left, right)).toInt(),
                     ceil(maxOf(top, bottom)).toInt()
                 )
+                if (requireExcluded && (it.lastDrawn == 0L || now-it.lastDrawn>300L || it.coordinator !== coordinator)) {
+                    it.sessionStartedAt=now
+                }
                 it.lastDrawn = now
                 it.originX = floor(left).toInt()
                 it.originY = floor(top).toInt()
@@ -448,12 +469,23 @@ object ComposeLiquidGlass : BackdropClient {
                 val owner = composeOwner(coordinator)?.rootView
                 if (owner != null && it.root?.get() !== owner) {
                     it.root = WeakReference(owner)
+                    if (requireExcluded) it.sessionStartedAt=now
                     excludedAt = 0L
                 }
             }
         }
 
         refreshExcludedLayers()
+        if (requireExcluded) {
+            val root = surface.root?.get()
+            val excludedRoot = root != null && synchronized(excluded) {
+                excluded.any { it.root.get() === root && it.surface.isValid }
+            }
+            if (!excludedRoot || surface.rect.isEmpty) {
+                synchronized(surfaces) { surfaces.remove(node) }
+                return false
+            }
+        }
         if (!registered) {
             registered = true
             BackdropCapture.register(this)
@@ -461,6 +493,10 @@ object ComposeLiquidGlass : BackdropClient {
         composeOwner(coordinator)?.let { watch(it) }
 
         val current = frameFor(surface) ?: return false
+        if (requireExcluded && (current.bitmap.isRecycled ||
+                SystemClock.uptimeMillis() - current.capturedAt !in 0L..180L || current.capturedAt < surface.sessionStartedAt ||
+                !current.screenRect.contains(surface.rect) ||
+                (current.token as? WeakReference<*>)?.get() !== surface.root?.get())) return false
         val canvas = ComposeToolkit.nativeCanvas(drawScope) ?: return false
         val segment = clip(width, height, surface.path(key)) ?: return false
 

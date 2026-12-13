@@ -212,7 +212,7 @@ object GlassConfig {
         get() = enabled && shadeBackground
 
     val notificationsActive: Boolean
-        get() = false // Retired notification card effect.
+        get() = enabled && notifications && !DozeTracker.isDozing
 
     val headsUpActive: Boolean
         get() = isActive && headsUp

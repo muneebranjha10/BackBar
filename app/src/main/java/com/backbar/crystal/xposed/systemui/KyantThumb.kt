@@ -153,7 +153,10 @@ internal class KyantThumb {
         activeColor: Int,
         inactiveColor: Int,
         surfaceColor: Int,
-        alpha: Float
+        alpha: Float,
+        appScaleX: Float? = null,
+        appScaleY: Float? = null,
+        appVelocity: Float = 0f
     ) {
         val long = SLIDER_LONG_DP * density
         val short = SLIDER_SHORT_DP * density
@@ -182,7 +185,8 @@ internal class KyantThumb {
                 recording.drawRect(bandLeft, sourceHeight / 2f, bandLeft + half * 2f, sourceHeight, fillPaint)
             }
         }
-        drawCapsule(canvas, 0f, 0f, centerX, centerY, capsuleWidth, capsuleHeight, press, 0f, horizontal, alpha, SLIDER_PRESS_SCALE, SLIDER_MAX_STRETCH)
+        drawCapsule(canvas, 0f, 0f, centerX, centerY, capsuleWidth, capsuleHeight, press, 0f, horizontal, alpha, SLIDER_PRESS_SCALE, SLIDER_MAX_STRETCH,
+            appScaleX=appScaleX,appScaleY=appScaleY,appVelocity=appVelocity,sourceBlur=if(appScaleX!=null) 8f*density*(1f-press) else 0f)
     }
 
     private fun Int.opaque(): Int = if (Color.alpha(this) == 0) Color.BLACK else ColorUtils.setAlphaComponent(this, OPAQUE)
@@ -218,14 +222,20 @@ internal class KyantThumb {
         boundsTop: Float = Float.NEGATIVE_INFINITY,
         boundsBottom: Float = Float.POSITIVE_INFINITY,
         lensScaleX: Float = 1f,
-        lensScaleY: Float = 1f
+        lensScaleY: Float = 1f,
+        appScaleX: Float? = null,
+        appScaleY: Float? = null,
+        appVelocity: Float = 0f,
+        sourceBlur: Float = 0f
     ) {
         val stretch = (abs(velocity) * STRETCH).coerceAtMost(maxStretch)
         val scale = 1f + pressScale * press
         val roomX = 2f * minOf(centerX - boundsStart, boundsEnd - centerX) / width
         val roomY = 2f * minOf(centerY - boundsTop, boundsBottom - centerY) / height
-        val scaleX = minOf(scale * if (horizontal) 1f + stretch else 1f - stretch / 2f, maxOf(1f, roomX))
-        val scaleY = minOf(scale * if (horizontal) 1f - stretch / 2f else 1f + stretch, maxOf(1f, roomY))
+        val scaleX = appScaleX?.let { (it / (1f-(appVelocity/10f*.75f).coerceIn(-.2f,.2f))).coerceIn(.75f,2f) }
+            ?: minOf(scale * if (horizontal) 1f + stretch else 1f - stretch / 2f, maxOf(1f, roomX))
+        val scaleY = appScaleY?.let { (it * (1f-(appVelocity/10f*.25f).coerceIn(-.2f,.2f))).coerceIn(.75f,2f) }
+            ?: minOf(scale * if (horizontal) 1f - stretch / 2f else 1f + stretch, maxOf(1f, roomY))
         val radius = minOf(width, height) / 2f
 
         val count = canvas.save()
@@ -241,7 +251,7 @@ internal class KyantThumb {
                 lensMatrix.postScale(1f / scaleX, 1f / scaleY)
                 lensMatrix.postScale(lensScaleX, lensScaleY)
                 lensMatrix.postTranslate(width / 2f, height / 2f)
-                lens.drawSource(canvas, lensPath, source, lensMatrix, width, height, radii, Color.TRANSPARENT, STYLE, press * alpha)
+                lens.drawSource(canvas, lensPath, source, lensMatrix, width, height, radii, Color.TRANSPARENT, STYLE, press * alpha, blurRadius=sourceBlur)
             }
             thumbPaint.color = Color.WHITE
             thumbPaint.alpha = (OPAQUE * (1f - press) * alpha).toInt().coerceIn(0, OPAQUE)

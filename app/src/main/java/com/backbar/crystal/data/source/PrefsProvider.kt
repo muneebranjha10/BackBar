@@ -38,8 +38,6 @@ class PrefsProvider : ContentProvider() {
         sortOrder: String?
     ): Cursor? = null
 
-    // The optional image is intentionally not available to the general
-    // preferences allowlist. Only same-user SystemUI and this app may read it.
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if(uri != PrefsContract.PIN_WALLPAPER_URI || mode != "r")
             throw FileNotFoundException("Unsupported path or mode")
@@ -50,7 +48,10 @@ class PrefsProvider : ContentProvider() {
         return ParcelFileDescriptor.open(PinWallpaperAsset.file(ctx),ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
-    override fun getType(uri: Uri): String? = if(uri==PrefsContract.PIN_WALLPAPER_URI) "image/jpeg" else null
+    override fun getType(uri: Uri): String? = when (uri) {
+        PrefsContract.PIN_WALLPAPER_URI -> "image/jpeg"
+        else -> null
+    }
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
 
