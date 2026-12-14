@@ -365,6 +365,16 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         }
     }
 
+    /** Handoff only a recent, same-user wallpaper texture to the visual prelude. */
+    fun transitionFrame(): BackdropFrame? {
+        val v = owner.get() ?: return null
+        val user = v.context.call("getUserId") as? Int ?: return null
+        if (user != wallpaperUser || ActivityManager::class.java.callStatic("getCurrentUser") != user)
+            return null
+        val candidate = currentFrame() ?: return null
+        return candidate.takeIf { !it.bitmap.isRecycled && textureOpacity(it) > 0f }
+    }
+
     private fun currentFrame(): BackdropFrame? {
         // Never bounce between static and live wallpaper during one swipe.
         return if (liveSeenThisGesture) liveFrame else frame

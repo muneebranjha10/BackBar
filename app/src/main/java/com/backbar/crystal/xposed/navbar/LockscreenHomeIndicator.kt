@@ -483,6 +483,9 @@ internal object LockscreenHomeIndicator {
         android.provider.Settings.Secure.getInt(root.context.contentResolver, "navigation_mode", -1)
     }.getOrDefault(-1)
 
+    fun transitionWallpaper(root: View): com.backbar.crystal.xposed.glass.BackdropFrame? =
+        if (rootRef?.get() === root) sheet?.transitionFrame() else null
+
     fun refresh() {
         main.post {
             rootRef?.get()?.let { navigationMode = readNavigationMode(it) }

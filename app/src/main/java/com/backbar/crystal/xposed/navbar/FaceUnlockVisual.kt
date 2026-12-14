@@ -20,6 +20,8 @@ import com.backbar.crystal.xposed.hook.callStatic
 import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.navbar.face.NativeFaceAnimation
 import com.backbar.crystal.xposed.systemui.LockWallpaperTracker
+import com.backbar.crystal.xposed.systemui.WallpaperSurfaceSource
+import com.backbar.crystal.xposed.glass.BackdropFrame
 import java.lang.ref.WeakReference
 
 /**
@@ -39,20 +41,30 @@ internal class FaceUnlockVisual(root: View) : Drawable() {
     private val wallpaperRect = RectF()
     private var blurNode: RenderNode? = null
     private var began = -1L
+    var firstVisibleAt = -1L
+        private set
+    private var requestAt = Long.MIN_VALUE
+    private var visualEpoch = 0
+    private var blurW = 0
+    private var blurH = 0
     private var face = false
     private var label: String? = null
     private var logged = false
 
-    fun start(faceRunning: Boolean, credentialLabel: String?) {
+    fun start(faceRunning: Boolean, credentialLabel: String?, swipeFrame: BackdropFrame?) {
         val v = owner.get() ?: return
         if (!v.isAttachedToWindow || v.width <= 0 || v.height <= 0) return
         began = SystemClock.uptimeMillis()
+        firstVisibleAt = -1L
+        requestAt = Long.MIN_VALUE
+        visualEpoch++
         label = credentialLabel
         face = faceRunning
         logged = false
         if (face) animation = NativeFaceAnimation().also { it.begin() }
         setBounds(0, 0, v.width, v.height)
-        Guard.run("FaceUnlockVisual.wallpaper", Unit) { prepareBlur(v) }
+        Guard.run("FaceUnlockVisual.wallpaper", Unit) { prepareBlur(v, swipeFrame) }
+        requestWallpaperIfNeeded()
         setVisible(true, false)
         invalidateSelf()
         v.postInvalidateOnAnimation()
@@ -61,10 +73,23 @@ internal class FaceUnlockVisual(root: View) : Drawable() {
     fun success(): Long = animation?.success() ?: 0L
     fun fail() { animation?.fail() }
 
-    private fun prepareBlur(v: View) {
-        val user = v.context.call("getUserId") as? Int ?: return
-        if (ActivityManager::class.java.callStatic("getCurrentUser") != user ||
-            LockWallpaperTracker.sourceUser != user) return
+    private fun currentUser(v: View): Int? {
+        val user = v.context.call("getUserId") as? Int ?: return null
+        return user.takeIf { ActivityManager::class.java.callStatic("getCurrentUser") == it }
+    }
+
+    private fun prepareBlur(v: View, swipeFrame: BackdropFrame?) {
+        val user = currentUser(v) ?: return
+        if (swipeFrame != null && !swipeFrame.bitmap.isRecycled) {
+            val xy = IntArray(2)
+            v.getLocationOnScreen(xy)
+            val r = swipeFrame.screenRect
+            wallpaperRect.set(r.left-xy[0].toFloat(),r.top-xy[1].toFloat(),
+                r.right-xy[0].toFloat(),r.bottom-xy[1].toFloat())
+            recordBlur(v,swipeFrame.bitmap)
+            return
+        }
+        if (LockWallpaperTracker.sourceUser != user) return
         val bitmap = LockWallpaperTracker.source ?: return
         val placement = LockWallpaperTracker.placement ?: return
         if (bitmap.isRecycled || placement.isEmpty) return
@@ -74,20 +99,57 @@ internal class FaceUnlockVisual(root: View) : Drawable() {
         wallpaperRect.set(cx + (placement.left-cx)*zoom,
             cy + (placement.top-cy)*zoom, cx + (placement.right-cx)*zoom,
             cy + (placement.bottom-cy)*zoom)
+        recordBlur(v,bitmap)
+    }
+
+    fun requestWallpaperIfNeeded() {
+        val v = owner.get() ?: return
+        if (began < 0L || blurNode != null || !v.isAttachedToWindow) return
+        val user = currentUser(v) ?: return
+        val now = SystemClock.uptimeMillis()
+        if (requestAt != Long.MIN_VALUE && now-requestAt < 64L) return
+        requestAt = now
+        val epoch = visualEpoch
+        WallpaperSurfaceSource.request(64L) { bitmap ->
+            if (epoch != visualEpoch || began < 0L || blurNode != null ||
+                !v.isAttachedToWindow || currentUser(v) != user) {
+                bitmap.recycle()
+                return@request
+            }
+            Guard.run("FaceUnlockVisual.liveWallpaper",Unit) {
+                wallpaperRect.set(0f,0f,v.width.toFloat(),v.height.toFloat())
+                recordBlur(v,bitmap)
+            }
+            invalidateSelf()
+            v.postInvalidateOnAnimation()
+        }
+    }
+
+    /** Record and blur the wallpaper at a small size, then scale the already
+     * softened image to the screen. Avoid a full-resolution blur per frame. */
+    private fun recordBlur(v: View, bitmap: android.graphics.Bitmap) {
+        if (bitmap.isRecycled || v.width <= 0 || v.height <= 0 || wallpaperRect.isEmpty) return
+        val scale = minOf(1f,360f/maxOf(v.width,v.height))
+        blurW = (v.width*scale).toInt().coerceAtLeast(1)
+        blurH = (v.height*scale).toInt().coerceAtLeast(1)
         val node = RenderNode("LiquidBarCredentialWallpaper")
-        node.setPosition(0,0,v.width,v.height)
+        node.setPosition(0,0,blurW,blurH)
         val c = node.beginRecording()
         try {
             c.drawColor(Color.BLACK)
+            c.scale(blurW.toFloat()/v.width,blurH.toFloat()/v.height)
             c.drawBitmap(bitmap,null,wallpaperRect,bitmapPaint)
         } finally { node.endRecording() }
-        val blur = 32f*v.resources.displayMetrics.density
+        val blur = maxOf(1f,32f*v.resources.displayMetrics.density*scale)
         node.setRenderEffect(RenderEffect.createBlurEffect(blur,blur,Shader.TileMode.CLAMP))
+        blurNode?.discardDisplayList()
         blurNode = node
+        Log.i("LiquidBarFaceSwipe","Wallpaper blur ready")
     }
 
     fun stop() {
         began = -1L
+        visualEpoch++
         animation?.reset()
         animation = null
         blurNode?.discardDisplayList()
@@ -102,12 +164,16 @@ internal class FaceUnlockVisual(root: View) : Drawable() {
         val elapsed = SystemClock.uptimeMillis() - began
         if (elapsed >= ReferenceFaceMotion.TIMEOUT_MS) return
         val density = v.resources.displayMetrics.density
-        val t = (elapsed / 180f).coerceIn(0f,1f)
+        val t = (elapsed / 100f).coerceIn(0f,1f)
         val alpha = t*t*(3f-2f*t)
         val node = blurNode
         if (node != null && canvas.isHardwareAccelerated) {
             node.alpha = alpha
-            canvas.drawRenderNode(node)
+            val save = canvas.save()
+            try {
+                canvas.scale(v.width.toFloat()/blurW,v.height.toFloat()/blurH)
+                canvas.drawRenderNode(node)
+            } finally { canvas.restoreToCount(save) }
         }
         // Fade to the dark wallpaper look in the screenshot.
         canvas.drawColor(Color.argb((185f*alpha).toInt(),0,0,0))
@@ -122,6 +188,7 @@ internal class FaceUnlockVisual(root: View) : Drawable() {
             textPaint.alpha = (232f*alpha).toInt()
             canvas.drawText(it,v.width*.5f,y-(textPaint.ascent()+textPaint.descent())*.5f,textPaint)
         }
+        if (alpha >= .6f && firstVisibleAt < 0L) firstVisibleAt = SystemClock.uptimeMillis()
         if (!logged && alpha > 0f) {
             logged = true
             Log.i("LiquidBarFaceSwipe","SOURCE_ANIMATION_DRAWN face=$face blur=${node != null} label=$label")

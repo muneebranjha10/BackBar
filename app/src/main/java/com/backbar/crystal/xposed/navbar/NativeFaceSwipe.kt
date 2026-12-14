@@ -18,9 +18,9 @@ import com.backbar.crystal.xposed.systemui.DozeTracker
 import com.backbar.crystal.xposed.systemui.GlassConfig
 
 /**
- * Retain Samsung's stock credential path. Only an eligible, actually running
- * face scan gets the bounded visual wait. A phone without an active face
- * attempt proceeds through the original callback immediately.
+ * Keep the original Samsung transition runnable. Non-face swipes get a
+ * short, bounded cosmetic prelude; only a genuine running face scan gets
+ * the longer animation. Never change biometric or credential state.
  */
 internal object NativeFaceSwipe {
     private const val TAG = "LiquidBarFaceSwipe"
@@ -98,21 +98,27 @@ internal object NativeFaceSwipe {
         val root = ancestor ?: return false
         if (!root.isAttachedToWindow || !root.isShown || root.width <= 0 ||
             root.height <= 0 || root.display?.displayId != 0) return false
-        val running = monitor.call("isFaceEnabledAndEnrolled") == true &&
-            monitor.call("isUnlockWithFacePossible") == true &&
-            monitor.call("isFaceAuthOrDetectionRunning") == true
+        val enrolled = monitor.call("isFaceEnabledAndEnrolled") == true
+        val possible = monitor.call("isUnlockWithFacePossible") == true
+        val running = enrolled && possible && scannerRunning(monitor)
+        Log.i(TAG,"Native face status: enrolled=$enrolled allowed=$possible running=$running")
         val now = SystemClock.uptimeMillis()
         val glyph = FaceUnlockVisual(root)
         val p = Pending(panel,state,monitor,view,root,continuation,glyph,
-            now + if (running) ReferenceFaceMotion.TIMEOUT_MS else 240L,running)
+            now + if (running) ReferenceFaceMotion.TIMEOUT_MS else 650L,running)
         pending = p
         root.overlay.add(glyph)
-        glyph.start(running,label)
+        glyph.start(running,label,LockscreenHomeIndicator.transitionWallpaper(root))
         main.postDelayed(tick,16L)
         Log.i(TAG,"Confirmed swipe; active face=$running credential=$label")
-        // Non-face case never holds up the native credential screen.
-        return running
+        // Both variants use the exact stock continuation, with a shorter
+        // deadline for the non-face visual. A repeated swipe skips the wait.
+        return true
     }
+
+    private fun scannerRunning(monitor: Any): Boolean =
+        monitor.call("isFaceAuthOrDetectionRunning") == true ||
+            monitor.field("mFaceRunningState") == 1
 
     private fun isLocked(panel: Any,state: Any,view: View): Boolean {
         val power = view.context.getSystemService(PowerManager::class.java) ?: return false
@@ -131,17 +137,24 @@ internal object NativeFaceSwipe {
                 return
             }
             val now = SystemClock.uptimeMillis()
+            p.glyph.requestWallpaperIfNeeded()
             when {
                 !enabled() -> finish(true,"disabled")
                 now >= p.deadline -> finish(true,"visual deadline")
-                !p.waitForFace -> main.postDelayed(tick,16L)
+                !p.waitForFace -> {
+                    val visible = p.glyph.firstVisibleAt
+                    if (p.state.field("mCanDismissLockScreen") == true ||
+                        (visible >= 0L && now-visible >= 300L))
+                        finish(true,"credential prelude completed")
+                    else main.postDelayed(tick,16L)
+                }
                 p.successUntil > 0L && now < p.successUntil -> main.postDelayed(tick,16L)
                 p.successUntil > 0L -> finish(true,"confirmed face animation completed")
                 p.state.field("mCanDismissLockScreen") == true -> finish(true,"native authentication changed")
                 p.failureUntil > 0L && now < p.failureUntil -> main.postDelayed(tick,16L)
                 p.failureUntil > 0L -> finish(true,"face failure")
                 p.monitor.call("isUnlockWithFacePossible") != true -> finish(true,"face unavailable")
-                p.monitor.call("isFaceAuthOrDetectionRunning") != true -> finish(true,"face attempt ended")
+                !scannerRunning(p.monitor) -> finish(true,"face attempt ended")
                 else -> main.postDelayed(tick,50L)
             }
         } catch (t: Throwable) {
@@ -161,7 +174,7 @@ internal object NativeFaceSwipe {
     private fun finish(continueStock: Boolean,reason: String) {
         val p = clear() ?: return
         Log.i(TAG,"Visual ended: $reason")
-        if (p.waitForFace && continueStock && isLocked(p.panel,p.state,p.view))
+        if (continueStock && isLocked(p.panel,p.state,p.view))
             p.view.post(p.continuation)
     }
 }
