@@ -56,6 +56,8 @@ internal object LockscreenHomeIndicator {
     private var baseTop = 0f
     private var settle: ValueAnimator? = null
     private var finishing = false
+    private val touchEvents = PillTouchEvents()
+    private var moveLogged = false
     private val location = IntArray(2)
     private val preDraw = ViewTreeObserver.OnPreDrawListener {
         Guard.run(TAG, Unit) { update() }
@@ -69,22 +71,49 @@ internal object LockscreenHomeIndicator {
             val v = chain.thisObject as? View ?: return@hookAllAfter
             v.post { attach(v) }
         }
-        // Observe only: native dispatch always receives the original event.
+        // Observe each verified Samsung touch route independently. A successful
+        // hook registration does not imply the window actually receives a swipe.
+        fun observe(source: String, event: MotionEvent) {
+            Guard.run("$TAG.touch", Unit) { observeTouch(source, event) }
+        }
         val rootTouch = rootType.hookAllBefore("dispatchTouchEvent") { chain ->
             val view = chain.thisObject as? View ?: return@hookAllBefore
             val event = chain.args.firstOrNull() as? MotionEvent ?: return@hookAllBefore
-            if (rootRef?.get() === view) Guard.run("$TAG.touch", Unit) { observeTouch(event) }
+            if (rootRef?.get() === view) observe("shade", event)
         }
         hooks += rootTouch
-        if (rootTouch == 0) {
-            // Some firmware inherits the shade dispatch method. The existing
-            // keyguard animator is an independent observational fallback.
-            hooks += HookEnv.findClass("com.android.systemui.keyguard.animator.KeyguardTouchAnimator")
-                .hookAllBefore("onTouchEvent") { chain ->
-                    val event = chain.args.firstOrNull() as? MotionEvent ?: return@hookAllBefore
-                    Guard.run("$TAG.touch", Unit) { observeTouch(event) }
-                }
+        val handler = HookEnv.findClass(CONTROLLER + "\$TouchHandler")
+        var panelTouch = 0
+        for (name in listOf("onTouch", "onTouchEvent", "handleTouch\$1")) {
+            panelTouch += handler.hookAllBefore(name) { chain ->
+                if (chain.thisObject.field("this\$0") !== panelRef?.get()) return@hookAllBefore
+                val event = chain.args.filterIsInstance<MotionEvent>().firstOrNull() ?: return@hookAllBefore
+                observe("panel", event)
+            }
         }
+        hooks += panelTouch
+        val animatorTouch = HookEnv.findClass("com.android.systemui.keyguard.animator.KeyguardTouchAnimator")
+            .hookAllBefore("onTouchEvent") { chain ->
+                if (panelRef?.get().field("mKeyguardTouchAnimator") !== chain.thisObject)
+                    return@hookAllBefore
+                val event = chain.args.firstOrNull() as? MotionEvent ?: return@hookAllBefore
+                observe("keyguard", event)
+            }
+        hooks += animatorTouch
+        // Bottom edge events can start in the separate navigation window.
+        // Observe only its native callbacks; never install an input receiver.
+        val nav = HookEnv.findClass("com.android.systemui.navigationbar.views.NavigationBarView")
+        var navTouch = 0
+        for (name in listOf("onInterceptTouchEvent", "onTouchEvent")) {
+            navTouch += nav.hookAllBefore(name) { chain ->
+                val view = chain.thisObject as? View ?: return@hookAllBefore
+                if (view.display?.displayId != 0) return@hookAllBefore
+                val event = chain.args.firstOrNull() as? MotionEvent ?: return@hookAllBefore
+                observe("navigation", event)
+            }
+        }
+        hooks += navTouch
+        Log.i(TAG, "Swipe hooks: shade=$rootTouch panel=$panelTouch keyguard=$animatorTouch navigation=$navTouch")
         // Also discover from onDraw if the root was already attached.
         hooks += rootType.hookAllAfter("onDraw") { chain, _ ->
             val v = chain.thisObject as? View ?: return@hookAllAfter
@@ -238,15 +267,21 @@ internal object LockscreenHomeIndicator {
      * Track the same bottom 80dp zone as the gesture router. This animation
      * never consumes, injects, delays or modifies a MotionEvent.
      */
-    private fun observeTouch(event: MotionEvent) {
+    private fun observeTouch(source: String, event: MotionEvent) {
         if (Looper.myLooper() != Looper.getMainLooper()) return
         val root = rootRef?.get() ?: return
         val indicator = pill ?: return
-        if (!indicator.isVisible || !GlassConfig.enabled ||
-            !ModulePrefs.boolean(PrefKeys.IOS_NAV_BAR, false)) {
+        if (!GlassConfig.enabled || !ModulePrefs.boolean(PrefKeys.IOS_NAV_BAR, false)) {
             resetMotion()
             return
         }
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) update()
+        if (!indicator.isVisible) {
+            resetMotion()
+            return
+        }
+        if (!touchEvents.accept(event.downTime, event.eventTime, event.action, event.pointerCount))
+            return
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 resetMotion()
@@ -255,7 +290,12 @@ internal object LockscreenHomeIndicator {
                 root.getLocationOnScreen(location)
                 val screenBottom = minOf(root.height + location[1], displaySize.y).toFloat()
                 val density = root.resources.displayMetrics.density
-                if (!PillSwipeMotion.startsAtBottom(event.rawY, screenBottom, density)) return
+                if (!PillSwipeMotion.startsAtBottom(event.rawY, screenBottom, density)) {
+                    Log.i(TAG, "Swipe DOWN outside bottom zone: source=$source y=${event.rawY} bottom=$screenBottom")
+                    return
+                }
+                moveLogged = false
+                Log.i(TAG, "Swipe DOWN accepted: source=$source y=${event.rawY} bottom=$screenBottom")
                 swipe = Swipe(event.getPointerId(0), event.rawX, event.rawY, density,
                     ViewConfiguration.get(root.context).scaledTouchSlop.toFloat())
             }
@@ -273,6 +313,10 @@ internal object LockscreenHomeIndicator {
                 // One pixel of finger movement equals one pixel of travel;
                 // there is no spring delay while the finger is down.
                 travel = PillSwipeMotion.travel(dy, baseTop)
+                if (!moveLogged && travel > start.slop) {
+                    moveLogged = true
+                    Log.i(TAG, "Swipe MOVE: source=$source travel=$travel")
+                }
                 update()
                 root.postInvalidateOnAnimation()
             }
@@ -284,10 +328,17 @@ internal object LockscreenHomeIndicator {
                 val dy = event.rawY - start.y
                 val dx = event.rawX - start.x
                 travel = PillSwipeMotion.travel(dy, baseTop)
-                release(PillSwipeMotion.isUpwardRelease(dx, dy, start.density, start.slop))
+                val upward = PillSwipeMotion.isUpwardRelease(dx, dy, start.density, start.slop)
+                Log.i(TAG, "Swipe UP: source=$source travel=$travel upward=$upward")
+                release(upward)
             }
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN,
-            MotionEvent.ACTION_POINTER_UP -> release(false)
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (swipe != null) {
+                    Log.i(TAG, "Swipe CANCEL: source=$source action=${event.actionMasked}")
+                    release(false)
+                }
+            }
         }
     }
 
