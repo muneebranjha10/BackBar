@@ -28,6 +28,8 @@ import android.util.Log
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
@@ -40,6 +42,7 @@ import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.field
+import com.backbar.crystal.xposed.hook.findMethod
 import com.backbar.crystal.xposed.hook.hookAllAfter
 import com.backbar.crystal.xposed.hook.hookAllBefore
 import com.backbar.crystal.xposed.hook.intercept
@@ -75,6 +78,12 @@ internal object LauncherCoverSheet {
     private var dragging = false
     private var ownedStream = false
     private var receivingDown = false
+    private var lastDecision = ""
+    private val hitRect = Rect()
+    private val rootXY = IntArray(2)
+    private fun report(reason: String) {
+        if (reason != lastDecision) { lastDecision = reason; Log.i(TAG,reason) }
+    }
     private var wallpaper: Bitmap? = null
     private var wallpaperEpoch = 0
     private val back = OnBackInvokedCallback { closeAnimated() }
@@ -84,11 +93,16 @@ internal object LauncherCoverSheet {
         ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS,false)
 
     fun install() {
-        val type = HookEnv.findClass(ACTIVITY) ?: return
-        val dispatch = type.declaredMethods.firstOrNull {
-            it.name == "dispatchTouchEvent" && it.parameterTypes.contentEquals(arrayOf(MotionEvent::class.java))
-        } ?: return
-        val workspaceHooks = HookEnv.findClass(WORKSPACE).hookAllBefore("dispatchTouchEvent") { chain ->
+        val type = HookEnv.findClass(ACTIVITY) ?: run {
+            Log.i(TAG,"Launcher activity class unavailable"); return
+        }
+        val workspaceType = HookEnv.findClass(WORKSPACE) ?: run {
+            Log.i(TAG,"Workspace class unavailable"); return
+        }
+        val dispatch = type.findMethod("dispatchTouchEvent") {
+            it.parameterTypes.contentEquals(arrayOf(MotionEvent::class.java))
+        } ?: run { Log.i(TAG,"Launcher touch dispatch unavailable"); return }
+        val workspaceHooks = workspaceType.hookAllBefore("dispatchTouchEvent") { chain ->
             val v = chain.thisObject as? View ?: return@hookAllBefore
             val e = chain.args.firstOrNull() as? MotionEvent ?: return@hookAllBefore
             if (receivingDown && e.actionMasked == MotionEvent.ACTION_DOWN && normalHome(v))
@@ -96,11 +110,18 @@ internal object LauncherCoverSheet {
         }
         val handle = dispatch.intercept { chain ->
             val a = chain.thisObject as? Activity ?: return@intercept chain.proceed()
+            if (!type.isInstance(a) || a.packageName != "com.sec.android.app.launcher")
+                return@intercept chain.proceed()
             val e = chain.args.firstOrNull() as? MotionEvent ?: return@intercept chain.proceed()
             if (Looper.myLooper() != Looper.getMainLooper()) return@intercept chain.proceed()
             if (!enabled() || !eligible(a)) {
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) report(
+                    "Swipe ignored: master=" + ModulePrefs.boolean(PrefKeys.ENABLED,false) +
+                    " homeCover=" + ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS,false) +
+                    " eligible=" + eligible(a))
+                val wasOwned = ownedStream
                 if (host?.get() === a) clear()
-                if (ownedStream && e.actionMasked != MotionEvent.ACTION_DOWN) return@intercept true
+                if (wasOwned && e.actionMasked != MotionEvent.ACTION_DOWN) return@intercept true
                 return@intercept chain.proceed()
             }
             when (e.actionMasked) {
@@ -120,11 +141,25 @@ internal object LauncherCoverSheet {
                     workspace = null
                     receivingDown = true
                     val result = try { chain.proceed() } finally { receivingDown = false }
-                    candidate = workspace?.get()?.let { normalHome(it) } == true
-                    // Leave the top/status-bar and bottom navigation gestures native.
                     val root = a.window.decorView
-                    val d = root.resources.displayMetrics.density
-                    if (e.y < 24f*d || e.y > root.height-64f*d) candidate = false
+                    val direct = workspace?.get()?.takeIf { normalHome(it) }
+                    // Samsung can deliver DOWN to its DragLayer rather than
+                    // WorkspaceContainer. Resolve only a real visible HOME
+                    // workspace whose on-screen bounds contain the gesture.
+                    val resolved = direct ?: findHomeAt(root, workspaceType,e.rawX,e.rawY)
+                    workspace = resolved?.let { WeakReference(it) }
+                    candidate = resolved != null
+                    root.getLocationOnScreen(rootXY)
+                    val localY = e.rawY-rootXY[1]
+                    val insets = root.rootWindowInsets
+                    val top = maxOf(insets?.getInsets(WindowInsets.Type.statusBars())?.top ?: 0,
+                        insets?.displayCutout?.safeInsetTop ?: 0)
+                    val bottom = insets?.getInsets(WindowInsets.Type.systemGestures())?.bottom ?: 0
+                    // Preserve real status-bar and system gesture regions.
+                    if (localY < top || localY >= root.height-bottom) candidate = false
+                    report("DOWN candidate=$candidate route=" +
+                        (if (direct != null) "workspace-dispatch" else if (resolved != null) "visible-workspace" else "none") +
+                        " outsideSystemBars=" + (localY >= top && localY < root.height-bottom))
                     result
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -145,8 +180,11 @@ internal object LauncherCoverSheet {
                         }
                         if (dy <= slop || dy <= abs(dx)*1.25f)
                             return@intercept chain.proceed()
-                        if (workspace?.get()?.let { normalHome(it) } != true)
+                        if (workspace?.get()?.let { normalHome(it) } != true) {
+                            candidate = false
+                            report("Swipe ignored: HOME workspace no longer active")
                             return@intercept chain.proceed()
+                        }
                         // Create the local visual first; do not steal the gesture if it fails.
                         if (!Guard.run("$TAG.create",false) { attach(a) }) {
                             candidate = false
@@ -208,11 +246,41 @@ internal object LauncherCoverSheet {
         Log.i(TAG,"Installed launcher dispatch=${handle != null}, workspace hooks=$workspaceHooks")
     }
 
+    /** Accept only an explicit HOME screen state, never guess from package alone. */
     private fun normalHome(v: View): Boolean {
-        if (!v.isShown || !v.isAttachedToWindow || v.display?.displayId != 0 ||
-            v.call("isWorkspacePotView") != true) return false
-        val state = v.field("b").call("getCurrentState") ?: return false
-        return (state.call("getScreenName") as? Enum<*>)?.name == "HOME"
+        if (!v.isShown || !v.isAttachedToWindow || v.display?.displayId != 0) return false
+        // b is the field identified in the supplied launcher version.
+        // If the obfuscated name differs, discover the typed view-model
+        // field instead; no broad invocation on unrelated objects.
+        val model = v.field("b")?.takeIf { it.javaClass.simpleName.contains("WorkspaceViewModel") }
+            ?: generateSequence(v.javaClass as Class<*>?) { it.superclass }
+                .flatMap { it.declaredFields.asSequence() }
+                .firstOrNull { it.type.simpleName.contains("WorkspaceViewModel") }
+                ?.let { f -> runCatching { f.isAccessible = true; f.get(v) }.getOrNull() }
+            ?: v.field("b") ?: return false
+        val raw = model.call("getCurrentState") ?: return false
+        val state = if (raw.call("getScreenName") != null) raw else raw.call("getValue") ?: raw
+        val screen = state.call("getScreenName")
+        val name = when (screen) {
+            is Enum<*> -> screen.name
+            is String -> screen
+            else -> null
+        }
+        return name.equals("HOME", ignoreCase = true)
+    }
+
+    private fun findHomeAt(v: View, workspaceType: Class<*>, x: Float, y: Float): View? {
+        if (!v.isShown || v.width <= 0 || v.height <= 0) return null
+        if (workspaceType.isInstance(v) && normalHome(v)) {
+            v.getLocationOnScreen(rootXY)
+            if (x >= rootXY[0] && x < rootXY[0]+v.width &&
+                y >= rootXY[1] && y < rootXY[1]+v.height &&
+                v.getGlobalVisibleRect(hitRect) && !hitRect.isEmpty) return v
+        }
+        if (v is ViewGroup) for (i in v.childCount-1 downTo 0) {
+            findHomeAt(v.getChildAt(i),workspaceType,x,y)?.let { return it }
+        }
+        return null
     }
 
     private fun eligible(a: Activity): Boolean {
