@@ -68,19 +68,22 @@ internal object FluidUnlock {
                 // Signature identified in the reference APK: (View, long, long).
                 if (args.size != 3 || !View::class.java.isAssignableFrom(args[0]) ||
                     args[1] != Long::class.javaPrimitiveType || args[2] != Long::class.javaPrimitiveType ||
-                    method.returnType != Void.TYPE || java.lang.reflect.Modifier.isStatic(method.modifiers) ||
+                    java.lang.reflect.Modifier.isStatic(method.modifiers) ||
                     !hooked.add(method)) continue
                 val handle = method.intercept { chain ->
                     val root = chain.args.firstOrNull() as? View
                     val delay = (chain.args.getOrNull(2) as? Long ?: 0L).coerceIn(0L, 1000L)
-                    // Preserve original callback, root argument and completion.
-                    val result = chain.proceed()
+                    // Reference FluidMotion hooks BEFORE the native callback.
+                    // Keep the original callback and its return value intact.
                     if (root != null && enabled()) {
-                        main.post {
+                        HookEnv.log("$TAG: native callback fired")
+                        val launch = Runnable {
                             Guard.run("$TAG.callback", Unit) { schedule(root, delay) }
                         }
+                        if (Looper.myLooper() == Looper.getMainLooper()) launch.run()
+                        else main.post(launch)
                     }
-                    result
+                    chain.proceed()
                 }
                 if (handle == null) hooked.remove(method)
                 else HookEnv.log("$TAG: callback matched ${method.declaringClass.name}.${method.name}")
@@ -106,8 +109,9 @@ internal object FluidUnlock {
         }
         val targets = ArrayList<View>()
         collect(root, cell, targets)
+        if (targets.isEmpty() && root.rootView !== root) collect(root.rootView, cell, targets)
         if (targets.isEmpty()) {
-            HookEnv.log("$TAG: no visible workspace icons under callback root")
+            HookEnv.log("$TAG: no visible workspace icons under callback root or window")
             runningRoot = null
             return
         }
@@ -144,7 +148,7 @@ internal object FluidUnlock {
             frame(0L)
             a.addUpdateListener {
                 if (animator !== a) return@addUpdateListener
-                if (!enabled() || !root.isAttachedToWindow || !root.isShown) {
+                if (!enabled() || !root.isAttachedToWindow) {
                     finish()
                     return@addUpdateListener
                 }

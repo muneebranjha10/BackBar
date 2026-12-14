@@ -45,6 +45,8 @@ internal object LockscreenHomeIndicator {
     private var rootRef: WeakReference<View>? = null
     private var panelRef: WeakReference<Any>? = null
     private var pill: Indicator? = null
+    private var face: FaceUnlockVisual? = null
+    private var faceStarted = false
     private var observer: ViewTreeObserver? = null
     private var lastReason = ""
     private var navigationMode = -1
@@ -166,6 +168,8 @@ internal object LockscreenHomeIndicator {
         navigationMode = readNavigationMode(root)
         pill = Indicator().apply { setVisible(false, false) }
         root.overlay.add(pill!!)
+        face = FaceUnlockVisual(root).apply { setVisible(false, false) }
+        root.overlay.add(face!!)
         observer = root.viewTreeObserver
         observer?.addOnPreDrawListener(preDraw)
         root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -184,6 +188,8 @@ internal object LockscreenHomeIndicator {
         observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(preDraw)
         observer = null
         pill?.let { rootRef?.get()?.overlay?.remove(it) }
+        face?.let { it.stop(); rootRef?.get()?.overlay?.remove(it) }
+        face = null
         pill = null
         rootRef = null
         lastReason = ""
@@ -200,6 +206,7 @@ internal object LockscreenHomeIndicator {
         val root = rootRef?.get() ?: return
         val indicator = pill ?: return
         fun hide(reason: String) {
+            face?.stop()
             resetMotion()
             if (indicator.isVisible) indicator.setVisible(false, false)
             report(reason)
@@ -260,6 +267,9 @@ internal object LockscreenHomeIndicator {
             indicator.invalidateSelf()
         }
         if (!indicator.isVisible) indicator.setVisible(true, false)
+        val faceEnabled = ModulePrefs.boolean(PrefKeys.FACE_UNLOCK_MOTION, false)
+        if (!faceEnabled) face?.stop()
+        else face?.updateNativeState(controller.field("mUpdateMonitor").call("isFaceAuthOrDetectionRunning") == true)
         report("VISIBLE: " + width + "x" + height + " at " + left + "," + top)
     }
 
@@ -284,6 +294,8 @@ internal object LockscreenHomeIndicator {
             return
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                face?.stop()
+                faceStarted = false
                 resetMotion()
                 update()
                 if (event.pointerCount != 1 || !indicator.isVisible) return
@@ -313,6 +325,12 @@ internal object LockscreenHomeIndicator {
                 // One pixel of finger movement equals one pixel of travel;
                 // there is no spring delay while the finger is down.
                 travel = PillSwipeMotion.travel(dy, baseTop)
+                if (!faceStarted && ModulePrefs.boolean(PrefKeys.FACE_UNLOCK_MOTION, false) &&
+                    PillSwipeMotion.isUpwardRelease(dx, dy, start.density, start.slop)) {
+                    faceStarted = true
+                    face?.start(panelRef?.get().field("mUpdateMonitor").call("isFaceAuthOrDetectionRunning") == true)
+                    Log.i(TAG, "Face swipe visual started")
+                }
                 if (!moveLogged && travel > start.slop) {
                     moveLogged = true
                     Log.i(TAG, "Swipe MOVE: source=$source travel=$travel")
@@ -330,12 +348,14 @@ internal object LockscreenHomeIndicator {
                 travel = PillSwipeMotion.travel(dy, baseTop)
                 val upward = PillSwipeMotion.isUpwardRelease(dx, dy, start.density, start.slop)
                 Log.i(TAG, "Swipe UP: source=$source travel=$travel upward=$upward")
+                if (!upward) face?.stop()
                 release(upward)
             }
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN,
             MotionEvent.ACTION_POINTER_UP -> {
                 if (swipe != null) {
                     Log.i(TAG, "Swipe CANCEL: source=$source action=${event.actionMasked}")
+                    face?.stop()
                     release(false)
                 }
             }

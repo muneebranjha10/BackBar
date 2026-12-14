@@ -132,6 +132,11 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 }
             }
         }
+        item(key = "face_unlock_motion") {
+            RootedMenuRow("Face ID-style swipe animation", "Up to 5 seconds · reflects native face authentication status",
+                R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FACE_UNLOCK_MOTION), enabled,
+                { viewModel.onToggle(GlassToggle.FACE_UNLOCK_MOTION, it) })
+        }
         item(key = "fluid_unlock") {
             RootedMenuRow("Fluid unlock animation", "Home icon fly-in after native unlock · One UI Home scope required",
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FLUID_UNLOCK), enabled,
