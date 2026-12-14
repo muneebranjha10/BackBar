@@ -326,7 +326,7 @@ internal object LockscreenHomeIndicator {
                 // there is no spring delay while the finger is down.
                 travel = PillSwipeMotion.travel(dy, baseTop)
                 if (!faceStarted && ModulePrefs.boolean(PrefKeys.FACE_UNLOCK_MOTION, false) &&
-                    PillSwipeMotion.isUpwardRelease(dx, dy, start.density, start.slop)) {
+                    -dy >= start.slop && -dy > kotlin.math.abs(dx)) {
                     faceStarted = true
                     face?.start(panelRef?.get().field("mUpdateMonitor").call("isFaceAuthOrDetectionRunning") == true)
                     Log.i(TAG, "Face swipe visual started")
@@ -349,6 +349,10 @@ internal object LockscreenHomeIndicator {
                 val upward = PillSwipeMotion.isUpwardRelease(dx, dy, start.density, start.slop)
                 Log.i(TAG, "Swipe UP: source=$source travel=$travel upward=$upward")
                 if (!upward) face?.stop()
+                else if (!faceStarted && ModulePrefs.boolean(PrefKeys.FACE_UNLOCK_MOTION, false)) {
+                    faceStarted = true
+                    face?.start(panelRef?.get().field("mUpdateMonitor").call("isFaceAuthOrDetectionRunning") == true)
+                }
                 release(upward)
             }
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN,
