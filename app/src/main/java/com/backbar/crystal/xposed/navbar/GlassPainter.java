@@ -4,57 +4,56 @@ import android.view.View;
 
 /** Independent capsule-specific refraction, sampled from a cropped live backdrop. */
 final class GlassPainter {
-    private static final String SOURCE = """
-        uniform shader backdrop;
-        uniform float2 origin;
-        uniform float2 extent;
-        uniform float2 sampleOrigin;
-        uniform float2 sampleScale;
-        uniform float blur;
-        uniform float bend;
-        uniform float rim;
-        uniform float tone;
-        half4 at(float2 p) { return backdrop.eval((p-sampleOrigin)*sampleScale); }
-        half4 softened(float2 p) {
-            half4 c=at(p)*0.20;
-            c+=(at(p+float2(blur,0))+at(p-float2(blur,0))+at(p+float2(0,blur))+at(p-float2(0,blur)))*0.12;
-            c+=(at(p+float2(blur,blur))+at(p+float2(-blur,blur))+at(p+float2(blur,-blur))+at(p-float2(blur,blur)))*0.08;
-            return c;
-        }
-        half4 main(float2 p) {
-            float radius=max(0.5,extent.y*0.5);
-            float2 q=p-origin-extent*0.5;
-            float straight=max(0.0,extent.x*0.5-radius);
-            float2 d=float2(q.x-clamp(q.x,-straight,straight),q.y);
-            float len=length(d);
-            float2 n=d/max(len,0.01);
-            float t=clamp(len/radius,0.0,1.0);
-            half4 c;
-            if(bend>0.0) {
-                // Curved capsule lens, strong around the edge, clear at the center.
-                float profile=t*t*(0.35+0.65*t);
-                float2 offset=-n*bend*profile;
-                float2 pos=p+offset;
-                c=at(pos)*0.56;
-                c+=(at(pos+float2(blur,0))+at(pos-float2(blur,0))+at(pos+float2(0,blur))+at(pos-float2(0,blur)))*0.11;
-                c.r=mix(c.r,at(p+offset*1.12).r,half(0.46));
-                c.b=mix(c.b,at(p+offset*0.88).b,half(0.46));
-                half luma=dot(c.rgb,half3(0.2126,0.7152,0.0722));
-                c.rgb=mix(half3(luma),c.rgb,half(1.12));
-                float edge=smoothstep(0.74,1.0,t);
-                float glint=smoothstep(0.88,1.0,t);
-                float light=max(0.0,dot(n,float2(-0.40,-0.9165)));
-                float shade=max(0.0,dot(n,float2(0.40,0.9165)));
-                c.rgb=mix(c.rgb,half3(mix(0.97,0.10,tone)),half(0.07));
-                c.rgb+=half3(rim*(edge*light*0.25+glint*0.11));
-                c.rgb-=half3(rim*edge*shade*0.22);
-            } else {
-                c=softened(p);
-                c.rgb=mix(c.rgb,half3(mix(0.95,0.10,tone)),half(0.20));
-            }
-            return half4(clamp(c.rgb,half3(0.0),half3(1.0)),1.0);
-        }
-        """;
+    private static final String SOURCE =
+        "uniform shader backdrop;\n" +
+        "uniform float2 origin;\n" +
+        "uniform float2 extent;\n" +
+        "uniform float2 sampleOrigin;\n" +
+        "uniform float2 sampleScale;\n" +
+        "uniform float blur;\n" +
+        "uniform float bend;\n" +
+        "uniform float rim;\n" +
+        "uniform float tone;\n" +
+        "half4 at(float2 p) { return backdrop.eval((p-sampleOrigin)*sampleScale); }\n" +
+        "half4 softened(float2 p) {\n" +
+        "    half4 c=at(p)*0.20;\n" +
+        "    c+=(at(p+float2(blur,0))+at(p-float2(blur,0))+at(p+float2(0,blur))+at(p-float2(0,blur)))*0.12;\n" +
+        "    c+=(at(p+float2(blur,blur))+at(p+float2(-blur,blur))+at(p+float2(blur,-blur))+at(p-float2(blur,blur)))*0.08;\n" +
+        "    return c;\n" +
+        "}\n" +
+        "half4 main(float2 p) {\n" +
+        "    float radius=max(0.5,extent.y*0.5);\n" +
+        "    float2 q=p-origin-extent*0.5;\n" +
+        "    float straight=max(0.0,extent.x*0.5-radius);\n" +
+        "    float2 d=float2(q.x-clamp(q.x,-straight,straight),q.y);\n" +
+        "    float len=length(d);\n" +
+        "    float2 n=d/max(len,0.01);\n" +
+        "    float t=clamp(len/radius,0.0,1.0);\n" +
+        "    half4 c;\n" +
+        "    if(bend>0.0) {\n" +
+        "        // Curved capsule lens, strong around the edge, clear at the center.\n" +
+        "        float profile=t*t*(0.35+0.65*t);\n" +
+        "        float2 offset=-n*bend*profile;\n" +
+        "        float2 pos=p+offset;\n" +
+        "        c=at(pos)*0.56;\n" +
+        "        c+=(at(pos+float2(blur,0))+at(pos-float2(blur,0))+at(pos+float2(0,blur))+at(pos-float2(0,blur)))*0.11;\n" +
+        "        c.r=mix(c.r,at(p+offset*1.12).r,half(0.46));\n" +
+        "        c.b=mix(c.b,at(p+offset*0.88).b,half(0.46));\n" +
+        "        half luma=dot(c.rgb,half3(0.2126,0.7152,0.0722));\n" +
+        "        c.rgb=mix(half3(luma),c.rgb,half(1.12));\n" +
+        "        float edge=smoothstep(0.74,1.0,t);\n" +
+        "        float glint=smoothstep(0.88,1.0,t);\n" +
+        "        float light=max(0.0,dot(n,float2(-0.40,-0.9165)));\n" +
+        "        float shade=max(0.0,dot(n,float2(0.40,0.9165)));\n" +
+        "        c.rgb=mix(c.rgb,half3(mix(0.97,0.10,tone)),half(0.07));\n" +
+        "        c.rgb+=half3(rim*(edge*light*0.25+glint*0.11));\n" +
+        "        c.rgb-=half3(rim*edge*shade*0.22);\n" +
+        "    } else {\n" +
+        "        c=softened(p);\n" +
+        "        c.rgb=mix(c.rgb,half3(mix(0.95,0.10,tone)),half(0.20));\n" +
+        "    }\n" +
+        "    return half4(clamp(c.rgb,half3(0.0),half3(1.0)),1.0);\n" +
+        "}\n";
     private RuntimeShader shader;
     private Bitmap last;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
