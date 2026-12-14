@@ -29,7 +29,8 @@ internal class BackdropV2Lens {
 
     fun draw(canvas: Canvas, clip: Path, frame: BackdropFrame, screenX: Float, screenY: Float,
         width: Float, height: Float, radii: FloatArray, lensHeight: Float, amount: Float,
-        continuousEdge: Boolean = false, fast: Boolean = false, opacity: Float = 1f): Boolean {
+        continuousEdge: Boolean = false, fast: Boolean = false, opacity: Float = 1f,
+        credentialCapsule: Boolean = false): Boolean {
         if (!canvas.isHardwareAccelerated || frame.bitmap.isRecycled || frame.screenRect.isEmpty ||
             width <= 0f || height <= 0f || lensHeight <= 0f || amount <= 0f || !opacity.isFinite()) return false
         if (opacity <= 0f) return true
@@ -51,7 +52,8 @@ internal class BackdropV2Lens {
         lens.setFloatUniform("refractionHeight", lensHeight)
         lens.setFloatUniform("refractionAmount", -amount)
         lens.setFloatUniform("depthEffect", 0f)
-        lens.setFloatUniform("chromaticAberration", if (continuousEdge) .42f else .20f)
+        lens.setFloatUniform("chromaticAberration", if (credentialCapsule) .62f else if (continuousEdge) .50f else .20f)
+        lens.setFloatUniform("credentialCapsule", if (credentialCapsule) 1f else 0f)
         lens.setFloatUniform("continuousEdge", if (continuousEdge) 1f else 0f)
         lens.setFloatUniform("fastMode", if (fast) 1f else 0f)
         paint.shader = lens
@@ -90,6 +92,7 @@ uniform float depthEffect;
 uniform float chromaticAberration;
 uniform float continuousEdge;
 uniform float fastMode;
+uniform float credentialCapsule;
 
 float radiusAt(float2 centeredCoord, float4 radii) {
     if (centeredCoord.x >= 0.0) {
@@ -125,7 +128,8 @@ half4 main(float2 coord) {
     float2 centeredCoord = (coord + offset) - halfSize;
     float radius = radiusAt(centeredCoord, cornerRadii);
     float sd = sdRoundedRect(centeredCoord, halfSize, radius);
-    if (-sd >= refractionHeight || (continuousEdge > 0.5 && sd > 0.5)) return half4(0.0);
+    if ((credentialCapsule < 0.5 && -sd >= refractionHeight) ||
+        ((continuousEdge > 0.5 || credentialCapsule > 0.5) && sd > 0.5)) return half4(0.0);
     // Fade the short vertical ends using the shader, not a rectangular clip.
     float endFade = 1.0;
     if (continuousEdge > 0.5) {
@@ -133,18 +137,18 @@ half4 main(float2 coord) {
                             size.y-radius+refractionHeight*0.25, coord.y);
         if (endFade <= 0.0) return half4(0.0);
     }
-    float edgeAA = continuousEdge > 0.5 ? 1.0-smoothstep(-0.5,0.5,sd) : 1.0;
+    float edgeAA = (continuousEdge > 0.5 || credentialCapsule > 0.5) ? 1.0-smoothstep(-0.5,0.5,sd) : 1.0;
     sd = min(sd, 0.0);
     float depth = clamp(-sd / refractionHeight, 0.0, 1.0);
     // Spread the bend over the glass bevel, rather than concentrating
     // nearly all distortion into a hairline at the outer boundary.
-    float profile = continuousEdge > 0.5
+    float profile = (continuousEdge > 0.5 || credentialCapsule > 0.5)
         ? 1.0 - smoothstep(0.0, 1.0, depth)
         : circleMap(1.0 - depth);
     float d = profile * refractionAmount;
     float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
     float2 g = gradSdRoundedRect(centeredCoord, halfSize,
-        continuousEdge > 0.5 ? radius : gradRadius)
+        (continuousEdge > 0.5 || credentialCapsule > 0.5) ? radius : gradRadius)
         + depthEffect * centeredCoord / max(length(centeredCoord), 0.0001);
     float2 grad = g / max(length(g), 0.0001);
     float2 refractedCoord = coord + d * grad;
@@ -191,15 +195,21 @@ half4 main(float2 coord) {
     float coverage = 1.0 - smoothstep(
         refractionHeight * (continuousEdge > 0.5 ? 0.52 : 0.20),
         refractionHeight, -sd);
-    if (continuousEdge > 0.5) {
+    if (credentialCapsule > 0.5) {
+        // The small glass control samples the real wallpaper. Its center
+        // is lightly tinted while its curved perimeter refracts and reflects.
+        color.rgb *= half(0.43);
+        coverage = 1.0;
+    }
+    if (continuousEdge > 0.5 || credentialCapsule > 0.5) {
         // Broad translucent bevel plus a narrow specular glint. Both use
         // the exact optical normal, with no separate painted white border.
         float facing = dot(grad, normalize(float2(-0.65, -0.76)));
         float glint = pow(abs(facing), 2.0);
         float nearRim = exp(-depth * 15.0);
         float bevel = exp(-pow((depth - 0.18) * 4.5, 2.0));
-        float highlight = nearRim * (0.10 + 0.40 * glint)
-                        + bevel * (0.035 + 0.125 * max(facing, 0.0));
+        float highlight = nearRim * (0.10 + (credentialCapsule > 0.5 ? 0.60 : 0.44) * glint)
+                        + bevel * (0.035 + 0.15 * max(facing, 0.0));
         float shade = max(-facing, 0.0) * 0.10 *
                       exp(-pow((depth - 0.38) * 3.8, 2.0));
         // Preserve wallpaper color. Slight saturation and soft highlight

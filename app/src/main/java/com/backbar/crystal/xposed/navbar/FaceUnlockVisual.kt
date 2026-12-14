@@ -7,6 +7,9 @@ import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RectF
+import android.graphics.Rect
+import android.graphics.Path
+import android.graphics.LinearGradient
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
@@ -22,6 +25,7 @@ import com.backbar.crystal.xposed.navbar.face.NativeFaceAnimation
 import com.backbar.crystal.xposed.systemui.LockWallpaperTracker
 import com.backbar.crystal.xposed.systemui.WallpaperSurfaceSource
 import com.backbar.crystal.xposed.glass.BackdropFrame
+import com.backbar.crystal.xposed.glass.BackdropV2Lens
 import java.lang.ref.WeakReference
 
 /**
@@ -41,6 +45,12 @@ internal class FaceUnlockVisual(root: View) : Drawable() {
     private val wallpaperRect = RectF()
     private val labelBounds = RectF()
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val labelPath = Path()
+    private val labelRadii = FloatArray(4)
+    private var labelLens: BackdropV2Lens? = null
+    private var labelFrame: BackdropFrame? = null
+    private var labelGlassLogged = false
+    private val labelFont = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     private var blurNode: RenderNode? = null
     private var began = -1L
     var firstVisibleAt = -1L
@@ -63,6 +73,7 @@ internal class FaceUnlockVisual(root: View) : Drawable() {
         label = credentialLabel
         face = faceRunning
         logged = false
+        labelGlassLogged = false
         if (face) animation = NativeFaceAnimation().also { it.begin() }
         setBounds(0, 0, v.width, v.height)
         Guard.run("FaceUnlockVisual.wallpaper", Unit) { prepareBlur(v, swipeFrame) }
@@ -167,6 +178,12 @@ internal class FaceUnlockVisual(root: View) : Drawable() {
         node.setRenderEffect(RenderEffect.createBlurEffect(blur,blur,Shader.TileMode.CLAMP))
         blurNode?.discardDisplayList()
         blurNode = node
+        // Preserve the wallpaper-only texture in root-local coordinates.
+        // Its true pixel mapping is shared with the glass capsule.
+        val rect = Rect()
+        wallpaperRect.round(rect)
+        if (!rect.isEmpty) labelFrame = BackdropFrame(bitmap, rect,
+            bitmap.width.toFloat()/rect.width())
         Log.i("LiquidBarFaceSwipe","Wallpaper blur ready")
     }
 
@@ -177,6 +194,9 @@ internal class FaceUnlockVisual(root: View) : Drawable() {
         animation = null
         blurNode?.discardDisplayList()
         blurNode = null
+        labelFrame = null
+        Guard.run("FaceUnlockVisual.clearGlass", Unit) { labelLens?.clearTexture() }
+        labelLens = null
         setVisible(false, false)
         invalidateSelf()
     }
@@ -207,26 +227,62 @@ internal class FaceUnlockVisual(root: View) : Drawable() {
                 val topCutout = cutout?.boundingRectTop
                 val cx = if (topCutout != null && !topCutout.isEmpty)
                     topCutout.exactCenterX() else v.width*.5f
-                val cy = maxOf(44f*density,(topCutout?.bottom ?: 0)+20f*density)
-                animation?.draw(canvas,cx,cy,30f*density)
+                val cy = maxOf(49f*density,(topCutout?.bottom ?: 0)+26f*density)
+                animation?.draw(canvas,cx,cy,40f*density)
             }
         }
         label?.let {
             // Visual-only iOS-inspired passcode capsule. Native credential
             // input still opens through the original Samsung transition.
             textPaint.textSize = 16f * v.resources.displayMetrics.scaledDensity
-            textPaint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            textPaint.typeface = labelFont
             textPaint.alpha = (245f*alpha).toInt()
             val halfW = minOf(v.width*.44f,maxOf(74f*density,textPaint.measureText(it)*.5f+22f*density))
             val halfH = 22f*density
             labelBounds.set(v.width*.5f-halfW,y-halfH,v.width*.5f+halfW,y+halfH)
-            labelPaint.style = Paint.Style.FILL
-            labelPaint.color = Color.argb((45f*alpha).toInt(),255,255,255)
-            canvas.drawRoundRect(labelBounds,halfH,halfH,labelPaint)
-            labelPaint.style = Paint.Style.STROKE
-            labelPaint.strokeWidth = .65f*density
-            labelPaint.color = Color.argb((80f*alpha).toInt(),255,255,255)
-            canvas.drawRoundRect(labelBounds,halfH,halfH,labelPaint)
+            val frame = labelFrame
+            val w = labelBounds.width()
+            val h = labelBounds.height()
+            labelPath.rewind()
+            labelPath.addRoundRect(0f,0f,w,h,halfH,halfH,Path.Direction.CW)
+            labelRadii.fill(halfH)
+            val save = canvas.save()
+            var glass = false
+            try {
+                canvas.translate(labelBounds.left,labelBounds.top)
+                if (frame != null && !frame.bitmap.isRecycled) {
+                    glass = Guard.run("FaceUnlockVisual.credentialGlass",false) {
+                        val lens = labelLens ?: BackdropV2Lens().also { labelLens = it }
+                        lens.draw(canvas,labelPath,frame,labelBounds.left,labelBounds.top,
+                            w,h,labelRadii,halfH*.86f,18f*density,
+                            fast = (v.display?.refreshRate ?: 60f)>90f,
+                            opacity = alpha,credentialCapsule = true)
+                    }
+                }
+            } finally { canvas.restoreToCount(save) }
+            if (!glass) {
+                // Honest optical-style fallback when wallpaper capture is
+                // unavailable. Do not draw the previous opaque gray fill.
+                labelPaint.style = Paint.Style.FILL
+                labelPaint.shader = LinearGradient(labelBounds.left,labelBounds.top,
+                    labelBounds.right,labelBounds.bottom,
+                    intArrayOf(0x33FFFFFF,0x0CFFFFFF,0x28B5D9FF),
+                    floatArrayOf(0f,.52f,1f),Shader.TileMode.CLAMP)
+                labelPaint.alpha = (255f*alpha).toInt()
+                canvas.drawRoundRect(labelBounds,halfH,halfH,labelPaint)
+                labelPaint.style = Paint.Style.STROKE
+                labelPaint.strokeWidth = .85f*density
+                labelPaint.shader = LinearGradient(labelBounds.left,labelBounds.top,
+                    labelBounds.right,labelBounds.bottom,
+                    intArrayOf(0xA0FFFFFF.toInt(),0x22FFFFFF,0x80CBE7FF.toInt()),
+                    floatArrayOf(0f,.55f,1f),Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(labelBounds,halfH,halfH,labelPaint)
+                labelPaint.shader = null
+            }
+            if (glass && !labelGlassLogged) {
+                labelGlassLogged = true
+                Log.i("LiquidBarFaceSwipe","Credential capsule wallpaper refraction active")
+            }
             canvas.drawText(it,v.width*.5f,y-(textPaint.ascent()+textPaint.descent())*.5f,textPaint)
         }
         if (alpha >= .6f && firstVisibleAt < 0L) firstVisibleAt = SystemClock.uptimeMillis()
