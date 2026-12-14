@@ -132,6 +132,11 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 }
             }
         }
+        item(key = "fluid_unlock") {
+            RootedMenuRow("Fluid unlock animation", "Home icon fly-in after native unlock · One UI Home scope required",
+                R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FLUID_UNLOCK), enabled,
+                { viewModel.onToggle(GlassToggle.FLUID_UNLOCK, it) })
+        }
         item(key = "ios_lockscreen_gestures") {
             RootedMenuRow("iPhone-style lock screen gestures", "Experimental · bottom swipe to unlock, middle swipe for notifications",
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.IOS_LOCKSCREEN_GESTURES), enabled,
