@@ -28,6 +28,9 @@ internal object WallpaperSurfaceSource {
     private var busy = false
     private var nextRequest = 0L
     private var lastStatus = ""
+    private var recent: Bitmap? = null
+    private var recentAt = 0L
+    private var recentEngine: WeakReference<Any>? = null
     private fun report(status: String) {
         if (status != lastStatus) { lastStatus = status; Log.i(TAG, status) }
     }
@@ -42,7 +45,7 @@ internal object WallpaperSurfaceSource {
                 }
             }
             count += type.hookAllAfter("onDestroy") { chain, _ ->
-                if (engine?.get() === chain.thisObject) engine = null
+                if (engine?.get() === chain.thisObject) { engine = null; recent = null; recentEngine = null }
             }
         }
         Log.i(TAG, "Wallpaper-only source hooks=$count")
@@ -54,6 +57,16 @@ internal object WallpaperSurfaceSource {
         val display = e.call("getMyDisplayId") as? Int ?: return false
         val current = ActivityManager::class.java.callStatic("getCurrentUser") as? Int ?: return false
         return which and WallpaperManager.FLAG_LOCK != 0 && user == current && display == 0
+    }
+
+    /** Borrow the latest successful wallpaper-only copy, not a screen image.
+     * Caller must not recycle a borrowed frame. Reject old/user-switched engines.
+     */
+    fun recentBitmap(): Bitmap? {
+        val e = engine?.get() ?: return null
+        if (recentEngine?.get() !== e || !eligible(e) ||
+            SystemClock.uptimeMillis() - recentAt > 1000L) return null
+        return recent?.takeUnless { it.isRecycled }
     }
 
     /** Independent texture cadence: up to ~21Hz, one in flight, bounded dimensions. */
@@ -79,6 +92,9 @@ internal object WallpaperSurfaceSource {
             PixelCopy.request(surface, bitmap, { result ->
                 busy = false
                 if (result == PixelCopy.SUCCESS && engine?.get() === e && eligible(e)) {
+                    recent = bitmap
+                    recentAt = SystemClock.uptimeMillis()
+                    recentEngine = WeakReference(e)
                     report("Live lock wallpaper PixelCopy SUCCESS")
                     onFrame(bitmap)
                 } else {

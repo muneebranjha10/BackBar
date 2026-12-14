@@ -70,6 +70,14 @@ internal class FaceUnlockVisual(root: View) : Drawable() {
         v.postInvalidateOnAnimation()
     }
 
+    fun activateFace() {
+        if (began < 0L || face) return
+        face = true
+        animation = NativeFaceAnimation().also { it.begin() }
+        invalidateSelf()
+        owner.get()?.postInvalidateOnAnimation()
+    }
+
     fun success(): Long = animation?.success() ?: 0L
     fun fail() { animation?.fail() }
 
@@ -89,6 +97,12 @@ internal class FaceUnlockVisual(root: View) : Drawable() {
             recordBlur(v,swipeFrame.bitmap)
             return
         }
+        val recent = WallpaperSurfaceSource.recentBitmap()
+        if (recent != null) {
+            wallpaperRect.set(0f,0f,v.width.toFloat(),v.height.toFloat())
+            recordBlur(v,recent)
+            return
+        }
         if (LockWallpaperTracker.sourceUser != user) return
         val bitmap = LockWallpaperTracker.source ?: return
         val placement = LockWallpaperTracker.placement ?: return
@@ -106,6 +120,13 @@ internal class FaceUnlockVisual(root: View) : Drawable() {
         val v = owner.get() ?: return
         if (began < 0L || blurNode != null || !v.isAttachedToWindow) return
         val user = currentUser(v) ?: return
+        WallpaperSurfaceSource.recentBitmap()?.let { cached ->
+            Guard.run("FaceUnlockVisual.cachedWallpaper", Unit) {
+                wallpaperRect.set(0f,0f,v.width.toFloat(),v.height.toFloat())
+                recordBlur(v,cached)
+            }
+            if (blurNode != null) { invalidateSelf(); return }
+        }
         val now = SystemClock.uptimeMillis()
         if (requestAt != Long.MIN_VALUE && now-requestAt < 64L) return
         requestAt = now
@@ -113,7 +134,7 @@ internal class FaceUnlockVisual(root: View) : Drawable() {
         WallpaperSurfaceSource.request(64L) { bitmap ->
             if (epoch != visualEpoch || began < 0L || blurNode != null ||
                 !v.isAttachedToWindow || currentUser(v) != user) {
-                bitmap.recycle()
+                // Published wallpaper cache owns this frame.
                 return@request
             }
             Guard.run("FaceUnlockVisual.liveWallpaper",Unit) {

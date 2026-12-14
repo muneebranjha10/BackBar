@@ -29,8 +29,9 @@ internal object NativeFaceSwipe {
     private val main = Handler(Looper.getMainLooper())
     private data class Pending(val panel: Any, val state: Any, val monitor: Any,
         val view: View, val root: View, val continuation: Runnable,
-        val glyph: FaceUnlockVisual, val deadline: Long,
-        val waitForFace: Boolean, var successUntil: Long = 0L,
+        val glyph: FaceUnlockVisual, var deadline: Long,
+        var waitForFace: Boolean, val requestedAt: Long, val eligibleFace: Boolean,
+        var successUntil: Long = 0L,
         var failureUntil: Long = 0L)
     private var pending: Pending? = null
     private val tick = Runnable { poll() }
@@ -105,10 +106,21 @@ internal object NativeFaceSwipe {
         val now = SystemClock.uptimeMillis()
         val glyph = FaceUnlockVisual(root)
         val p = Pending(panel,state,monitor,view,root,continuation,glyph,
-            now + if (running) ReferenceFaceMotion.TIMEOUT_MS else 650L,running)
+            now + if (running) ReferenceFaceMotion.TIMEOUT_MS else 650L,running,now,enrolled && possible)
         pending = p
         root.overlay.add(glyph)
         glyph.start(running,label,LockscreenHomeIndicator.transitionWallpaper(root))
+        if (p.eligibleFace && !running) {
+            // Verified Samsung KeyguardUpdateMonitor.requestFaceAuth(String).
+            // It is only a request to the existing native biometric service;
+            // strong-auth, enrollment, lockout and native policy still decide.
+            try {
+                monitor.call("requestFaceAuth", "LiquidBar unlock swipe")
+                Log.i(TAG,"Requested native face scan; awaiting actual running state")
+            } catch (t: Throwable) {
+                HookEnv.log("$TAG: native face request failed",t)
+            }
+        }
         main.postDelayed(tick,16L)
         Log.i(TAG,"Confirmed swipe; active face=$running credential=$label")
         // Both variants use the exact stock continuation, with a shorter
@@ -138,13 +150,21 @@ internal object NativeFaceSwipe {
             }
             val now = SystemClock.uptimeMillis()
             p.glyph.requestWallpaperIfNeeded()
+            if (!p.waitForFace && p.eligibleFace && now-p.requestedAt <= 400L &&
+                p.monitor.call("isFaceEnabledAndEnrolled") == true &&
+                p.monitor.call("isUnlockWithFacePossible") == true && scannerRunning(p.monitor)) {
+                p.waitForFace = true
+                p.deadline = p.requestedAt + ReferenceFaceMotion.TIMEOUT_MS
+                p.glyph.activateFace()
+                Log.i(TAG,"Native face scan became active after swipe")
+            }
             when {
                 !enabled() -> finish(true,"disabled")
                 now >= p.deadline -> finish(true,"visual deadline")
                 !p.waitForFace -> {
                     val visible = p.glyph.firstVisibleAt
                     if (p.state.field("mCanDismissLockScreen") == true ||
-                        (visible >= 0L && now-visible >= 300L))
+                        (visible >= 0L && now-visible >= 300L && (!p.eligibleFace || now-p.requestedAt >= 400L)))
                         finish(true,"credential prelude completed")
                     else main.postDelayed(tick,16L)
                 }

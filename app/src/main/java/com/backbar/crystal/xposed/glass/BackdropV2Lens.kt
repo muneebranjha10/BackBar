@@ -56,7 +56,10 @@ internal class BackdropV2Lens {
         lens.setFloatUniform("fastMode", if (fast) 1f else 0f)
         paint.shader = lens
         paint.alpha = (opacity.coerceIn(0f, 1f) * 255f).toInt()
-        canvas.drawPath(clip, paint)
+        // Bottom-strip shader already computes its signed-distance mask.
+        // Avoid tessellating a full-screen rounded path on the high-Hz route.
+        if (continuousEdge) canvas.drawRect(0f, maxOf(0f,height-radii[2]-lensHeight*2.2f),width,height,paint)
+        else canvas.drawPath(clip, paint)
         return true
     }
 
@@ -122,7 +125,7 @@ half4 main(float2 coord) {
     float2 centeredCoord = (coord + offset) - halfSize;
     float radius = radiusAt(centeredCoord, cornerRadii);
     float sd = sdRoundedRect(centeredCoord, halfSize, radius);
-    if (-sd >= refractionHeight) return half4(0.0);
+    if (-sd >= refractionHeight || (continuousEdge > 0.5 && sd > 0.5)) return half4(0.0);
     // Fade the short vertical ends using the shader, not a rectangular clip.
     float endFade = 1.0;
     if (continuousEdge > 0.5) {
@@ -130,6 +133,7 @@ half4 main(float2 coord) {
                             size.y-radius+refractionHeight*0.25, coord.y);
         if (endFade <= 0.0) return half4(0.0);
     }
+    float edgeAA = continuousEdge > 0.5 ? 1.0-smoothstep(-0.5,0.5,sd) : 1.0;
     sd = min(sd, 0.0);
     float depth = clamp(-sd / refractionHeight, 0.0, 1.0);
     // Spread the bend over the glass bevel, rather than concentrating
@@ -207,7 +211,7 @@ half4 main(float2 coord) {
         color.rgb = mix(color.rgb, half3(color.a),
                         half(clamp(highlight, 0.0, 0.6)));
     }
-    return color * half(coverage * endFade);
+    return color * half(coverage * endFade * edgeAA);
 }"""
     }
 }

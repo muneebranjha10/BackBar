@@ -327,6 +327,8 @@ internal object LockscreenHomeIndicator {
                     return
                 }
                 sheet?.prepare(force = true)
+                // Prime the wallpaper-only texture before the finger moves.
+                com.backbar.crystal.xposed.systemui.WallpaperSurfaceSource.request(64L) { _ -> }
                 panelRef?.get()?.let { contentMotion.begin(it, root) }
                 moveLogged = false
                 Log.i(TAG, "Swipe DOWN accepted: source=$source y=${event.rawY} bottom=$screenBottom")

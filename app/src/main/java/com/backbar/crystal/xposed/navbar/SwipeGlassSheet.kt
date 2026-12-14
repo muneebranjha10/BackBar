@@ -191,12 +191,10 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
             val epoch = liveEpoch
             WallpaperSurfaceSource.request(if (fast) 48L else 80L) { bitmap ->
                 if (epoch != liveEpoch || !isVisible || travel <= 0f) {
-                    bitmap.recycle()
                     return@request
                 }
                 val root = owner.get()
                 if (root == null || !root.isAttachedToWindow || root.width != w || root.height != h) {
-                    bitmap.recycle()
                     return@request
                 }
                 root.getLocationOnScreen(location)
@@ -306,6 +304,9 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 paint.shader = null
                 paint.alpha = 255
             }
+            // Drive opacity/geometry on display vsync while the swipe is visible,
+            // not on the much slower wallpaper-copy cadence.
+            v.postInvalidateOnAnimation()
             recordCadence()
             val now = android.os.SystemClock.uptimeMillis()
             if (lastStatusFrame == 0L || now - lastStatusFrame >= 250L) {
