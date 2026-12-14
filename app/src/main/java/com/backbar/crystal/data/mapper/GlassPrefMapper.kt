@@ -31,6 +31,7 @@ object GlassPrefMapper {
         GlassToggle.CRYSTAL_PIN_SURFACES -> PrefKeys.CRYSTAL_PIN_SURFACES
         GlassToggle.CRYSTAL_LOCKSCREEN_CARDS -> PrefKeys.CRYSTAL_LOCKSCREEN_CARDS
         GlassToggle.IOS_LOCKSCREEN_GESTURES -> PrefKeys.IOS_LOCKSCREEN_GESTURES
+        GlassToggle.IOS_NAV_BAR -> PrefKeys.IOS_NAV_BAR
         GlassToggle.SLIDERS -> PrefKeys.SLIDERS
         GlassToggle.BUTTONS -> PrefKeys.BUTTONS
         GlassToggle.VOLUME_PANEL -> PrefKeys.VOLUME_PANEL
@@ -53,7 +54,7 @@ object GlassPrefMapper {
     fun default(toggle: GlassToggle): Boolean = when (toggle) {
         GlassToggle.ENABLED -> PrefKeys.DEFAULT_ENABLED
         GlassToggle.SWITCH_SINGLE_TAP -> true
-        GlassToggle.CRYSTAL_PIN_SURFACES, GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, GlassToggle.IOS_LOCKSCREEN_GESTURES -> false
+        GlassToggle.CRYSTAL_PIN_SURFACES, GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, GlassToggle.IOS_LOCKSCREEN_GESTURES, GlassToggle.IOS_NAV_BAR -> false
         GlassToggle.SEARCH_BARS, GlassToggle.SWITCH_COLOR_GREEN, GlassToggle.SWITCHES, GlassToggle.LAUNCHER_POPUP, GlassToggle.NOTIFICATIONS,
         GlassToggle.SHADE_BACKGROUND, GlassToggle.INSTALLER_DIALOGS -> false
         GlassToggle.LOCKSCREEN_NOTIFICATIONS, GlassToggle.LOCKSCREEN_SHORTCUTS, GlassToggle.LOCKSCREEN_CLOCK, GlassToggle.FINGERPRINT, GlassToggle.BOUNCER -> PrefKeys.DEFAULT_LOCKSCREEN
@@ -62,6 +63,7 @@ object GlassPrefMapper {
 
     fun key(level: GlassLevel): String = when (level) {
         GlassLevel.GLOBAL_GLASS_TINT -> PrefKeys.GLOBAL_GLASS_TINT
+        GlassLevel.NAV_BAR_STYLE -> PrefKeys.NAV_BAR_STYLE
         GlassLevel.TILE_TINT -> PrefKeys.TILE_TINT
         GlassLevel.ACTIVE_TILE_TINT -> PrefKeys.ACTIVE_TILE_TINT
         GlassLevel.FOOTER_TINT -> PrefKeys.FOOTER_TINT
@@ -117,6 +119,7 @@ object GlassPrefMapper {
 
     fun default(level: GlassLevel): Float = when (level) {
         GlassLevel.GLOBAL_GLASS_TINT -> 0f
+        GlassLevel.NAV_BAR_STYLE -> 0f
         GlassLevel.TILE_TINT -> PrefKeys.DEFAULT_TILE_TINT
         GlassLevel.ACTIVE_TILE_TINT -> PrefKeys.DEFAULT_ACTIVE_TILE_TINT
         GlassLevel.FOOTER_TINT -> PrefKeys.DEFAULT_FOOTER_TINT

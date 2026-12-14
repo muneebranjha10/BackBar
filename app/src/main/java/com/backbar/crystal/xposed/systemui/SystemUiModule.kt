@@ -1,6 +1,7 @@
 package com.backbar.crystal.xposed.systemui
 
 import android.content.pm.ApplicationInfo
+import com.backbar.crystal.xposed.navbar.IosNavBar
 import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.RestartGuard
@@ -19,6 +20,7 @@ object SystemUiModule {
         "WindowDimTracker" to WindowDimTracker::install,
         "DozeTracker" to DozeTracker::install,
         "BackGestureGlass" to BackGestureGlass::install,
+        "IosNavBar" to IosNavBar::install,
         "LockscreenGestureRouter" to LockscreenGestureRouter::install,
         "NativeCrystalSwitch" to { NativeCrystalSwitch.install(quickPanelDetails = true) { GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false) } },
         "QuickPanelComposeSwitch" to QuickPanelComposeSwitch::install
@@ -27,6 +29,7 @@ object SystemUiModule {
     private val refreshers: List<() -> Unit> = listOf(
         CapturePacing::refresh,
         BackGestureGlass::refresh,
+        IosNavBar::refresh,
         NativeCrystalSwitch::refresh,
         QuickPanelComposeSwitch::refresh
     )

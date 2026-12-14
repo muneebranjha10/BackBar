@@ -52,5 +52,6 @@ enum class GlassLevel(val min: Float = 0f, val max: Float = 100f, val unit: Leve
     UNLOCK_RIPPLE_DURATION(600f, 3000f, LevelUnit.MILLIS),
     UNLOCK_RIPPLE_STRENGTH(max = 200f),
     UNLOCK_RIPPLE_SPEED(25f, 200f),
-    GLOBAL_GLASS_TINT
+    GLOBAL_GLASS_TINT,
+    NAV_BAR_STYLE(max = 3f)
 }

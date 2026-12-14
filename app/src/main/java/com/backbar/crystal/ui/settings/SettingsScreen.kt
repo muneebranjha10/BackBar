@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.backbar.crystal.R
 import com.backbar.crystal.domain.model.GlassToggle
+import com.backbar.crystal.domain.model.GlassLevel
 import com.backbar.crystal.ui.components.*
 import com.backbar.crystal.ui.components.liquid.LiquidToggle
 import com.backbar.crystal.ui.components.liquid.ToggleSpec
@@ -105,6 +106,31 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         item(key = "back") {
             RootedMenuRow("Back gesture", "Crystal glass and refraction", R.drawable.ic_section_navigation,
                 state.settings.isOn(GlassToggle.BACK_GESTURE), enabled, { viewModel.onToggle(GlassToggle.BACK_GESTURE, it) }) { onOpen(GlassPage.BACK_GESTURE) }
+        }
+        item(key = "ios_nav_bar") {
+            RootedMenuRow("iOS navigation bar", "Original NavBar capsule · appearance only",
+                R.drawable.ic_section_navigation, state.settings.isOn(GlassToggle.IOS_NAV_BAR), enabled,
+                { viewModel.onToggle(GlassToggle.IOS_NAV_BAR, it) })
+        }
+        if (state.settings.isOn(GlassToggle.IOS_NAV_BAR)) item(key = "ios_nav_style") {
+            val style = state.settings.level(GlassLevel.NAV_BAR_STYLE).toInt().coerceIn(0, 3)
+            GlassContainer(Panel, Modifier.fillMaxWidth(), exportForControls = false) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Navigation bar style", color = Silver, fontSize = 16.sp)
+                    val names = listOf("iOS Adaptive", "Fade", "Live Blur", "Liquid Glass")
+                    for (pair in names.withIndex().chunked(2)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            for ((index, name) in pair) {
+                                TextButton(modifier = Modifier.weight(1f), enabled = enabled,
+                                    onClick = { viewModel.onLevelChange(GlassLevel.NAV_BAR_STYLE, index.toFloat()) }) {
+                                    Text(if (style == index) "✓ $name" else name,
+                                        color = if (style == index) Color(0xFF77B7FF) else Silver)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
         item(key = "ios_lockscreen_gestures") {
             RootedMenuRow("iPhone-style lock screen gestures", "Experimental · bottom swipe to unlock, middle swipe for notifications",
