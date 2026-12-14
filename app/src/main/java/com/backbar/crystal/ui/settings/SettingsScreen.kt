@@ -156,16 +156,6 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                     }
                 })
         }
-        item(key = "crystal_lock_cards") {
-            RootedMenuRow("Crystal lock screen cards", "Transparent notification glass · lock screen only",
-                R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS), enabled,
-                { viewModel.onToggle(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, it) })
-        }
-        item(key = "original_shade") {
-            RootedMenuRow("Notification panel", "Original GlassLayer · native blur and transparency",
-                R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SHADE_BACKGROUND), enabled,
-                { viewModel.onToggle(GlassToggle.SHADE_BACKGROUND, it) }) { onOpen(GlassPage.BACKGROUND) }
-        }
         item(key = "search_bars") {
             RootedMenuRow("Liquid Glass search bars", "Settings, Settings search and One UI Home",
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SEARCH_BARS), enabled,

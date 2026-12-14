@@ -18,18 +18,14 @@ object SystemUiModule {
         "DisplayRootTracker" to DisplayRootTracker::install,
         "WindowDimTracker" to WindowDimTracker::install,
         "DozeTracker" to DozeTracker::install,
-        "ShadeGlass" to ShadeGlass::install,
         "BackGestureGlass" to BackGestureGlass::install,
-        "LockscreenCrystalSurfaces" to LockscreenCrystalSurfaces::install,
         "NativeCrystalSwitch" to { NativeCrystalSwitch.install(quickPanelDetails = true) { GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false) } },
         "QuickPanelComposeSwitch" to QuickPanelComposeSwitch::install
     )
 
     private val refreshers: List<() -> Unit> = listOf(
         CapturePacing::refresh,
-        ShadeGlass::refresh,
         BackGestureGlass::refresh,
-        LockscreenCrystalSurfaces::refresh,
         NativeCrystalSwitch::refresh,
         QuickPanelComposeSwitch::refresh
     )
@@ -64,7 +60,7 @@ object SystemUiModule {
         }
         HookEnv.owner = ""
         CapturePacing.start(::refreshAll)
-        WindowBlurState.start(ShadeGlass::onBlurChanged)
+        WindowBlurState.start {}
         startReporter()
     }
 

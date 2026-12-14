@@ -115,15 +115,7 @@ internal object LockscreenCrystalSurfaces {
             (chain.thisObject as? View)?.let(PinWallpaperSource::end)
         }
         }
-        // Do not fabricate a circle for themes without a native key background.
-        // mBackground is the dedicated Samsung SeslRecoilDrawable. The
-        // existing onDraw owns clipping, expansion, bounds and alpha.
-        val card = HookEnv.findClass("com.android.systemui.statusbar.notification.row.NotificationBackgroundView")
-        count += card.hookAllBefore("onDraw") { chain ->
-            val view = chain.thisObject as? View ?: return@hookAllBefore
-            if (cardEnabled && view.field("mOnKeyguard") == true)
-                register(view, view.field("mBackground") as? Drawable, Kind.CARD)
-        }
+        // Crystal lock screen cards retired; never register notification backgrounds.
         DozeTracker.addListener { refresh() }
         return count
     }
@@ -326,7 +318,7 @@ internal object LockscreenCrystalSurfaces {
     fun refresh() {
         main.post {
             pinEnabled = PIN_EFFECT_AVAILABLE && ModulePrefs.boolean(PrefKeys.CRYSTAL_PIN_SURFACES,false)
-            cardEnabled = ModulePrefs.boolean(PrefKeys.CRYSTAL_LOCKSCREEN_CARDS,false)
+            cardEnabled = false
             tint = GlobalGlassTint.fraction(ModulePrefs.float(PrefKeys.GLOBAL_GLASS_TINT,0f))
             if (!pinEnabled || !GlassConfig.enabled || DozeTracker.isDozing) PinWallpaperSource.clear()
             pinViews.keys.toList().forEach { it.invalidate() }

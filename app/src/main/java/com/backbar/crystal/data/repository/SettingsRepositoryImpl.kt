@@ -64,10 +64,14 @@ class SettingsRepositoryImpl(
         saved
     }
 
+    private fun isRetired(toggle: GlassToggle): Boolean =
+        toggle == GlassToggle.SHADE_BACKGROUND || toggle == GlassToggle.CRYSTAL_LOCKSCREEN_CARDS
+
     override suspend fun setToggle(toggle: GlassToggle, enabled: Boolean) = withContext(Dispatchers.IO) {
         val key = GlassPrefMapper.key(toggle)
-        local.putBoolean(key, enabled)
-        xposed.edit { it.putBoolean(key, enabled) }
+        val effective = enabled && !isRetired(toggle)
+        local.putBoolean(key, effective)
+        xposed.edit { it.putBoolean(key, effective) }
     }
 
     override suspend fun setLevel(level: GlassLevel, value: Float) = putFloat(GlassPrefMapper.key(level), value)
@@ -94,7 +98,7 @@ class SettingsRepositoryImpl(
     }
 
     private fun read(): GlassSettings = GlassSettings(
-        toggles = GlassToggle.entries.associateWith { local.boolean(GlassPrefMapper.key(it), GlassPrefMapper.default(it)) },
+        toggles = GlassToggle.entries.associateWith { !isRetired(it) && local.boolean(GlassPrefMapper.key(it), GlassPrefMapper.default(it)) },
         levels = GlassLevel.entries.associateWith { local.float(GlassPrefMapper.key(it), GlassPrefMapper.default(it)) },
         style = StyleParam.entries.associateWith { local.float(GlassPrefMapper.key(it), GlassPrefMapper.default(it)) },
         overrides = GlassSurface.entries.associateWith { surface ->

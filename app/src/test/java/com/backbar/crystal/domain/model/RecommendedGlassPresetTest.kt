@@ -14,6 +14,13 @@ class RecommendedGlassPresetTest {
         assertEquals(false,values[PrefKeys.BOUNCER])
         assertEquals(true,values[PrefKeys.CRYSTAL_SWITCHES])
     }
+    @Test fun retiredEffectsStayDisabled() {
+        val values = RecommendedGlassPreset.values()
+        assertEquals(false, values[PrefKeys.ORIGINAL_SHADE_BACKGROUND])
+        assertEquals(false, values[PrefKeys.CRYSTAL_LOCKSCREEN_CARDS])
+        assertFalse(values.containsKey(PrefKeys.BACKGROUND_BLUR))
+        assertFalse(values.containsKey(PrefKeys.BACKGROUND_DIM))
+    }
     @Test fun validStyleAndLevelRanges() {
         val values = RecommendedGlassPreset.values()
         for (p in StyleParam.entries) {
