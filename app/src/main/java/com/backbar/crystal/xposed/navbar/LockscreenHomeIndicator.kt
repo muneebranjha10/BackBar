@@ -16,7 +16,6 @@ import android.util.Log
 import android.view.View
 import android.view.MotionEvent
 import android.view.ViewConfiguration
-import android.view.animation.DecelerateInterpolator
 import android.view.animation.Interpolator
 import android.view.ViewTreeObserver
 import com.backbar.crystal.data.source.PrefKeys
@@ -59,6 +58,7 @@ internal object LockscreenHomeIndicator {
     private var baseTop = 0f
     private var settle: ValueAnimator? = null
     private var finishing = false
+    private var releaseEpoch = 0
     private val touchEvents = PillTouchEvents()
     private var moveLogged = false
     private val location = IntArray(2)
@@ -274,9 +274,9 @@ internal object LockscreenHomeIndicator {
                 originalWillNotDraw = root.willNotDraw()
                 if (root.willNotDraw()) root.setWillNotDraw(false)
             }
-            contentMotion.move(controller, root, offset.toFloat())
+            if (!finishing) contentMotion.move(offset.toFloat())
         } else {
-            contentMotion.restore()
+            if (swipe == null) contentMotion.restore() else contentMotion.move(0f)
             restoreRootDrawing()
         }
         if (indicator.bounds.left != left || indicator.bounds.top != movingTop ||
@@ -319,6 +319,7 @@ internal object LockscreenHomeIndicator {
                     Log.i(TAG, "Swipe DOWN outside bottom zone: source=$source y=${event.rawY} bottom=$screenBottom")
                     return
                 }
+                panelRef?.get()?.let { contentMotion.begin(it, root) }
                 moveLogged = false
                 Log.i(TAG, "Swipe DOWN accepted: source=$source y=${event.rawY} bottom=$screenBottom")
                 swipe = Swipe(event.getPointerId(0), event.rawX, event.rawY, density,
@@ -374,14 +375,19 @@ internal object LockscreenHomeIndicator {
             springHome()
             return
         }
-        // Brief upward continuation on a real swipe. If the native transition
-        // hides keyguard, update() immediately removes the pill and cancels this.
-        // If native unlock rejects the gesture, return to the bottom instead.
+        // Do not launch an independent upward animation over the stock
+        // unlock. Give native dispatch the current event, then settle only
+        // if keyguard is still showing. No authentication or input delay.
         finishing = true
-        val target = minOf(baseTop, travel + maxOf(48f, (baseTop - travel) * .45f))
-        animateTravel(target, 145L, DecelerateInterpolator(1.6f)) {
-            if (finishing && pill?.isVisible == true) springHome()
-        }
+        contentMotion.restore()
+        val epoch = ++releaseEpoch
+        rootRef?.get()?.postDelayed({
+            if (epoch != releaseEpoch || !finishing) return@postDelayed
+            update()
+            if (epoch == releaseEpoch && finishing && pill?.isVisible == true) {
+                springHome()
+            }
+        }, 120L)
     }
 
     private fun springHome() {
@@ -428,6 +434,7 @@ internal object LockscreenHomeIndicator {
     private fun resetMotion() {
         swipe = null
         finishing = false
+        releaseEpoch++
         val old = settle
         settle = null
         old?.removeAllListeners()

@@ -49,6 +49,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
     private var pillLens: BackdropV2Lens? = null
     private var liveFrame: BackdropFrame? = null
     private var liveEpoch = 0
+    private var liveSeenThisGesture = false
     private val outside = Path()
     private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val geometryRect = RectF()
@@ -180,13 +181,16 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 }
                 root.getLocationOnScreen(location)
                 liveFrame = BackdropFrame(bitmap, Rect(location[0], location[1],
-                    location[0] + w, location[1] + h), bitmap.width.toFloat() / w)
+                    location[0] + w, location[1] + h), bitmap.width.toFloat() / w,
+                    capturedAt = android.os.SystemClock.uptimeMillis())
+                liveSeenThisGesture = true
                 invalidateSelf()
                 root.postInvalidateOnAnimation()
             }
-        } else if (liveFrame != null) {
+        } else if (liveFrame != null || liveSeenThisGesture) {
             liveEpoch++
             liveFrame = null
+            liveSeenThisGesture = false
         }
         if (changed) {
             invalidateSelf()
@@ -247,19 +251,21 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
             outside.reset()
             outside.fillType = Path.FillType.EVEN_ODD
             outside.addPath(path)
-            val inset = minOf(24f * density, width / 4f)
+            val inset = minOf(14f * density, width / 4f)
             val innerRadius = maxOf(0f, radius - inset)
             geometryRect.set(inset, -inset, width - inset, height - inset)
             outside.addRoundRect(geometryRect, innerRadius, innerRadius, Path.Direction.CW)
             canvas.clipPath(outside)
-            val f = liveFrame ?: frame
+            // No long side strips: retain only the bottom lens and its corners.
+            canvas.clipRect(0f, maxOf(0f, height - radius - inset), width.toFloat(), height.toFloat())
+            val f = currentFrame()
             var refracted = false
             if (f != null && !f.bitmap.isRecycled) {
                 v.getLocationOnScreen(location)
                 refracted = Guard.run("SwipeGlassSheet.shader", false) {
                     val lens = sheetLens ?: BackdropV2Lens().also { sheetLens = it }
                     lens.draw(canvas, path, f, location[0].toFloat(), location[1] + shift,
-                        width.toFloat(), height.toFloat(), radii, 24f * density, 34f * density)
+                        width.toFloat(), height.toFloat(), radii, 14f * density, 9f * density)
                 }
             }
             if (!refracted) {
@@ -279,7 +285,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 paint.color = 0x66FFFFFF
                 canvas.drawPath(path, paint)
             }
-            val status = "v2Lens=$refracted texture=${if (liveFrame != null) "live-wallpaper" else if (f != null) "static-wallpaper" else "none"} hardware=${canvas.isHardwareAccelerated}"
+            val status = "v2Lens=$refracted texture=${if (f != null && f === liveFrame) "live-wallpaper" else if (f != null) "static-wallpaper" else "none"} hardware=${canvas.isHardwareAccelerated}"
             if (status != lastRenderStatus) {
                 lastRenderStatus = status
                 Log.i("LiquidBarSwipeGlass", status)
@@ -290,7 +296,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
     /** Use the same real backdrop shader on the indicator, not a solid-white fill. */
     fun drawPill(canvas: Canvas, bounds: RectF): Boolean {
         val v = owner.get() ?: return false
-        val f = liveFrame ?: frame ?: return false
+        val f = currentFrame() ?: return false
         if (f.bitmap.isRecycled || bounds.isEmpty || !canvas.isHardwareAccelerated) return false
         val w = bounds.width()
         val h = bounds.height()
@@ -306,7 +312,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 val lens = pillLens ?: BackdropV2Lens().also { pillLens = it }
                 lens.draw(canvas, pillPath, f, location[0] + bounds.left,
                     location[1] + bounds.top, w, h, pillRadii, minOf(h / 2f, 10f * v.resources.displayMetrics.density),
-                    14f * v.resources.displayMetrics.density)
+                    minOf(h * .30f, 4f * v.resources.displayMetrics.density))
             }.also { ok ->
                 if (ok) {
                     pillPaint.style = Paint.Style.STROKE
@@ -318,10 +324,19 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         } finally { canvas.restoreToCount(saved) }
     }
 
+    private fun currentFrame(): BackdropFrame? {
+        val live = liveFrame
+        if (live != null && android.os.SystemClock.uptimeMillis() - live.capturedAt <= 180L) return live
+        // Once the live source takes over, never jump back to an old static
+        // image midway through a gesture. An unavailable frame uses the rim.
+        return if (liveSeenThisGesture) null else frame
+    }
+
     fun reset() {
         travel = 0f
         liveEpoch++
         liveFrame = null
+        liveSeenThisGesture = false
         setVisible(false, false)
         invalidateSelf()
     }
@@ -331,6 +346,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         generation++
         liveEpoch++
         liveFrame = null
+        liveSeenThisGesture = false
         loading = false
         attempted = false
         frame = null

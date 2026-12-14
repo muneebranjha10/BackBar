@@ -49,7 +49,7 @@ internal class BackdropV2Lens {
         lens.setFloatUniform("refractionHeight", lensHeight)
         lens.setFloatUniform("refractionAmount", -amount)
         lens.setFloatUniform("depthEffect", 0f)
-        lens.setFloatUniform("chromaticAberration", 1f)
+        lens.setFloatUniform("chromaticAberration", .20f)
         paint.shader = lens
         canvas.drawPath(clip, paint)
         return true
@@ -100,7 +100,7 @@ half4 main(float2 coord) {
     float2 centeredCoord = (coord + offset) - halfSize;
     float radius = radiusAt(centeredCoord, cornerRadii);
     float sd = sdRoundedRect(centeredCoord, halfSize, radius);
-    if (-sd >= refractionHeight) return content.eval(coord);
+    if (-sd >= refractionHeight) return half4(0.0);
     sd = min(sd, 0.0);
     float d = circleMap(1.0 - -sd / refractionHeight) * refractionAmount;
     float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
@@ -137,7 +137,10 @@ half4 main(float2 coord) {
     color.r += purple.r / 7.0;
     color.b += purple.b / 3.0;
     color.a += purple.a / 7.0;
-    return color;
+    // Feather the inward boundary, so an asynchronously sampled wallpaper
+    // never leaves a hard rectangular texture seam against native content.
+    float coverage = 1.0 - smoothstep(refractionHeight * 0.20, refractionHeight, -sd);
+    return color * half(coverage);
 }"""
     }
 }
