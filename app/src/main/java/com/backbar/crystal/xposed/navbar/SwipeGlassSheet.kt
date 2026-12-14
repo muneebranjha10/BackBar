@@ -20,6 +20,7 @@ import com.backbar.crystal.xposed.glass.BackdropFrame
 import com.backbar.crystal.xposed.glass.LiquidGlassRenderer
 import com.backbar.crystal.xposed.glass.LiquidGlassStyle
 import com.backbar.crystal.xposed.hook.Guard
+import com.backbar.crystal.xposed.systemui.LockWallpaperTracker
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.callStatic
@@ -45,6 +46,12 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
     private var renderer: LiquidGlassRenderer? = null
     private var frame: BackdropFrame? = null
     private var loading = false
+    private var trackedGeneration = -1
+    private var trackedScale = -1f
+    private var wallpaperUser = -1
+    private val pillPath = Path()
+    private val pillRadii = FloatArray(4)
+    private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var attempted = false
     private var generation = 0
     private var travel = 0f
@@ -52,16 +59,48 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
     private var width = 0
     private var height = 0
     private var logged = false
-    private val style = LiquidGlassStyle(refraction = 1.55f, reflection = 1f, rim = 1f,
-        shadow = .85f, edgeScale = 1f)
+    private val style = LiquidGlassStyle(refraction = 2.15f, reflection = 1.35f, rim = 1.45f,
+        shadow = 1f, edgeScale = 1f, rimWidthScale = 1.4f)
 
     fun prepare() {
         val v = owner.get() ?: return
-        if (attempted || loading || !v.isAttachedToWindow || v.width <= 0 || v.height <= 0) return
+        if (!v.isAttachedToWindow || v.width <= 0 || v.height <= 0) return
         // Same-user check mirrors GlassLayer's lockscreen wallpaper loader.
         val user = v.context.call("getUserId") as? Int ?: return
         val current = ActivityManager::class.java.callStatic("getCurrentUser") as? Int ?: return
-        if (user != current) return
+        if (user != current) { clearWallpaper(); return }
+        if (wallpaperUser != user) { clearWallpaper(); wallpaperUser = user }
+        // Reuse GlassLayer's actual wallpaper engine bitmap and placement;
+        // never sample credentials, notifications, or a secure screen capture.
+        val tracked = LockWallpaperTracker.source
+        val placement = LockWallpaperTracker.placement
+        val gen = LockWallpaperTracker.generation
+        val zoom = LockWallpaperTracker.scale
+        if (LockWallpaperTracker.sourceUser == user && tracked != null &&
+            !tracked.isRecycled && placement != null && !placement.isEmpty) {
+            if (trackedGeneration != gen || trackedScale != zoom || frame == null) {
+                val cx = v.width / 2f
+                val cy = v.height / 2f
+                val left = cx + (placement.left - cx) * zoom
+                val top = cy + (placement.top - cy) * zoom
+                val right = cx + (placement.right - cx) * zoom
+                val bottom = cy + (placement.bottom - cy) * zoom
+                val mapped = Rect(left.roundToInt(), top.roundToInt(), right.roundToInt(), bottom.roundToInt())
+                if (!mapped.isEmpty) {
+                    generation++
+                    loading = false
+                    frame = BackdropFrame(tracked, mapped, tracked.width.toFloat() / mapped.width())
+                    trackedGeneration = gen
+                    trackedScale = zoom
+                    attempted = true
+                    logged = false
+                    HookEnv.log("SwipeGlassSheet: original GlassLayer wallpaper tracker attached")
+                    invalidateSelf()
+                }
+            }
+            return
+        }
+        if (attempted || loading) return
         attempted = true
         loading = true
         val token = ++generation
@@ -133,7 +172,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         path.addRoundRect(rect, pathRadii, Path.Direction.CW)
         val save = canvas.save()
         try {
-            canvas.clipRect(0f, maxOf(0f, bottom - 56f * density), width.toFloat(), bottom)
+            canvas.clipRect(0f, maxOf(0f, bottom - 76f * density), width.toFloat(), bottom)
             val f = frame
             var refracted = false
             if (f != null) {
@@ -141,7 +180,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 refracted = Guard.run("SwipeGlassSheet.shader", false) {
                     val r = renderer ?: LiquidGlassRenderer().also { renderer = it }
                     r.drawDirect(canvas, path, f, f.bitmap, location[0].toFloat(), location[1].toFloat(),
-                        width.toFloat(), bottom, radii, Color.TRANSPARENT, style, alpha = .90f)
+                        width.toFloat(), bottom, radii, 0x0AFFFFFF, style, alpha = 1f)
                 }
             }
             if (!refracted) {
@@ -160,6 +199,36 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         } finally { canvas.restoreToCount(save) }
     }
 
+    /** Use the same real backdrop shader on the indicator, not a solid-white fill. */
+    fun drawPill(canvas: Canvas, bounds: RectF): Boolean {
+        val v = owner.get() ?: return false
+        val f = frame ?: return false
+        if (f.bitmap.isRecycled || bounds.isEmpty || !canvas.isHardwareAccelerated) return false
+        val w = bounds.width()
+        val h = bounds.height()
+        val radius = h / 2f
+        pillPath.reset()
+        pillPath.addRoundRect(0f, 0f, w, h, radius, radius, Path.Direction.CW)
+        pillRadii.fill(radius)
+        v.getLocationOnScreen(location)
+        val saved = canvas.save()
+        return try {
+            canvas.translate(bounds.left, bounds.top)
+            Guard.run("SwipeGlassSheet.pill", false) {
+                val r = renderer ?: LiquidGlassRenderer().also { renderer = it }
+                r.drawDirect(canvas, pillPath, f, f.bitmap, location[0] + bounds.left,
+                    location[1] + bounds.top, w, h, pillRadii, 0x30FFFFFF, style, alpha = 1f)
+            }.also { ok ->
+                if (ok) {
+                    pillPaint.style = Paint.Style.STROKE
+                    pillPaint.strokeWidth = 1.25f
+                    pillPaint.color = 0xB0FFFFFF.toInt()
+                    canvas.drawPath(pillPath, pillPaint)
+                }
+            }
+        } finally { canvas.restoreToCount(saved) }
+    }
+
     fun reset() {
         travel = 0f
         setVisible(false, false)
@@ -172,6 +241,8 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         loading = false
         attempted = false
         frame = null
+        trackedGeneration = -1
+        trackedScale = -1f
         renderer?.release()
         renderer = null
         logged = false

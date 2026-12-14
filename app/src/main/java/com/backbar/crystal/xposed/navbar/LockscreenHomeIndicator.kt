@@ -427,12 +427,13 @@ internal object LockscreenHomeIndicator {
             if (!isVisible || bounds.isEmpty) { drawn = false; return }
             rect.set(bounds)
             val radius = rect.height() / 2f
-            canvas.drawRoundRect(rect, radius, radius, paint)
+            val glass = sheet?.drawPill(canvas, rect) == true
+            if (!glass) canvas.drawRoundRect(rect, radius, radius, paint)
             rim.strokeWidth = maxOf(1f, rect.height() * .08f)
-            canvas.drawRoundRect(rect, radius, radius, rim)
+            if (!glass) canvas.drawRoundRect(rect, radius, radius, rim)
             if (!drawn) {
                 drawn = true
-                Log.i(TAG, "DRAWN on shade window overlay")
+                Log.i(TAG, "DRAWN on shade window overlay; glass=$glass")
             }
         }
         override fun setAlpha(alpha: Int) { paint.alpha = alpha; invalidateSelf() }

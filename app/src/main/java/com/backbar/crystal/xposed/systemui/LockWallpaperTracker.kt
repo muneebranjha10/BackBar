@@ -1,6 +1,8 @@
 package com.backbar.crystal.xposed.systemui
 
 import android.app.WallpaperManager
+import android.app.ActivityManager
+import com.backbar.crystal.xposed.hook.callStatic
 import android.content.Context
 import android.content.res.Resources
 import android.graphics.Bitmap
@@ -46,6 +48,10 @@ internal object LockWallpaperTracker {
         private set
 
     @Volatile
+    var sourceUser = -1
+        private set
+
+    @Volatile
     var generation = 0
         private set
 
@@ -68,6 +74,8 @@ internal object LockWallpaperTracker {
 
     private fun capture(engine: Any, bitmap: Bitmap) {
         val context = engine.call("getDisplayContext") as? Context ?: return
+        val user = context.call("getUserId") as? Int ?: return
+        if (ActivityManager::class.java.callStatic("getCurrentUser") != user) return
         val display = context.getSystemService(WindowManager::class.java)?.currentWindowMetrics?.bounds ?: return
         if (display.isEmpty) return
         val next = placementOf(engine, context, display, bitmap.width, bitmap.height) ?: return
@@ -77,8 +85,10 @@ internal object LockWallpaperTracker {
         } else {
             bitmap.copy(Bitmap.Config.ARGB_8888, false)
         } ?: return
+        sourceUser = -1
         source = copy
         placement = next
+        sourceUser = user
         generation++
         updateScale(engine)
         mainHandler.post { Guard.run(TAG_CHANGED, Unit) { listener?.invoke() } }
@@ -94,7 +104,7 @@ internal object LockWallpaperTracker {
     }
 
     private fun isLock(engine: Any): Boolean {
-        val flags = engine.call("getWallpaperFlags") as? Int ?: return true
+        val flags = engine.call("getWallpaperFlags") as? Int ?: return false
         return flags and WallpaperManager.FLAG_LOCK != 0
     }
 
