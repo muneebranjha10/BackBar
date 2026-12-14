@@ -12,6 +12,6 @@ internal object SwipeSheetGeometry {
         if (!width.isFinite() || !height.isFinite() || !density.isFinite() ||
             width <= 0f || height <= 0f || density <= 0f) return 0f
         val native = nativeRadius.takeIf { it.isFinite() && it > 0f } ?: 0f
-        return maxOf(42f * density, native).coerceAtMost(minOf(width, height) / 2f)
+        return maxOf(54f * density, native).coerceAtMost(minOf(width, height) / 2f)
     }
 }

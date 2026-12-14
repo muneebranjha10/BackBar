@@ -253,7 +253,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         bodyContour.addPath(path, 0f, bottom - height)
         outside.addPath(bodyContour)
         bodyPaint.style = Paint.Style.FILL
-        bodyPaint.color = 0x16000000
+        bodyPaint.color = 0x0C000000
         canvas.drawPath(outside, bodyPaint)
     }
 
@@ -272,7 +272,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
             canvas.translate(0f, shift)
             // The shader owns the complete edge mask and feathers both its
             // depth and side ends. No second inset path or rectangular cut.
-            canvas.clipRect(0f, maxOf(0f, height - radius - 36f * density),
+            canvas.clipRect(0f, maxOf(0f, height - radius - 52f * density),
                 width.toFloat(), height.toFloat())
             val f = currentFrame()
             var refracted = false
@@ -281,7 +281,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 refracted = Guard.run("SwipeGlassSheet.shader", false) {
                     val lens = sheetLens ?: BackdropV2Lens().also { sheetLens = it }
                     lens.draw(canvas, path, f, location[0].toFloat(), location[1] + shift,
-                        width.toFloat(), height.toFloat(), radii, 16f * density, 9f * density,
+                        width.toFloat(), height.toFloat(), radii, 24f * density, 14f * density,
                         continuousEdge = true, fast = fast)
                 }
             }
@@ -293,7 +293,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 paint.strokeCap = Paint.Cap.ROUND
                 paint.color = 0x36FFFFFF
                 paint.shader = fallbackGradient ?: android.graphics.LinearGradient(0f,
-                    height - radius - 32f * density, 0f, height.toFloat(),
+                    height - radius - 48f * density, 0f, height.toFloat(),
                     intArrayOf(Color.TRANSPARENT, 0x36FFFFFF, 0x16FFFFFF),
                     floatArrayOf(0f, .65f, 1f), android.graphics.Shader.TileMode.CLAMP).also {
                         fallbackGradient = it
