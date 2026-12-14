@@ -6,6 +6,7 @@ import com.backbar.crystal.xposed.apps.SearchBarGlass
 import com.backbar.crystal.xposed.apps.DisplayGlassPreference
 import com.backbar.crystal.xposed.launcher.LauncherPopupGlass
 import com.backbar.crystal.xposed.launcher.FluidUnlock
+import com.backbar.crystal.xposed.launcher.LauncherCoverSheet
 import com.backbar.crystal.xposed.systemui.SystemUiModule
 import com.backbar.crystal.xposed.systemui.NativeCrystalSwitch
 import com.backbar.crystal.data.source.PrefKeys
@@ -91,6 +92,7 @@ class ModuleMain : XposedModule() {
                 HookEnv.init(this, param.classLoader)
                 LauncherPopupGlass.start(param.applicationInfo)
                 FluidUnlock.install()
+                LauncherCoverSheet.install()
                 SearchBarGlass.install()
                 NativeCrystalSwitch.install(discoverSettingsViews = true, useOriginalCompose = false) {
                     ModulePrefs.boolean(PrefKeys.ENABLED, false) &&

@@ -25,7 +25,6 @@ object SystemUiModule {
         "IosNavBar" to IosNavBar::install,
         "LockWallpaperTracker" to { LockWallpaperTracker.install { LockscreenHomeIndicator.refresh() } },
         "WallpaperSurfaceSource" to WallpaperSurfaceSource::install,
-        "HomeCoverGlass" to HomeCoverGlass::install,
         "LockscreenHomeIndicator" to LockscreenHomeIndicator::install,
         "NativeFaceSwipe" to NativeFaceSwipe::install,
         "LockscreenGestureRouter" to LockscreenGestureRouter::install,
@@ -38,7 +37,6 @@ object SystemUiModule {
         BackGestureGlass::refresh,
         IosNavBar::refresh,
         LockscreenHomeIndicator::refresh,
-        HomeCoverGlass::refresh,
         NativeCrystalSwitch::refresh,
         QuickPanelComposeSwitch::refresh
     )

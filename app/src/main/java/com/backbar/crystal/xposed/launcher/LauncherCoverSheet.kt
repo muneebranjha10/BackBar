@@ -1,0 +1,460 @@
+package com.backbar.crystal.xposed.launcher
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.app.Activity
+import android.app.KeyguardManager
+import android.app.WallpaperManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.RenderEffect
+import android.graphics.RenderNode
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.os.Handler
+import android.os.Looper
+import android.text.format.DateFormat
+import android.util.Log
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import com.backbar.crystal.data.source.PrefKeys
+import com.backbar.crystal.xposed.glass.BackdropFrame
+import com.backbar.crystal.xposed.glass.BackdropV2Lens
+import com.backbar.crystal.xposed.hook.Guard
+import com.backbar.crystal.xposed.hook.HookEnv
+import com.backbar.crystal.xposed.hook.call
+import com.backbar.crystal.xposed.hook.field
+import com.backbar.crystal.xposed.hook.hookAllAfter
+import com.backbar.crystal.xposed.hook.hookAllBefore
+import com.backbar.crystal.xposed.hook.intercept
+import com.backbar.crystal.xposed.hook.proceedWithArgs
+import com.backbar.crystal.xposed.prefs.ModulePrefs
+import java.lang.ref.WeakReference
+import java.util.Date
+import java.util.concurrent.Executors
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * An unlocked, launcher-owned clock cover. It is not a keyguard and does
+ * not replace the native notification shade, credentials, or system gestures.
+ * The launcher APK declares both touch routes and WorkspaceViewModel.getCurrentState.
+ */
+internal object LauncherCoverSheet {
+    private const val TAG = "LiquidBarHomeSheet"
+    private const val ACTIVITY = "com.sec.android.app.launcher.Launcher"
+    private const val WORKSPACE = "com.honeyspace.ui.honeypots.workspace.presentation.WorkspaceContainer"
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor()
+    private var host: WeakReference<Activity>? = null
+    private var workspace: WeakReference<View>? = null
+    private var cover: Cover? = null
+    private var animator: ValueAnimator? = null
+    private var tracker: VelocityTracker? = null
+    private var downX = 0f
+    private var downY = 0f
+    private var initial = 0f
+    private var pointer = -1
+    private var candidate = false
+    private var dragging = false
+    private var ownedStream = false
+    private var receivingDown = false
+    private var wallpaper: Bitmap? = null
+    private var wallpaperEpoch = 0
+    private val back = OnBackInvokedCallback { closeAnimated() }
+    private var backRegistered = false
+
+    private fun enabled() = ModulePrefs.boolean(PrefKeys.ENABLED,false) &&
+        ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS,false)
+
+    fun install() {
+        val type = HookEnv.findClass(ACTIVITY) ?: return
+        val dispatch = type.declaredMethods.firstOrNull {
+            it.name == "dispatchTouchEvent" && it.parameterTypes.contentEquals(arrayOf(MotionEvent::class.java))
+        } ?: return
+        val workspaceHooks = HookEnv.findClass(WORKSPACE).hookAllBefore("dispatchTouchEvent") { chain ->
+            val v = chain.thisObject as? View ?: return@hookAllBefore
+            val e = chain.args.firstOrNull() as? MotionEvent ?: return@hookAllBefore
+            if (receivingDown && e.actionMasked == MotionEvent.ACTION_DOWN && normalHome(v))
+                workspace = WeakReference(v)
+        }
+        val handle = dispatch.intercept { chain ->
+            val a = chain.thisObject as? Activity ?: return@intercept chain.proceed()
+            val e = chain.args.firstOrNull() as? MotionEvent ?: return@intercept chain.proceed()
+            if (Looper.myLooper() != Looper.getMainLooper()) return@intercept chain.proceed()
+            if (!enabled() || !eligible(a)) {
+                if (host?.get() === a) clear()
+                if (ownedStream && e.actionMasked != MotionEvent.ACTION_DOWN) return@intercept true
+                return@intercept chain.proceed()
+            }
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (host?.get() !== a) { clear(); host = WeakReference(a) }
+                    ownedStream = cover != null
+                    cancelAnimator()
+                    recycleTracker()
+                    tracker = VelocityTracker.obtain().also { it.addMovement(e) }
+                    downX = e.rawX
+                    downY = e.rawY
+                    initial = cover?.fraction ?: 0f
+                    pointer = e.getPointerId(0)
+                    dragging = ownedStream
+                    candidate = ownedStream
+                    if (ownedStream) return@intercept true
+                    workspace = null
+                    receivingDown = true
+                    val result = try { chain.proceed() } finally { receivingDown = false }
+                    candidate = workspace?.get()?.let { normalHome(it) } == true
+                    // Leave the top/status-bar and bottom navigation gestures native.
+                    val root = a.window.decorView
+                    val d = root.resources.displayMetrics.density
+                    if (e.y < 24f*d || e.y > root.height-64f*d) candidate = false
+                    result
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (e.pointerCount != 1 || e.getPointerId(0) != pointer) {
+                        if (ownedStream) { closeAnimated(); return@intercept true }
+                        candidate = false
+                        return@intercept chain.proceed()
+                    }
+                    if (!candidate && !ownedStream) return@intercept chain.proceed()
+                    tracker?.addMovement(e)
+                    val dx = e.rawX-downX
+                    val dy = e.rawY-downY
+                    val slop = ViewConfiguration.get(a).scaledTouchSlop.toFloat()
+                    if (!ownedStream && !dragging) {
+                        if (abs(dx)>slop && abs(dx)>abs(dy) || dy < -slop) {
+                            candidate = false
+                            return@intercept chain.proceed()
+                        }
+                        if (dy <= slop || dy <= abs(dx)*1.25f)
+                            return@intercept chain.proceed()
+                        if (workspace?.get()?.let { normalHome(it) } != true)
+                            return@intercept chain.proceed()
+                        // Create the local visual first; do not steal the gesture if it fails.
+                        if (!Guard.run("$TAG.create",false) { attach(a) }) {
+                            candidate = false
+                            return@intercept chain.proceed()
+                        }
+                        val cancel = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
+                        try { chain.proceedWithArgs { it[0] = cancel } } finally { cancel.recycle() }
+                        ownedStream = true
+                        dragging = true
+                        Log.i(TAG,"Launcher workspace downward swipe accepted")
+                    }
+                    cover?.let { it.move(CoverSheetMotion.progress(initial,dy,a.window.decorView.height.toFloat())) }
+                    true
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (ownedStream) { closeAnimated(); true }
+                    else { candidate = false; chain.proceed() }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!ownedStream) {
+                        candidate = false
+                        recycleTracker()
+                        return@intercept chain.proceed()
+                    }
+                    tracker?.addMovement(e)
+                    tracker?.computeCurrentVelocity(1000)
+                    val velocity = tracker?.yVelocity ?: 0f
+                    val f = cover?.fraction ?: 0f
+                    val target = if (e.actionMasked == MotionEvent.ACTION_CANCEL) 0f
+                        else CoverSheetMotion.target(f,velocity,a.resources.displayMetrics.density)
+                    dragging = false
+                    candidate = false
+                    ownedStream = false
+                    recycleTracker()
+                    settle(target)
+                    true
+                }
+                else -> if (ownedStream) true else chain.proceed()
+            }
+        }
+        for (name in listOf("onPause","onDestroy","onConfigurationChanged"))
+            type.hookAllAfter(name) { chain,_ -> if (host?.get() === chain.thisObject) clear() }
+        type.hookAllAfter("onWindowFocusChanged") { chain,_ ->
+            if (host?.get() === chain.thisObject && chain.args.firstOrNull() == false) clear()
+        }
+        type.hookAllAfter("onResume") { chain,_ ->
+            val a = chain.thisObject as? Activity ?: return@hookAllAfter
+            if (enabled()) {
+                if (host?.get() !== a) { clear(); host = WeakReference(a) }
+                loadWallpaper(a)
+            }
+        }
+        ModulePrefs.addListener {
+            main.post {
+                if (!enabled()) clear()
+                else host?.get()?.let { loadWallpaper(it) }
+            }
+        }
+        Log.i(TAG,"Installed launcher dispatch=${handle != null}, workspace hooks=$workspaceHooks")
+    }
+
+    private fun normalHome(v: View): Boolean {
+        if (!v.isShown || !v.isAttachedToWindow || v.display?.displayId != 0 ||
+            v.call("isWorkspacePotView") != true) return false
+        val state = v.field("b").call("getCurrentState") ?: return false
+        return (state.call("getScreenName") as? Enum<*>)?.name == "HOME"
+    }
+
+    private fun eligible(a: Activity): Boolean {
+        val root = a.window.decorView
+        val km = a.getSystemService(KeyguardManager::class.java) ?: return false
+        return !a.isFinishing && !a.isDestroyed && root.isAttachedToWindow && root.hasWindowFocus() &&
+            root.display?.displayId == 0 && root.width > 0 && root.height > root.width &&
+            !km.isKeyguardLocked && !km.isDeviceLocked &&
+            a.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE == 0
+    }
+
+    private fun loadWallpaper(a: Activity) {
+        val token = ++wallpaperEpoch
+        wallpaper = null
+        worker.execute {
+            val result = runCatching {
+                val wm = WallpaperManager.getInstance(a)
+                if (wm.getWallpaperInfo(WallpaperManager.FLAG_SYSTEM) != null) return@runCatching null
+                wm.getWallpaperFile(WallpaperManager.FLAG_SYSTEM)?.use { fd ->
+                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFileDescriptor(fd.fileDescriptor,null,options)
+                    if (options.outWidth <= 0 || options.outHeight <= 0) return@use null
+                    options.inSampleSize = 1
+                    while (maxOf(options.outWidth,options.outHeight)/options.inSampleSize > 1440)
+                        options.inSampleSize *= 2
+                    options.inJustDecodeBounds = false
+                    options.inPreferredConfig = Bitmap.Config.ARGB_8888
+                    BitmapFactory.decodeFileDescriptor(fd.fileDescriptor,null,options)
+                }
+            }.getOrNull()
+            main.post {
+                if (wallpaperEpoch != token || host?.get() !== a || !enabled()) {
+                    result?.recycle(); return@post
+                }
+                wallpaper = result
+            }
+        }
+    }
+
+    private fun attach(a: Activity): Boolean {
+        if (cover != null) return true
+        if (!eligible(a)) return false
+        val root = a.window.decorView
+        val image = captureOwnWindow(root,wallpaper)
+        val drawable = Cover(root,image,wallpaper)
+        drawable.setBounds(0,0,root.width,root.height)
+        root.overlay.add(drawable)
+        cover = drawable
+        if (!backRegistered) {
+            runCatching { a.onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_OVERLAY,back) }.onSuccess { backRegistered = true }
+        }
+        return true
+    }
+
+    // One ephemeral copy of the launcher's OWN view tree, never the display,
+    // another app, notification UI, or a secure window. No file or network I/O.
+    private fun captureOwnWindow(root: View,wallpaper: Bitmap?): Bitmap? = runCatching {
+        val scale = minOf(1f,1080f/maxOf(root.width,root.height))
+        val bitmap = Bitmap.createBitmap((root.width*scale).roundToInt().coerceAtLeast(1),
+            (root.height*scale).roundToInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
+        val c = Canvas(bitmap)
+        c.drawColor(0xFF20242D.toInt())
+        c.scale(bitmap.width.toFloat()/root.width,bitmap.height.toFloat()/root.height)
+        if (wallpaper != null && !wallpaper.isRecycled) drawCrop(c,wallpaper,root.width,root.height)
+        root.draw(c)
+        bitmap
+    }.onFailure { HookEnv.log("$TAG: own-window snapshot unavailable",it) }.getOrNull()
+
+    private fun drawCrop(c: Canvas,b: Bitmap,w: Int,h: Int) {
+        val s = maxOf(w.toFloat()/b.width,h.toFloat()/b.height)
+        val l = (w-b.width*s)/2f; val t = (h-b.height*s)/2f
+        c.drawBitmap(b,null,RectF(l,t,l+b.width*s,t+b.height*s),Paint(Paint.FILTER_BITMAP_FLAG))
+    }
+
+    private fun closeAnimated() { settle(0f) }
+    private fun settle(target: Float) {
+        val c = cover ?: return
+        cancelAnimator()
+        val anim = ValueAnimator.ofFloat(c.fraction,target).apply {
+            duration = (180L+(180f*abs(target-c.fraction)).toLong())
+            interpolator = DecelerateInterpolator(1.7f)
+        }
+        animator = anim
+        anim.addUpdateListener { if (animator === anim) c.move(it.animatedValue as Float) }
+        anim.addListener(object: AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                if (animator !== anim) return
+                animator = null
+                if (target == 0f) removeCover()
+            }
+        })
+        anim.start()
+    }
+    private fun cancelAnimator() {
+        val old = animator; animator = null
+        old?.removeAllUpdateListeners(); old?.removeAllListeners(); old?.cancel()
+    }
+    private fun recycleTracker() { tracker?.recycle(); tracker = null }
+    private fun removeCover() {
+        val a = host?.get()
+        cover?.let { a?.window?.decorView?.overlay?.remove(it); it.release() }
+        cover = null
+        if (backRegistered) runCatching { a?.onBackInvokedDispatcher?.unregisterOnBackInvokedCallback(back) }
+        backRegistered = false
+    }
+    private fun clear() {
+        cancelAnimator()
+        removeCover()
+        recycleTracker()
+        workspace = null
+        candidate = false; dragging = false; ownedStream = false; receivingDown = false
+        wallpaperEpoch++
+        wallpaper = null
+        host = null
+    }
+
+    private class Cover(root: View,image: Bitmap?,wallpaper: Bitmap?) : Drawable() {
+        private val owner = WeakReference(root)
+        private val w = root.width
+        private val h = root.height
+        private val d = root.resources.displayMetrics.density
+        private val radius = minOf(54f*d,w*.5f,h*.5f)
+        private val shape = Path().apply { addRoundRect(0f,0f,w.toFloat(),h.toFloat(),radius,radius,Path.Direction.CW) }
+        private val radii = FloatArray(4) { radius }
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val xy = IntArray(2)
+        private var frame = image?.let { BackdropFrame(it,Rect(0,0,w,h),it.width.toFloat()/w) }
+        private var lens: BackdropV2Lens? = null
+        private var body: RenderNode? = null
+        private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xDFFFFFFF.toInt()
+            typeface = Typeface.create("sans-serif-condensed",Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            textSize = w*.33f
+        }
+        private val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; textAlign = Paint.Align.CENTER; textSize = 17f*d
+            typeface = Typeface.create("sans-serif-medium",Typeface.NORMAL)
+        }
+        private var lastMinute = -1L
+        private var clock = ""
+        private var date = ""
+        private var glassStatus = false
+        private var reported = false
+        var fraction = 0f
+            private set
+        init {
+            val bitmap = wallpaper ?: image
+            if (bitmap != null && !bitmap.isRecycled) Guard.run("$TAG.blur",Unit) {
+                val node = RenderNode("LiquidBarHomeCoverBlur")
+                val bw = (w*.25f).roundToInt().coerceAtLeast(1)
+                val bh = (h*.25f).roundToInt().coerceAtLeast(1)
+                node.setPosition(0,0,bw,bh)
+                val c = node.beginRecording()
+                try {
+                    c.scale(bw.toFloat()/w,bh.toFloat()/h)
+                    drawCrop(c,bitmap,w,h)
+                } finally { node.endRecording() }
+                node.setRenderEffect(RenderEffect.createBlurEffect(
+                    maxOf(1f,if (wallpaper != null) 5f*d else 12f*d),
+                    maxOf(1f,if (wallpaper != null) 5f*d else 12f*d),Shader.TileMode.CLAMP))
+                body = node
+            }
+            updateClock(root)
+        }
+        private fun updateClock(v: View) {
+            val now = System.currentTimeMillis()
+            if (now/60000L == lastMinute) return
+            lastMinute = now/60000L
+            val instant = Date(now)
+            clock = DateFormat.getTimeFormat(v.context).format(instant)
+            date = DateFormat.format("EEEE, MMMM d",instant).toString()
+            // Large condensed clock fits the actual screen width.
+            clockPaint.textScaleX = 1f
+            clockPaint.textScaleX = minOf(1f,w*.90f/maxOf(1f,clockPaint.measureText(clock)))
+        }
+        fun move(f: Float) {
+            fraction = f.coerceIn(0f,1f)
+            invalidateSelf()
+            owner.get()?.postInvalidateOnAnimation()
+        }
+        override fun draw(canvas: Canvas) {
+            val v = owner.get() ?: return
+            if (fraction <= 0f) return
+            updateClock(v)
+            val shift = (fraction-1f)*h
+            val save = canvas.save()
+            try {
+                canvas.translate(0f,shift)
+                val inside = canvas.save()
+                try {
+                    canvas.clipPath(shape)
+                    val node = body
+                    if (node != null && canvas.isHardwareAccelerated) {
+                        val c = canvas.save()
+                        try { canvas.scale(w.toFloat()/node.width,h.toFloat()/node.height); canvas.drawRenderNode(node) }
+                        finally { canvas.restoreToCount(c) }
+                    } else canvas.drawColor(0xFF20242D.toInt())
+                    canvas.drawColor(0x28000000)
+                    canvas.drawText(date,w*.5f,84f*d,datePaint)
+                    canvas.drawText(clock,w*.5f,84f*d-clockPaint.ascent()+8f*d,clockPaint)
+                    // This is an unlocked home cover, not a credential UI.
+                    datePaint.alpha = 190
+                    canvas.drawText("Swipe up to return Home",w*.5f,h-50f*d,datePaint)
+                    datePaint.alpha = 255
+                    paint.color = Color.WHITE; paint.style = Paint.Style.FILL
+                    canvas.drawRoundRect(w*.325f,h-17f*d,w*.675f,h-12f*d,3f*d,3f*d,paint)
+                } finally { canvas.restoreToCount(inside) }
+                val f = frame
+                val opacity = minOf(fraction/.08f,(1f-fraction)/.08f,1f).coerceIn(0f,1f)
+                val drawn = f != null && opacity > 0f && canvas.isHardwareAccelerated &&
+                    Guard.run("$TAG.lens",false) {
+                        val l = lens ?: BackdropV2Lens().also { lens = it }
+                        // Texture uses launcher-local coordinates. Translate
+                        // only the glass geometry, not the underlying icons.
+                        l.draw(canvas,shape,f,0f,shift,w.toFloat(),h.toFloat(),radii,
+                            36f*d,24f*d,continuousEdge=true,
+                            fast=(v.display?.refreshRate ?: 60f)>90f,opacity=opacity)
+                    }
+                if (!drawn && opacity > 0f) {
+                    val clip = canvas.save()
+                    try {
+                        canvas.clipRect(0f,h-radius-20f*d,w.toFloat(),h.toFloat())
+                        paint.style = Paint.Style.STROKE; paint.strokeWidth = d
+                        paint.color = Color.argb((90f*opacity).toInt(),255,255,255)
+                        canvas.drawPath(shape,paint)
+                    } finally { paint.style = Paint.Style.FILL; canvas.restoreToCount(clip) }
+                }
+                if (!reported || glassStatus != drawn) {
+                    reported = true; glassStatus = drawn
+                    Log.i(TAG,"Cover drawn: optical=$drawn texture=${f != null} blur=${body != null}")
+                }
+            } finally { canvas.restoreToCount(save) }
+        }
+        fun release() {
+            body?.discardDisplayList(); body = null
+            Guard.run("$TAG.release",Unit) { lens?.clearTexture() }
+            lens = null; frame = null
+        }
+        override fun setAlpha(alpha: Int) = Unit
+        override fun setColorFilter(colorFilter: ColorFilter?) = Unit
+        override fun getOpacity() = PixelFormat.TRANSLUCENT
+    }
+}
