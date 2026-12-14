@@ -106,6 +106,11 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             RootedMenuRow("Back gesture", "Crystal glass and refraction", R.drawable.ic_section_navigation,
                 state.settings.isOn(GlassToggle.BACK_GESTURE), enabled, { viewModel.onToggle(GlassToggle.BACK_GESTURE, it) }) { onOpen(GlassPage.BACK_GESTURE) }
         }
+        item(key = "ios_lockscreen_gestures") {
+            RootedMenuRow("iPhone-style lock screen gestures", "Experimental · bottom swipe to unlock, middle swipe for notifications",
+                R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.IOS_LOCKSCREEN_GESTURES), enabled,
+                { viewModel.onToggle(GlassToggle.IOS_LOCKSCREEN_GESTURES, it) })
+        }
         item(key = "crystal_switches") {
             val switchSummary = when {
                 !state.status.frameworkActive -> "LSPosed service unavailable · check module scope"

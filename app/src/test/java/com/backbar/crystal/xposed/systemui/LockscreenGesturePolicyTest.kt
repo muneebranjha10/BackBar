@@ -1,0 +1,22 @@
+package com.backbar.crystal.xposed.systemui
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import com.backbar.crystal.xposed.systemui.LockscreenGesturePolicy.Route
+
+class LockscreenGesturePolicyTest {
+    @Test fun bottomUpKeepsNativeUnlock() {
+        assertEquals(Route.STOCK, LockscreenGesturePolicy.route(2350f,2400f,10f,-400f,3f,24f))
+    }
+    @Test fun middleUpRoutesToNotifications() {
+        assertEquals(Route.NOTIFICATIONS, LockscreenGesturePolicy.route(1200f,2400f,10f,-400f,3f,24f))
+    }
+    @Test fun tapsAndInvalidGeometryKeepStock() {
+        assertEquals(Route.STOCK, LockscreenGesturePolicy.route(1200f,2400f,2f,-5f,3f,24f))
+        assertEquals(Route.STOCK, LockscreenGesturePolicy.route(Float.NaN,2400f,0f,-400f,3f,24f))
+    }
+    @Test fun nonUpwardSwipeDoesNotBecomeUnlock() {
+        assertEquals(Route.CANCEL, LockscreenGesturePolicy.route(1200f,2400f,300f,5f,3f,24f))
+        assertEquals(Route.CANCEL, LockscreenGesturePolicy.route(2350f,2400f,0f,150f,3f,24f))
+    }
+}
