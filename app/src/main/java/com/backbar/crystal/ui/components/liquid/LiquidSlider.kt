@@ -1,7 +1,8 @@
 package com.backbar.crystal.ui.components.liquid
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -26,6 +28,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
@@ -48,6 +51,7 @@ import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
 import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.abs
 
 @Composable
 fun LiquidSlider(
@@ -67,34 +71,33 @@ fun LiquidSlider(
     val trackBackdrop = rememberLayerBackdrop()
     val threshold = (valueRange.endInclusive - valueRange.start) / 1000f
 
-    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-        val trackWidth = constraints.maxWidth
+    BoxWithConstraints(modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.CenterStart) {
+        val trackWidth = constraints.maxWidth.toFloat()
+        val inset = with(LocalDensity.current) { 10.dp.toPx() }.coerceAtMost(trackWidth / 2f)
+        val thumbWidth = with(LocalDensity.current) { 40.dp.toPx() }
         val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
         val animationScope = rememberCoroutineScope()
-        var didDrag by remember { mutableStateOf(false) }
+        var dragging by remember(valueRange) { mutableStateOf(false) }
+        var fingerValue by remember(valueRange) { mutableFloatStateOf(currentValue.coerceIn(valueRange)) }
+        var tapAnimating by remember(valueRange) { mutableStateOf(false) }
         val animation = remember(animationScope, valueRange) {
             DampedDragAnimation(
                 animationScope = animationScope,
                 initialValue = currentValue.coerceIn(valueRange),
                 valueRange = valueRange,
-                visibilityThreshold = threshold,
+                visibilityThreshold = threshold.coerceAtLeast(0.0001f),
                 initialScale = 1f,
                 pressedScale = 1.5f,
-                onDragStarted = { didDrag = false },
-                onDragStopped = {
-                    if (didDrag) {
-                        currentOnChange(targetValue)
-                        currentOnFinished?.invoke()
-                    }
-                },
-                onDrag = { _, dragAmount ->
-                    if (!didDrag) didDrag = dragAmount.x != 0f
-                    val delta = (valueRange.endInclusive - valueRange.start) * (dragAmount.x / trackWidth)
-                    val next = (if (isLtr) targetValue + delta else targetValue - delta).coerceIn(valueRange)
-                    updateValue(next)
-                    currentOnChange(next)
-                }
+                onDragStarted = {},
+                onDragStopped = {},
+                onDrag = { _, _ -> }
             )
+        }
+        // While dragging, the visible position is the actual finger value, not
+        // an asynchronous spring target. Spring travel is retained for taps.
+        val visualProgress = {
+            if (tapAnimating && !dragging) animation.progress.fastCoerceIn(0f, 1f)
+            else sliderFraction(if (dragging) fingerValue else currentValue, valueRange)
         }
         val pressed by remember(animation) { derivedStateOf { animation.pressProgress > 0f } }
         val thumbBackdrop = rememberCombinedBackdrop(
@@ -106,25 +109,78 @@ fun LiquidSlider(
         )
         LaunchedEffect(animation) {
             snapshotFlow { currentValue }.collectLatest { target ->
-                if (animation.targetValue != target) animation.updateValue(target)
+                if (!dragging && animation.targetValue != target) animation.updateValue(target)
             }
         }
 
+        // Stable full-size hit area: a moving/scaled thumb must never own
+        // pointer coordinates. Vertical scrolling is still allowed before
+        // horizontal touch slop is crossed.
+        Box(
+            Modifier.fillMaxWidth().height(48.dp)
+                .pointerInput(animation, valueRange, trackWidth, inset, isLtr) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (trackWidth <= 2f * inset || valueRange.endInclusive <= valueRange.start) return@awaitEachGesture
+                        val center = sliderCenter(visualProgress(), trackWidth, inset, isLtr)
+                        val grabbedThumb = abs(down.position.x - center) <= thumbWidth / 2f
+                        val grabOffset = if (grabbedThumb) down.position.x - center else 0f
+                        val initialValue = if (tapAnimating) {
+                            valueRange.start + visualProgress() * (valueRange.endInclusive - valueRange.start)
+                        } else currentValue
+                        fingerValue = initialValue.coerceIn(valueRange)
+                        tapAnimating = false
+                        animation.press()
+                        try {
+                            while (true) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                if (change.isConsumed) break
+                                if (!change.pressed) {
+                                    if (dragging) {
+                                        change.consume()
+                                    } else if (abs(change.position.y - down.position.y) < viewConfiguration.touchSlop) {
+                                        change.consume()
+                                        if (!grabbedThumb) {
+                                            val next = sliderValueAt(change.position.x, trackWidth, inset, isLtr, valueRange)
+                                            fingerValue = next
+                                            tapAnimating = true
+                                            animation.animateToValue(next)
+                                            currentOnChange(next)
+                                            currentOnFinished?.invoke()
+                                        }
+                                    }
+                                    break
+                                }
+                                val dx = change.position.x - down.position.x
+                                val dy = change.position.y - down.position.y
+                                if (!dragging) {
+                                    if (abs(dy) > viewConfiguration.touchSlop && abs(dy) > abs(dx)) break
+                                    if (abs(dx) <= viewConfiguration.touchSlop) continue
+                                    dragging = true
+                                }
+                                change.consume()
+                                val next = sliderValueAt(change.position.x - grabOffset, trackWidth, inset, isLtr, valueRange)
+                                fingerValue = next
+                                animation.updateValue(next)
+                                currentOnChange(next)
+                            }
+                        } finally {
+                            if (dragging) {
+                                currentOnChange(fingerValue)
+                                currentOnFinished?.invoke()
+                            }
+                            dragging = false
+                            animation.release()
+                        }
+                    }
+                },
+            contentAlignment = Alignment.CenterStart
+        ) {
         Box(Modifier.layerBackdrop(trackBackdrop)) {
             Box(
                 Modifier
                     .clip(Capsule())
                     .background(trackColor)
-                    .pointerInput(animationScope, valueRange) {
-                        detectTapGestures { position ->
-                            val delta = (valueRange.endInclusive - valueRange.start) * (position.x / trackWidth)
-                            val target = (if (isLtr) valueRange.start + delta else valueRange.endInclusive - delta)
-                                .coerceIn(valueRange)
-                            animation.animateToValue(target)
-                            currentOnChange(target)
-                            currentOnFinished?.invoke()
-                        }
-                    }
                     .height(6.dp)
                     .fillMaxWidth()
             )
@@ -135,7 +191,7 @@ fun LiquidSlider(
                     .height(6.dp)
                     .layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints)
-                        val width = (constraints.maxWidth * animation.progress.fastCoerceIn(0f, 1f)).fastRoundToInt()
+                        val width = (constraints.maxWidth * visualProgress()).fastRoundToInt()
                         layout(width, placeable.height) { placeable.place(0, 0) }
                     }
             )
@@ -144,10 +200,10 @@ fun LiquidSlider(
         Box(
             Modifier
                 .graphicsLayer {
-                    translationX = (-size.width / 2f + trackWidth * animation.progress)
-                        .fastCoerceIn(-size.width / 4f, trackWidth - size.width * 3f / 4f) * if (isLtr) 1f else -1f
+                    val center = sliderCenter(visualProgress(), trackWidth, inset, isLtr)
+                    translationX = if (isLtr) center - size.width / 2f
+                        else center - trackWidth + size.width / 2f
                 }
-                .then(animation.modifier)
                 .drawBackdrop(
                     backdrop = if (pressed) thumbBackdrop else backdrop,
                     shape = { Capsule() },
