@@ -6,6 +6,10 @@ import android.app.WallpaperManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
 import android.graphics.ColorFilter
 import android.graphics.Path
 import android.graphics.PixelFormat
@@ -48,6 +52,11 @@ internal object HomeCoverGlass {
     private var edge: Edge? = null
     private var active = false
     private var tried = false
+    private var lastAttempt = -1000L
+    private var lastReason = ""
+    private var scheduled = false
+    private var candidate: WeakReference<Any>? = null
+    private var routeLogged = false
     private var epoch = 0
     private var user = -1
     private var lastRequest = -1000L
@@ -58,18 +67,60 @@ internal object HomeCoverGlass {
 
     fun install(): Int {
         val type = HookEnv.findClass(PANEL)
-        var hooks = type.hookAllAfter("setExpandedHeightInternal") { chain,_ ->
-            val p = chain.thisObject ?: return@hookAllAfter
-            if (Looper.myLooper() == Looper.getMainLooper())
-                Guard.run(TAG,Unit) { update(p) }
+        var hooks = 0
+        // All three are declared on the supplied Samsung SystemUI DEX.
+        // Some launcher external-touch paths update fraction directly.
+        for (name in listOf("setExpandedHeightInternal","setExpandedFraction","updateExpandedHeight\$1","setExpandedHeight")) {
+            hooks += type.hookAllAfter(name) { chain,_ ->
+                val p = chain.thisObject ?: return@hookAllAfter
+                enqueue(p,name)
+            }
         }
-        hooks += type.hookAllAfter("onBarStateChanged") { _,_ -> reset() }
+        hooks += HookEnv.findClass("com.android.systemui.shade.NotificationPanelViewController\$TouchHandler")
+            .hookAllAfter("handleTouch\$1") { chain,_ ->
+                chain.thisObject.field("this\$0")?.let { enqueue(it,"external touch") }
+            }
+        hooks += HookEnv.findClass("com.android.systemui.shade.NotificationPanelView")
+            .hookAllAfter("dispatchDraw") { chain,_ ->
+                val view = chain.thisObject as? View ?: return@hookAllAfter
+                val p = view.field("mTouchHandler").field("this\$0") ?: return@hookAllAfter
+                // In fallback builds where native callbacks weren't invoked,
+                // discover from the actual drawn panel, not a global view.
+                if (enabled() && (p.field("mExpandedFraction") as? Float ?: 0f) > .001f)
+                    enqueue(p,"panel draw")
+            }
+        hooks += type.hookAllAfter("onBarStateChanged") { chain,_ ->
+            if (chain.args.firstOrNull() != 0) reset()
+        }
         hooks += type.hookAllAfter("setBouncerShowing") { chain,_ ->
             if (chain.thisObject.field("mBouncerShowing") == true) reset()
         }
         DozeTracker.addListener { if (DozeTracker.isDozing) main.post { reset() } }
         Log.i(TAG,"Installed native expansion hooks=$hooks")
         return hooks
+    }
+
+    private fun report(reason: String) {
+        if (reason == lastReason) return
+        lastReason = reason
+        Log.i(TAG,reason)
+    }
+
+    private fun enqueue(p: Any, route: String) {
+        if (Looper.myLooper() != Looper.getMainLooper()) return
+        if (!enabled()) { if (active) reset(); return }
+        candidate = WeakReference(p)
+        if (!routeLogged) {
+            routeLogged = true
+            Log.i(TAG,"Expansion callback received: $route")
+        }
+        if (scheduled) return
+        scheduled = true
+        // Coalesce nested controller methods to one update per vsync.
+        android.view.Choreographer.getInstance().postFrameCallback {
+            scheduled = false
+            candidate?.get()?.let { Guard.run(TAG,Unit) { update(it) } }
+        }
     }
 
     private fun currentUser(): Int? =
@@ -83,7 +134,8 @@ internal object HomeCoverGlass {
     }
 
     private fun update(p: Any) {
-        val f = (p.field("mExpandedFraction") as? Float)?.takeIf { it.isFinite() } ?: run { reset(); return }
+        val fraction = (p.field("mExpandedFraction") as? Float)?.takeIf { it.isFinite() } ?: run { report("Missing native expansion fraction"); reset(); return }
+        val f = fraction.coerceIn(0f,1f)
         val v = p.field("mView") as? View ?: run { reset(); return }
         val km = v.context.getSystemService(KeyguardManager::class.java) ?: run { reset(); return }
         val state = p.field("mKeyguardStateController")
@@ -93,23 +145,28 @@ internal object HomeCoverGlass {
         val who = currentUser()
         if (!enabled() || !unlocked || who == null || v.context.call("getUserId") != who ||
             p.field("mExpandingFromHeadsUp") == true ||
-            p.field("mQsController").call("getExpanded") == true) { reset(); return }
+            p.field("mQsController").call("getExpanded") == true) {
+            report("Skipped: disabled, locked, user mismatch, heads-up or QS expansion")
+            reset(); return
+        }
         if (f <= .001f) { reset(); return }
         if (!active) {
-            if (tried) return
+            val now = SystemClock.uptimeMillis()
+            if (now-lastAttempt < 120L) return
+            lastAttempt = now
             tried = true
-            if (!isHome(v)) { Log.i(TAG,"Skipped: foreground task is not One UI Home"); return }
+            if (!isHome(v)) { report("Skipped: foreground task is not confirmed One UI Home"); return }
             val root = generateSequence(v) { it.parent as? View }
-                .firstOrNull { it.javaClass.name == ROOT } ?: return
+                .firstOrNull { it.javaClass.name == ROOT } ?: run { report("Shade root not found"); return }
             if (!root.isAttachedToWindow || root.display?.displayId != 0 ||
-                root.width <= 0 || root.height <= 0) return
+                root.width <= 0 || root.height <= 0) { report("Shade root not ready"); return }
             active = true
             user = who
             controller = WeakReference(p)
             rootRef = WeakReference(root)
             edge = Edge(root).also { root.overlay.add(it) }
             loadStatic(root,epoch,who)
-            Log.i(TAG,"Home shade transition started")
+            report("Home shade transition started")
         }
         if (controller?.get() !== p || user != who) { reset(); return }
         val root = rootRef?.get() ?: run { reset(); return }
@@ -153,7 +210,7 @@ internal object HomeCoverGlass {
                 }
             }.getOrNull()
             main.post {
-                if (bitmap == null) return@post
+                if (bitmap == null) { if (active && token == epoch && !live) report("Home wallpaper unavailable; optical fallback only"); return@post }
                 if (token != epoch || !active || live || currentUser() != who ||
                     rootRef?.get() !== root ||
                     context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false) {
@@ -180,6 +237,7 @@ internal object HomeCoverGlass {
         tried = false
         live = false
         lastRequest = -1000L
+        lastAttempt = -1000L
         user = -1
     }
 
@@ -190,6 +248,9 @@ internal object HomeCoverGlass {
         private val path = Path()
         private val radii = FloatArray(4)
         private val xy = IntArray(2)
+        private val fallback = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var gradient: LinearGradient? = null
+        private var lastRender = ""
         private var lens: BackdropV2Lens? = null
         private var texture: BackdropFrame? = null
         private var fraction = 0f
@@ -227,8 +288,8 @@ internal object HomeCoverGlass {
 
         override fun draw(canvas: Canvas) {
             val v = owner.get() ?: return
-            val frame = texture ?: return
-            if (!isVisible || !canvas.isHardwareAccelerated || frame.bitmap.isRecycled ||
+            val frame = texture?.takeUnless { it.bitmap.isRecycled }
+            if (!isVisible ||
                 v.width <= 0 || v.height <= 0) return
             val density = v.resources.displayMetrics.density
             val w = v.width
@@ -239,21 +300,36 @@ internal object HomeCoverGlass {
                 path.rewind()
                 path.addRoundRect(0f,0f,w.toFloat(),h.toFloat(),radius,radius,Path.Direction.CW)
                 radii.fill(radius)
+                gradient = LinearGradient(0f,h-radius-32f*density,0f,h.toFloat(),
+                    intArrayOf(Color.TRANSPARENT,0x24FFFFFF,0xB0FFFFFF.toInt()),
+                    floatArrayOf(0f,.6f,1f),Shader.TileMode.CLAMP)
             }
             // Native fraction defines a translating, fixed-size rounded sheet.
-            val shift = (fraction-1f)*h
-            val opacity = minOf(fraction/.10f,(1f-fraction)/.12f,1f).coerceIn(0f,1f)
+            val shift = HomeCoverTransition.shift(fraction,h.toFloat())
+            val opacity = HomeCoverTransition.opacity(fraction)
             v.getLocationOnScreen(xy)
             val save = canvas.save()
             try {
                 canvas.translate(0f,shift)
-                Guard.run("$TAG.lens",Unit) {
+                val glass = frame != null && canvas.isHardwareAccelerated && Guard.run("$TAG.lens",false) {
                     val renderer = lens ?: BackdropV2Lens().also { lens = it }
                     renderer.draw(canvas,path,frame,xy[0].toFloat(),xy[1]+shift,
-                        w.toFloat(),h.toFloat(),radii,28f*density,20f*density,
+                        w.toFloat(),h.toFloat(),radii,32f*density,23f*density,
                         continuousEdge = true,fast = (v.display?.refreshRate ?: 60f)>90f,
                         opacity = opacity)
                 }
+                if (!glass) {
+                    // Visible, lightweight rounded transition even when no
+                    // texture exists. It is NOT optical refraction.
+                    canvas.clipRect(0f,maxOf(0f,h-radius-32f*density),w.toFloat(),h.toFloat())
+                    fallback.style = Paint.Style.STROKE
+                    fallback.strokeWidth = 1.5f*density
+                    fallback.shader = gradient
+                    fallback.alpha = (255f*opacity).toInt()
+                    canvas.drawPath(path,fallback)
+                }
+                val status = if (glass) "REFRACTION_DRAWN" else "FALLBACK_DRAWN (no optical texture)"
+                if (status != lastRender) { lastRender = status; Log.i(TAG,status) }
             } finally { canvas.restoreToCount(save) }
         }
 
