@@ -51,7 +51,7 @@ internal class BackdropV2Lens {
         lens.setFloatUniform("refractionHeight", lensHeight)
         lens.setFloatUniform("refractionAmount", -amount)
         lens.setFloatUniform("depthEffect", 0f)
-        lens.setFloatUniform("chromaticAberration", if (continuousEdge) .32f else .20f)
+        lens.setFloatUniform("chromaticAberration", if (continuousEdge) .42f else .20f)
         lens.setFloatUniform("continuousEdge", if (continuousEdge) 1f else 0f)
         lens.setFloatUniform("fastMode", if (fast) 1f else 0f)
         paint.shader = lens
@@ -198,8 +198,8 @@ half4 main(float2 coord) {
         float glint = pow(abs(facing), 2.0);
         float nearRim = exp(-depth * 15.0);
         float bevel = exp(-pow((depth - 0.18) * 4.5, 2.0));
-        float highlight = nearRim * (0.08 + 0.32 * glint)
-                        + bevel * (0.022 + 0.095 * max(facing, 0.0));
+        float highlight = nearRim * (0.10 + 0.40 * glint)
+                        + bevel * (0.035 + 0.125 * max(facing, 0.0));
         float shade = max(-facing, 0.0) * 0.10 *
                       exp(-pow((depth - 0.38) * 3.8, 2.0));
         // Preserve wallpaper color. Slight saturation and soft highlight

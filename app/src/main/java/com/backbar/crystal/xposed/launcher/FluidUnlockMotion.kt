@@ -29,6 +29,16 @@ internal object FluidUnlockMotion {
         return (1.0 + .035 * exp(-7.0 * t) * sin(6.283185307 * 2.3 * t)).toFloat()
     }
 
+    // Reference APK's dock is a separate vertical spring (550ms duration
+    // default, bounce 30, launch 300%). This is a bounded analytic port.
+    fun dockProgress(elapsedMs: Long): Float {
+        if (elapsedMs <= 0L) return 0f
+        if (elapsedMs >= 1000L) return 1f
+        val t = elapsedMs / 550.0
+        return (1.0 - exp(-5.0*t)*(kotlin.math.cos(7.0*t)+5.0/7.0*sin(7.0*t)))
+            .toFloat().coerceIn(0f,1.12f)
+    }
+
     fun scale(progress: Float): Float = (3f - 2f * progress).coerceIn(.85f, 3f)
     fun alpha(progress: Float): Float = (progress * 4f).coerceIn(0f, 1f)
 }

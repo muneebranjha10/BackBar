@@ -42,15 +42,15 @@ internal object NativeFaceSwipe {
     fun install(): Int {
         var hooks = CredentialTransitionLabel.install()
         val monitor = HookEnv.findClass("com.android.keyguard.KeyguardUpdateMonitor")
-        hooks += monitor.hookAllAfter("handleFaceAuthenticated") { chain, _ ->
-            val p = pending ?: return@hookAllAfter
-            if (Looper.myLooper() != Looper.getMainLooper() || !p.waitForFace ||
-                p.monitor !== chain.thisObject || p.successUntil != 0L ||
-                chain.args.firstOrNull() != p.user || currentUser() != p.user ||
-                p.state.field("mCanDismissLockScreen") != true) return@hookAllAfter
-            // Never infer success from a timer, trust agent or fingerprint.
-            val remaining = p.glyph.success()
-            p.successUntil = minOf(p.deadline,SystemClock.uptimeMillis()+remaining)
+        for (name in listOf("handleFaceAuthenticated", "onFaceAuthenticated")) {
+            hooks += monitor.hookAllAfter(name) { chain, _ ->
+                val p = pending ?: return@hookAllAfter
+                if (p.monitor !== chain.thisObject || chain.args.firstOrNull() != p.user) return@hookAllAfter
+                val check = Runnable {
+                    if (pending === p && currentUser() == p.user) confirmFaceSuccess(p)
+                }
+                if (Looper.myLooper() == Looper.getMainLooper()) check.run() else main.post(check)
+            }
         }
         hooks += monitor.hookAllAfter("handleFaceAuthFailed") { chain, _ ->
             val p = pending ?: return@hookAllAfter
@@ -138,6 +138,23 @@ internal object NativeFaceSwipe {
         return true
     }
 
+    // Samsung may set face-specific authentication before publishing
+    // mCanDismissLockScreen. Read the actual native face result, never infer
+    // success from the generic dismiss flag, a timer, or fingerprint.
+    private fun confirmFaceSuccess(p: Pending) {
+        if (p.successUntil != 0L || currentUser() != p.user || !p.eligibleFace ||
+            p.monitor.call("getIsFaceAuthenticated") != true) return
+        if (!p.waitForFace) {
+            p.waitForFace = true
+            p.glyph.activateFace()
+        }
+        val remaining = p.glyph.success()
+        p.successUntil = minOf(p.requestedAt + ReferenceFaceMotion.TIMEOUT_MS,
+            SystemClock.uptimeMillis() + remaining)
+        p.deadline = maxOf(p.deadline,p.successUntil)
+        Log.i(TAG,"Confirmed native face success; visual until ${p.successUntil}")
+    }
+
     private fun currentUser(): Int? =
         ActivityManager::class.java.callStatic("getCurrentUser") as? Int
 
@@ -170,6 +187,7 @@ internal object NativeFaceSwipe {
                 return
             }
             val now = SystemClock.uptimeMillis()
+            confirmFaceSuccess(p)
             p.glyph.requestWallpaperIfNeeded()
             if (!p.waitForFace && p.eligibleFace && now-p.requestedAt <= 650L &&
                 p.monitor.call("isFaceEnabledAndEnrolled") == true &&

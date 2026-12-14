@@ -271,7 +271,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
             canvas.translate(0f, shift)
             // The shader owns the complete edge mask and feathers both its
             // depth and side ends. No second inset path or rectangular cut.
-            canvas.clipRect(0f, maxOf(0f, height - radius - 52f * density),
+            canvas.clipRect(0f, maxOf(0f, height - radius - 66f * density),
                 width.toFloat(), height.toFloat())
             val f = currentFrame()
             val opacity = SwipeVisualPolicy.appearance(travel, density) * textureOpacity(f)
@@ -281,7 +281,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 refracted = Guard.run("SwipeGlassSheet.shader", false) {
                     val lens = sheetLens ?: BackdropV2Lens().also { sheetLens = it }
                     lens.draw(canvas, path, f, location[0].toFloat(), location[1] + shift,
-                        width.toFloat(), height.toFloat(), radii, 24f * density, 14f * density,
+                        width.toFloat(), height.toFloat(), radii, 30f * density, 19f * density,
                         continuousEdge = true, fast = fast, opacity = opacity)
                 }
             }

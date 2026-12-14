@@ -39,6 +39,8 @@ internal class FaceUnlockVisual(root: View) : Drawable() {
     }
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val wallpaperRect = RectF()
+    private val labelBounds = RectF()
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var blurNode: RenderNode? = null
     private var began = -1L
     var firstVisibleAt = -1L
@@ -201,12 +203,30 @@ internal class FaceUnlockVisual(root: View) : Drawable() {
         val y = v.height * .46f
         if (face) {
             Guard.run("FaceUnlockVisual.sourceAnimation", Unit) {
-                animation?.draw(canvas,v.width*.5f,y-49f*density,62f*density)
+                val cutout = v.rootWindowInsets?.displayCutout
+                val topCutout = cutout?.boundingRectTop
+                val cx = if (topCutout != null && !topCutout.isEmpty)
+                    topCutout.exactCenterX() else v.width*.5f
+                val cy = maxOf(44f*density,(topCutout?.bottom ?: 0)+20f*density)
+                animation?.draw(canvas,cx,cy,30f*density)
             }
         }
         label?.let {
-            textPaint.textSize = 17f * v.resources.displayMetrics.scaledDensity
-            textPaint.alpha = (232f*alpha).toInt()
+            // Visual-only iOS-inspired passcode capsule. Native credential
+            // input still opens through the original Samsung transition.
+            textPaint.textSize = 16f * v.resources.displayMetrics.scaledDensity
+            textPaint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            textPaint.alpha = (245f*alpha).toInt()
+            val halfW = minOf(v.width*.44f,maxOf(74f*density,textPaint.measureText(it)*.5f+22f*density))
+            val halfH = 22f*density
+            labelBounds.set(v.width*.5f-halfW,y-halfH,v.width*.5f+halfW,y+halfH)
+            labelPaint.style = Paint.Style.FILL
+            labelPaint.color = Color.argb((45f*alpha).toInt(),255,255,255)
+            canvas.drawRoundRect(labelBounds,halfH,halfH,labelPaint)
+            labelPaint.style = Paint.Style.STROKE
+            labelPaint.strokeWidth = .65f*density
+            labelPaint.color = Color.argb((80f*alpha).toInt(),255,255,255)
+            canvas.drawRoundRect(labelBounds,halfH,halfH,labelPaint)
             canvas.drawText(it,v.width*.5f,y-(textPaint.ascent()+textPaint.descent())*.5f,textPaint)
         }
         if (alpha >= .6f && firstVisibleAt < 0L) firstVisibleAt = SystemClock.uptimeMillis()

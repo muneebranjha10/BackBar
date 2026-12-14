@@ -38,7 +38,7 @@ internal object FluidUnlock {
     private var runningRoot: View? = null
     private val matrix = Matrix()
     private data class Item(val view: View, val anchorX: Float, val anchorY: Float,
-        val delay: Long, val alpha: Float)
+        val delay: Long, val alpha: Float, val dock: Boolean)
     private fun enabled() = ModulePrefs.boolean(PrefKeys.ENABLED, false) &&
         ModulePrefs.boolean(PrefKeys.FLUID_UNLOCK, false)
 
@@ -78,7 +78,11 @@ internal object FluidUnlock {
                     if (root != null && enabled()) {
                         HookEnv.log("$TAG: native callback fired")
                         val launch = Runnable {
-                            Guard.run("$TAG.callback", Unit) { schedule(root, delay) }
+                            Guard.run("$TAG.callback", Unit) {
+                                val window = root.rootView
+                                if (window.isAttachedToWindow && window.width > 0) schedule(window, delay)
+                                else window.post { Guard.run("$TAG.layout", Unit) { schedule(window.rootView, delay) } }
+                            }
                         }
                         if (Looper.myLooper() == Looper.getMainLooper()) launch.run()
                         else main.post(launch)
@@ -108,8 +112,10 @@ internal object FluidUnlock {
             return
         }
         val targets = ArrayList<View>()
-        collect(root, cell, targets)
-        if (targets.isEmpty() && root.rootView !== root) collect(root.rootView, cell, targets)
+        val dock = LinkedHashSet<View>()
+        findDock(root, root, dock)
+        collect(root, cell, targets, dock)
+        targets.addAll(dock.filterNot { it in targets })
         if (targets.isEmpty()) {
             HookEnv.log("$TAG: no visible workspace icons under callback root or window")
             runningRoot = null
@@ -133,7 +139,7 @@ internal object FluidUnlock {
                 (root.width / 2f).coerceAtLeast(1f)
             // Preserve ordinary view alpha, scale, translations and pivots.
             items += Item(v, centerX - xy[0], centerY - xy[1],
-                FluidUnlockMotion.delay(row, column), v.transitionAlpha)
+                if (v in dock) 0L else FluidUnlockMotion.delay(row, column), v.transitionAlpha, v in dock)
         }
         root.addOnAttachStateChangeListener(detachListener)
         val duration = FluidUnlockMotion.FLY_MS + FluidUnlockMotion.SETTLE_MS +
@@ -160,7 +166,7 @@ internal object FluidUnlock {
                 }
             })
             a.start()
-            HookEnv.log("$TAG: native unlock fly-in started, icons=${items.size}, delay=$delay")
+            HookEnv.log("$TAG: native unlock fly-in started, icons=${items.size}, dock=${dock.size}, delay=$delay")
         } catch (t: Throwable) {
             finish()
             HookEnv.log("$TAG: animation failed; restored stock views", t)
@@ -172,28 +178,62 @@ internal object FluidUnlock {
         override fun onViewDetachedFromWindow(v: View) { if (runningRoot === v) finish() }
     }
 
-    private fun collect(v: View, cell: Class<*>, output: MutableList<View>) {
-        if (!v.isShown || v.width <= 0 || v.height <= 0 || output.size >= 96) return
+    private fun viewName(v: View): String =
+        (v.javaClass.simpleName + " " + runCatching {
+            v.resources.getResourceEntryName(v.id)
+        }.getOrDefault("")).lowercase(java.util.Locale.ROOT)
+
+    // Match the source APK's hotseat/dock/favorite names, but restrict
+    // animation to a small visible launcher unit near the bottom.
+    private fun findDock(v: View, root: View, output: MutableSet<View>) {
+        if (v.visibility != View.VISIBLE || v.width <= 0 || v.height <= 0 || output.size >= 8) return
+        val name = viewName(v)
+        val xy = IntArray(2)
+        val base = IntArray(2)
+        v.getLocationOnScreen(xy)
+        root.getLocationOnScreen(base)
+        if (v !== root && v is ViewGroup && v.height <= root.height * .30f &&
+            xy[1]+v.height/2f >= base[1]+root.height*.72f &&
+            (name.contains("hotseat") || name.contains("dock") || name.contains("favorite"))) {
+            output.add(v)
+            return
+        }
+        if (v is ViewGroup) for (i in 0 until v.childCount) findDock(v.getChildAt(i),root,output)
+    }
+
+    private fun collect(v: View, cell: Class<*>, output: MutableList<View>, dock: Set<View>) {
+        if (v.visibility != View.VISIBLE || v.width <= 0 || v.height <= 0 ||
+            output.size >= 96 || v in dock) return
+        val name = v.javaClass.name
+        if ((name.endsWith(".QSBContainer") || name.endsWith(".PageIndicatorView")) &&
+            v.getGlobalVisibleRect(Rect())) {
+            output.add(v)
+            return
+        }
         if (v is ViewGroup && cell.isInstance(v)) {
-            // Only children in the recognized workspace cell; don't animate
-            // arbitrary launcher windows, wallpaper or search surfaces.
             for (i in 0 until v.childCount) {
                 val child = v.getChildAt(i)
-                if (child.isShown && child.width > 0 && child.height > 0 &&
-                    child.getGlobalVisibleRect(Rect()) && output.size < 96) output.add(child)
+                if (child.visibility == View.VISIBLE && child.width > 0 && child.height > 0 &&
+                    child.getGlobalVisibleRect(Rect()) && output.size < 96 && child !in dock) output.add(child)
             }
             return
         }
-        if (v is ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i), cell, output)
+        if (v is ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i), cell, output, dock)
     }
 
     private fun frame(time: Long) {
         for (item in items) {
             val p = FluidUnlockMotion.progress(time - item.delay)
-            val scale = FluidUnlockMotion.scale(p)
-            matrix.setScale(scale, scale, item.anchorX, item.anchorY)
+            if (item.dock) {
+                val d = FluidUnlockMotion.dockProgress(time - item.delay)
+                matrix.setTranslate(0f, item.view.height * 3f * (1f-d))
+                item.view.transitionAlpha = item.alpha * (d*2.5f).coerceIn(0f,1f)
+            } else {
+                val scale = FluidUnlockMotion.scale(p)
+                matrix.setScale(scale, scale, item.anchorX, item.anchorY)
+                item.view.transitionAlpha = item.alpha * FluidUnlockMotion.alpha(p)
+            }
             item.view.setAnimationMatrix(matrix)
-            item.view.transitionAlpha = item.alpha * FluidUnlockMotion.alpha(p)
         }
     }
 
