@@ -29,7 +29,7 @@ internal class BackdropV2Lens {
 
     fun draw(canvas: Canvas, clip: Path, frame: BackdropFrame, screenX: Float, screenY: Float,
         width: Float, height: Float, radii: FloatArray, lensHeight: Float, amount: Float,
-        continuousEdge: Boolean = false): Boolean {
+        continuousEdge: Boolean = false, fast: Boolean = false): Boolean {
         if (!canvas.isHardwareAccelerated || frame.bitmap.isRecycled || frame.screenRect.isEmpty ||
             width <= 0f || height <= 0f || lensHeight <= 0f || amount <= 0f) return false
         val content = texture?.takeIf { bitmap === frame.bitmap } ?: BitmapShader(
@@ -52,6 +52,7 @@ internal class BackdropV2Lens {
         lens.setFloatUniform("depthEffect", 0f)
         lens.setFloatUniform("chromaticAberration", .20f)
         lens.setFloatUniform("continuousEdge", if (continuousEdge) 1f else 0f)
+        lens.setFloatUniform("fastMode", if (fast) 1f else 0f)
         paint.shader = lens
         canvas.drawPath(clip, paint)
         return true
@@ -68,6 +69,7 @@ uniform float refractionAmount;
 uniform float depthEffect;
 uniform float chromaticAberration;
 uniform float continuousEdge;
+uniform float fastMode;
 
 float radiusAt(float2 centeredCoord, float4 radii) {
     if (centeredCoord.x >= 0.0) {
@@ -144,6 +146,14 @@ half4 main(float2 coord) {
         ((centeredCoord.x * centeredCoord.y) / (halfSize.x * halfSize.y));
     float2 dispersedCoord = d * grad * dispersionIntensity;
     half4 color = half4(0.0);
+    if (fastMode > 0.5) {
+        // Preserve the center refraction and chromatic separation with
+        // three texture reads instead of seven on high-refresh displays.
+        half4 center = content.eval(refractedCoord);
+        half4 r = content.eval(refractedCoord + dispersedCoord * 0.5);
+        half4 b = content.eval(refractedCoord - dispersedCoord * 0.5);
+        color = half4(min(r.r, center.a), center.g, min(b.b, center.a), center.a);
+    } else {
     half4 red = content.eval(refractedCoord + dispersedCoord);
     color.r += red.r / 3.5;
     color.a += red.a / 7.0;
@@ -169,6 +179,7 @@ half4 main(float2 coord) {
     color.r += purple.r / 7.0;
     color.b += purple.b / 3.0;
     color.a += purple.a / 7.0;
+    }
     // Feather the inward boundary, so an asynchronously sampled wallpaper
     // never leaves a hard rectangular texture seam against native content.
     float coverage = 1.0 - smoothstep(refractionHeight * 0.20, refractionHeight, -sd);

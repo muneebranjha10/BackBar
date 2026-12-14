@@ -319,6 +319,7 @@ internal object LockscreenHomeIndicator {
                     Log.i(TAG, "Swipe DOWN outside bottom zone: source=$source y=${event.rawY} bottom=$screenBottom")
                     return
                 }
+                sheet?.prepare(force = true)
                 panelRef?.get()?.let { contentMotion.begin(it, root) }
                 moveLogged = false
                 Log.i(TAG, "Swipe DOWN accepted: source=$source y=${event.rawY} bottom=$screenBottom")
@@ -343,7 +344,8 @@ internal object LockscreenHomeIndicator {
                     moveLogged = true
                     Log.i(TAG, "Swipe MOVE: source=$source travel=$travel")
                 }
-                update()
+                // Apply the newest touch position once at the next pre-draw;
+                // repeated native dispatch routes must not redraw the lens.
                 root.postInvalidateOnAnimation()
             }
             MotionEvent.ACTION_UP -> {
@@ -409,7 +411,6 @@ internal object LockscreenHomeIndicator {
         anim.addUpdateListener {
             if (settle !== anim) return@addUpdateListener
             travel = (it.animatedValue as Float).coerceIn(0f, baseTop.coerceAtLeast(0f))
-            update()
             rootRef?.get()?.postInvalidateOnAnimation()
         }
         anim.addListener(object : android.animation.AnimatorListenerAdapter() {

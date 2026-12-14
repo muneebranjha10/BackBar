@@ -56,12 +56,12 @@ internal object WallpaperSurfaceSource {
         return which and WallpaperManager.FLAG_LOCK != 0 && user == current && display == 0
     }
 
-    /** At most 12.5 copies/sec, one in flight, max 720px long edge. */
-    fun request(onFrame: (Bitmap) -> Unit) {
+    /** Independent texture cadence: up to ~21Hz, one in flight, bounded dimensions. */
+    fun request(intervalMs: Long = 80L, onFrame: (Bitmap) -> Unit) {
         if (Looper.myLooper() != Looper.getMainLooper() || busy) return
         val now = SystemClock.uptimeMillis()
         if (now < nextRequest) return
-        nextRequest = now + 80L
+        nextRequest = now + intervalMs.coerceIn(48L, 120L)
         val e = engine?.get()
         if (e == null || !eligible(e)) { report("No eligible local lock wallpaper surface"); return }
         val holder = e.call("getSurfaceHolder") as? SurfaceHolder ?: return
@@ -69,7 +69,8 @@ internal object WallpaperSurfaceSource {
         if (!surface.isValid) return
         val rect = holder.surfaceFrame
         if (rect.width() <= 0 || rect.height() <= 0) return
-        val scale = minOf(1f, 720f / maxOf(rect.width(), rect.height()))
+        val maxEdge = if (intervalMs < 80L) 640f else 720f
+        val scale = minOf(1f, maxEdge / maxOf(rect.width(), rect.height()))
         val w = (rect.width() * scale).roundToInt().coerceAtLeast(1)
         val h = (rect.height() * scale).roundToInt().coerceAtLeast(1)
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
