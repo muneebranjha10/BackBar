@@ -108,7 +108,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 state.settings.isOn(GlassToggle.BACK_GESTURE), enabled, { viewModel.onToggle(GlassToggle.BACK_GESTURE, it) }) { onOpen(GlassPage.BACK_GESTURE) }
         }
         item(key = "ios_nav_bar") {
-            RootedMenuRow("iOS navigation bar", "Original NavBar capsule · appearance only",
+            RootedMenuRow("iOS navigation bar", "Original NavBar capsule · includes lock screen indicator",
                 R.drawable.ic_section_navigation, state.settings.isOn(GlassToggle.IOS_NAV_BAR), enabled,
                 { viewModel.onToggle(GlassToggle.IOS_NAV_BAR, it) })
         }

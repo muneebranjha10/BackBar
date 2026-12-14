@@ -335,6 +335,39 @@ internal object IosNavBar {
         normal.draw(c, rect, config, dark, alpha)
     }
 
+    /** Only suppress the keyguard fallback if a real visible native capsule is present. */
+    fun hasVisibleBottomHandle(screenBottom: Int, density: Float): Boolean {
+        for (v in states.keys.toList()) {
+            if (!isCenter(v) || !v.isAttachedToWindow || !v.isShown ||
+                v.windowVisibility != View.VISIBLE || v.display?.displayId != 0 ||
+                v.width <= 0 || v.height <= 0) continue
+            var ancestor: View? = v
+            var visible = true
+            while (ancestor != null) {
+                if (ancestor.alpha <= .01f || ancestor.visibility != View.VISIBLE) {
+                    visible = false; break
+                }
+                ancestor = ancestor.parent as? View
+            }
+            if (!visible) continue
+            val xy = IntArray(2)
+            v.getLocationOnScreen(xy)
+            if (kotlin.math.abs(xy[1] + v.height - screenBottom) > 48f * density) continue
+            val layer = listOf(v.background, v.field("mHintDrawable") as? Drawable,
+                v.field("hintDrawable") as? Drawable).filterIsInstance<LayerDrawable>()
+                .firstOrNull { it.javaClass.name == DRAWABLE }
+            if (layer != null && layer.isVisible && !layer.bounds.isEmpty && layer.alpha > 0 &&
+                (0 until layer.numberOfLayers).any { i ->
+                    val d = layer.getDrawable(i)
+                    d != null && d.isVisible && d.alpha > 0 && !d.bounds.isEmpty
+                }) return true
+            val p = v.field("mPaint") as? Paint
+            if (v.javaClass.name == HOME && layer == null && p != null && p.alpha > 0 &&
+                ((v.field("mRadius") as? Float) ?: 0f) > 0f) return true
+        }
+        return false
+    }
+
     fun refresh() {
         main.post {
             config = PillConfig(Bundle().apply {
