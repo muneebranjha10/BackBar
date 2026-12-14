@@ -24,6 +24,7 @@ object SystemUiModule {
         "BackGestureGlass" to BackGestureGlass::install,
         "IosNavBar" to IosNavBar::install,
         "LockWallpaperTracker" to { LockWallpaperTracker.install { LockscreenHomeIndicator.refresh() } },
+        "WallpaperSurfaceSource" to WallpaperSurfaceSource::install,
         "LockscreenHomeIndicator" to LockscreenHomeIndicator::install,
         "NativeFaceSwipe" to NativeFaceSwipe::install,
         "LockscreenGestureRouter" to LockscreenGestureRouter::install,

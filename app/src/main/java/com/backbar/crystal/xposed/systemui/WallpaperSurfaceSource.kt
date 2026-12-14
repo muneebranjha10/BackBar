@@ -1,0 +1,96 @@
+package com.backbar.crystal.xposed.systemui
+
+import android.app.ActivityManager
+import android.app.WallpaperManager
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.view.PixelCopy
+import android.view.SurfaceHolder
+import com.backbar.crystal.xposed.hook.HookEnv
+import com.backbar.crystal.xposed.hook.call
+import com.backbar.crystal.xposed.hook.callStatic
+import com.backbar.crystal.xposed.hook.hookAllAfter
+import java.lang.ref.WeakReference
+import kotlin.math.roundToInt
+
+/**
+ * Optional wallpaper-only texture source. Uses the public PixelCopy API,
+ * never captures the shade, display, credentials, or protected layers.
+ * If the wallpaper service is in another process, it remains unavailable.
+ */
+internal object WallpaperSurfaceSource {
+    private const val TAG = "LiquidBarWallpaper"
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile private var engine: WeakReference<Any>? = null
+    private var busy = false
+    private var nextRequest = 0L
+    private var lastStatus = ""
+    private fun report(status: String) {
+        if (status != lastStatus) { lastStatus = status; Log.i(TAG, status) }
+    }
+    fun install(): Int {
+        var count = 0
+        for (name in listOf("IntegratedEngine", "CanvasEngine")) {
+            val type = HookEnv.findClass("com.android.systemui.wallpapers.ImageWallpaper\$" + name)
+            for (method in listOf("onSurfaceCreated", "onSurfaceChanged", "onCreate", "onVisibilityChanged")) {
+                count += type.hookAllAfter(method) { chain, _ ->
+                    val candidate = chain.thisObject ?: return@hookAllAfter
+                    if (eligible(candidate)) engine = WeakReference(candidate)
+                }
+            }
+            count += type.hookAllAfter("onDestroy") { chain, _ ->
+                if (engine?.get() === chain.thisObject) engine = null
+            }
+        }
+        Log.i(TAG, "Wallpaper-only source hooks=$count")
+        return count
+    }
+    private fun eligible(e: Any): Boolean {
+        val which = e.call("getWhich") as? Int ?: return false
+        val user = e.call("getMyUserId") as? Int ?: return false
+        val display = e.call("getMyDisplayId") as? Int ?: return false
+        val current = ActivityManager::class.java.callStatic("getCurrentUser") as? Int ?: return false
+        return which and WallpaperManager.FLAG_LOCK != 0 && user == current && display == 0
+    }
+
+    /** At most 12.5 copies/sec, one in flight, max 720px long edge. */
+    fun request(onFrame: (Bitmap) -> Unit) {
+        if (Looper.myLooper() != Looper.getMainLooper() || busy) return
+        val now = SystemClock.uptimeMillis()
+        if (now < nextRequest) return
+        nextRequest = now + 80L
+        val e = engine?.get()
+        if (e == null || !eligible(e)) { report("No eligible local lock wallpaper surface"); return }
+        val holder = e.call("getSurfaceHolder") as? SurfaceHolder ?: return
+        val surface = holder.surface ?: return
+        if (!surface.isValid) return
+        val rect = holder.surfaceFrame
+        if (rect.width() <= 0 || rect.height() <= 0) return
+        val scale = minOf(1f, 720f / maxOf(rect.width(), rect.height()))
+        val w = (rect.width() * scale).roundToInt().coerceAtLeast(1)
+        val h = (rect.height() * scale).roundToInt().coerceAtLeast(1)
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        busy = true
+        try {
+            PixelCopy.request(surface, bitmap, { result ->
+                busy = false
+                if (result == PixelCopy.SUCCESS && engine?.get() === e && eligible(e)) {
+                    report("Live lock wallpaper PixelCopy SUCCESS")
+                    onFrame(bitmap)
+                } else {
+                    report("Wallpaper copy unavailable: result=$result")
+                    bitmap.recycle()
+                    nextRequest = SystemClock.uptimeMillis() + 500L
+                }
+            }, main)
+        } catch (t: Throwable) {
+            busy = false
+            bitmap.recycle()
+            nextRequest = now + 500L
+            report("Wallpaper copy refused: ${t.javaClass.simpleName}")
+        }
+    }
+}
