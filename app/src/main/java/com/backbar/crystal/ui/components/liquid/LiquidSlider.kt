@@ -79,7 +79,6 @@ fun LiquidSlider(
         val animationScope = rememberCoroutineScope()
         var dragging by remember(valueRange) { mutableStateOf(false) }
         var fingerValue by remember(valueRange) { mutableFloatStateOf(currentValue.coerceIn(valueRange)) }
-        var tapAnimating by remember(valueRange) { mutableStateOf(false) }
         val animation = remember(animationScope, valueRange) {
             DampedDragAnimation(
                 animationScope = animationScope,
@@ -93,11 +92,9 @@ fun LiquidSlider(
                 onDrag = { _, _ -> }
             )
         }
-        // While dragging, the visible position is the actual finger value, not
-        // an asynchronous spring target. Spring travel is retained for taps.
+        // Use direct state for position; spring animations only affect the glass optics.
         val visualProgress = {
-            if (tapAnimating && !dragging) animation.progress.fastCoerceIn(0f, 1f)
-            else sliderFraction(if (dragging) fingerValue else currentValue, valueRange)
+            sliderFraction(if (dragging) fingerValue else currentValue, valueRange)
         }
         val pressed by remember(animation) { derivedStateOf { animation.pressProgress > 0f } }
         val thumbBackdrop = rememberCombinedBackdrop(
@@ -125,11 +122,7 @@ fun LiquidSlider(
                         val center = sliderCenter(visualProgress(), trackWidth, inset, isLtr)
                         val grabbedThumb = abs(down.position.x - center) <= thumbWidth / 2f
                         val grabOffset = if (grabbedThumb) down.position.x - center else 0f
-                        val initialValue = if (tapAnimating) {
-                            valueRange.start + visualProgress() * (valueRange.endInclusive - valueRange.start)
-                        } else currentValue
-                        fingerValue = initialValue.coerceIn(valueRange)
-                        tapAnimating = false
+                        fingerValue = currentValue.coerceIn(valueRange)
                         animation.press()
                         try {
                             while (true) {
@@ -143,8 +136,7 @@ fun LiquidSlider(
                                         if (!grabbedThumb) {
                                             val next = sliderValueAt(change.position.x, trackWidth, inset, isLtr, valueRange)
                                             fingerValue = next
-                                            tapAnimating = true
-                                            animation.animateToValue(next)
+                                            animation.updateValue(next)
                                             currentOnChange(next)
                                             currentOnFinished?.invoke()
                                         }
@@ -161,11 +153,11 @@ fun LiquidSlider(
                                 change.consume()
                                 val next = sliderValueAt(change.position.x - grabOffset, trackWidth, inset, isLtr, valueRange)
                                 fingerValue = next
-                                animation.updateValue(next)
                                 currentOnChange(next)
                             }
                         } finally {
                             if (dragging) {
+                                animation.updateValue(fingerValue)
                                 currentOnChange(fingerValue)
                                 currentOnFinished?.invoke()
                             }
@@ -192,7 +184,7 @@ fun LiquidSlider(
                     .layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints)
                         val width = (constraints.maxWidth * visualProgress()).fastRoundToInt()
-                        layout(width, placeable.height) { placeable.place(0, 0) }
+                        layout(width, placeable.height) { placeable.placeRelative(0, 0) }
                     }
             )
         }
@@ -241,4 +233,5 @@ fun LiquidSlider(
                 .size(40.dp, 24.dp)
         )
     }
+}
 }
