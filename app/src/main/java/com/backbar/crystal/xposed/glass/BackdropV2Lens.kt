@@ -198,7 +198,7 @@ half4 main(float2 coord) {
     if (credentialCapsule > 0.5) {
         // The small glass control samples the real wallpaper. Its center
         // is lightly tinted while its curved perimeter refracts and reflects.
-        color.rgb *= half(0.43);
+        color.rgb *= half(0.38);
         coverage = 1.0;
     }
     if (continuousEdge > 0.5 || credentialCapsule > 0.5) {
@@ -207,11 +207,12 @@ half4 main(float2 coord) {
         float facing = dot(grad, normalize(float2(-0.65, -0.76)));
         float glint = pow(abs(facing), 2.0);
         float nearRim = exp(-depth * 15.0);
-        float bevel = exp(-pow((depth - 0.18) * 4.5, 2.0));
-        float highlight = nearRim * (0.10 + (credentialCapsule > 0.5 ? 0.60 : 0.44) * glint)
+        float bevelDist = (depth - 0.18) * 4.5;
+        float bevel = exp(-bevelDist * bevelDist);
+        float highlight = nearRim * (0.10 + (credentialCapsule > 0.5 ? 0.70 : 0.48) * glint)
                         + bevel * (0.035 + 0.15 * max(facing, 0.0));
-        float shade = max(-facing, 0.0) * 0.10 *
-                      exp(-pow((depth - 0.38) * 3.8, 2.0));
+        float shadeDist = (depth - 0.38) * 3.8;
+        float shade = max(-facing, 0.0) * 0.10 * exp(-shadeDist * shadeDist);
         // Preserve wallpaper color. Slight saturation and soft highlight
         // produce depth rather than a flat white or gray outline.
         half luma = dot(color.rgb, half3(0.2126, 0.7152, 0.0722));

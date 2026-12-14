@@ -137,6 +137,11 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FACE_UNLOCK_MOTION), enabled,
                 { viewModel.onToggle(GlassToggle.FACE_UNLOCK_MOTION, it) })
         }
+        item(key = "home_cover_glass") {
+            RootedMenuRow("Home swipe Liquid Glass", "Experimental · refracting edge on the native notification shade from Home",
+                R.drawable.ic_section_navigation, state.settings.isOn(GlassToggle.HOME_COVER_GLASS), enabled,
+                { viewModel.onToggle(GlassToggle.HOME_COVER_GLASS, it) })
+        }
         item(key = "fluid_unlock") {
             RootedMenuRow("Fluid unlock animation", "Home icon fly-in after native unlock · One UI Home scope required",
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FLUID_UNLOCK), enabled,

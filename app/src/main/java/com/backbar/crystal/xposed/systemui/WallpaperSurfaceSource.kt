@@ -25,6 +25,9 @@ internal object WallpaperSurfaceSource {
     private const val TAG = "LiquidBarWallpaper"
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var engine: WeakReference<Any>? = null
+    private var homeEngine: WeakReference<Any>? = null
+    private var homeBusy = false
+    private var lastHomeRequest = -1000L
     private var busy = false
     private var nextRequest = 0L
     private var lastStatus = ""
@@ -42,10 +45,12 @@ internal object WallpaperSurfaceSource {
                 count += type.hookAllAfter(method) { chain, _ ->
                     val candidate = chain.thisObject ?: return@hookAllAfter
                     if (eligible(candidate)) engine = WeakReference(candidate)
+                    if (eligibleHome(candidate)) homeEngine = WeakReference(candidate)
                 }
             }
             count += type.hookAllAfter("onDestroy") { chain, _ ->
                 if (engine?.get() === chain.thisObject) { engine = null; recent = null; recentEngine = null }
+                if (homeEngine?.get() === chain.thisObject) homeEngine = null
             }
         }
         Log.i(TAG, "Wallpaper-only source hooks=$count")
@@ -57,6 +62,45 @@ internal object WallpaperSurfaceSource {
         val display = e.call("getMyDisplayId") as? Int ?: return false
         val current = ActivityManager::class.java.callStatic("getCurrentUser") as? Int ?: return false
         return which and WallpaperManager.FLAG_LOCK != 0 && user == current && display == 0
+    }
+
+    private fun eligibleHome(e: Any): Boolean {
+        val which = e.call("getWhich") as? Int ?: return false
+        val user = e.call("getMyUserId") as? Int ?: return false
+        val display = e.call("getMyDisplayId") as? Int ?: return false
+        val current = ActivityManager::class.java.callStatic("getCurrentUser") as? Int ?: return false
+        return which and WallpaperManager.FLAG_SYSTEM != 0 && user == current && display == 0
+    }
+
+    /** Only the wallpaper service's own home surface, never the launcher
+     * contents, display, notification shade or a protected surface. */
+    fun requestHome(onFrame: (Bitmap) -> Unit) {
+        if (Looper.myLooper() != Looper.getMainLooper() || homeBusy) return
+        val now = SystemClock.uptimeMillis()
+        if (now-lastHomeRequest < 80L) return
+        lastHomeRequest = now
+        val e = homeEngine?.get() ?: return
+        if (!eligibleHome(e)) return
+        val holder = e.call("getSurfaceHolder") as? SurfaceHolder ?: return
+        val surface = holder.surface ?: return
+        val rect = holder.surfaceFrame
+        if (!surface.isValid || rect.isEmpty) return
+        val scale = minOf(1f,720f/maxOf(rect.width(),rect.height()))
+        val bitmap = Bitmap.createBitmap((rect.width()*scale).roundToInt().coerceAtLeast(1),
+            (rect.height()*scale).roundToInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
+        homeBusy = true
+        try {
+            PixelCopy.request(surface,bitmap,{ result ->
+                homeBusy = false
+                if (result == PixelCopy.SUCCESS && homeEngine?.get() === e && eligibleHome(e))
+                    onFrame(bitmap)
+                else bitmap.recycle()
+            },main)
+        } catch (t: Throwable) {
+            homeBusy = false
+            bitmap.recycle()
+            HookEnv.log("Home wallpaper copy refused",t)
+        }
     }
 
     /** Borrow the latest successful wallpaper-only copy, not a screen image.

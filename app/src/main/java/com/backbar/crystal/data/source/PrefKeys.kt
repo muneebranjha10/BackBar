@@ -65,6 +65,7 @@ object PrefKeys {
     const val IOS_NAV_BAR = "ios_nav_bar"
     const val FLUID_UNLOCK = "fluid_unlock"
     const val FACE_UNLOCK_MOTION = "face_unlock_motion"
+    const val HOME_COVER_GLASS = "home_cover_glass"
     const val NAV_BAR_STYLE = "ios_nav_bar_style"
     const val GLOBAL_GLASS_TINT = "global_glass_tint"
     const val SWITCH_PRESS = "switch_press"
