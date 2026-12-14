@@ -46,6 +46,7 @@ internal object LockscreenHomeIndicator {
     private var panelRef: WeakReference<Any>? = null
     private var pill: Indicator? = null
     private var sheet: SwipeGlassSheet? = null
+    private var originalWillNotDraw: Boolean? = null
     private val contentMotion = KeyguardContentMotion()
     private var observer: ViewTreeObserver? = null
     private var lastReason = ""
@@ -120,6 +121,10 @@ internal object LockscreenHomeIndicator {
         hooks += rootType.hookAllAfter("onDraw") { chain, _ ->
             val v = chain.thisObject as? View ?: return@hookAllAfter
             if (rootRef?.get() !== v && v.isAttachedToWindow) v.post { attach(v) }
+            if (rootRef?.get() === v) {
+                val canvas = chain.args.firstOrNull() as? Canvas ?: return@hookAllAfter
+                Guard.run("$TAG.sheetBody", Unit) { sheet?.drawBody(canvas) }
+            }
         }
         hooks += HookEnv.findClass(PANEL).hookAllAfter("dispatchDraw") { chain, _ ->
             val v = chain.thisObject as? View ?: return@hookAllAfter
@@ -185,6 +190,7 @@ internal object LockscreenHomeIndicator {
 
     private fun detach() {
         resetMotion()
+        restoreRootDrawing()
         observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(preDraw)
         observer = null
         pill?.let { rootRef?.get()?.overlay?.remove(it) }
@@ -263,8 +269,16 @@ internal object LockscreenHomeIndicator {
         val movingBottom = bottom - offset
         sheet?.prepare()
         sheet?.move(offset.toFloat(), movingBottom.toFloat(), root.width, root.height)
-        if (offset > 0) contentMotion.move(controller, root, offset.toFloat())
-        else contentMotion.restore()
+        if (offset > 0) {
+            if (originalWillNotDraw == null) {
+                originalWillNotDraw = root.willNotDraw()
+                if (root.willNotDraw()) root.setWillNotDraw(false)
+            }
+            contentMotion.move(controller, root, offset.toFloat())
+        } else {
+            contentMotion.restore()
+            restoreRootDrawing()
+        }
         if (indicator.bounds.left != left || indicator.bounds.top != movingTop ||
             indicator.bounds.right != left + width || indicator.bounds.bottom != movingBottom) {
             indicator.setBounds(left, movingTop, left + width, movingBottom)
@@ -402,6 +416,15 @@ internal object LockscreenHomeIndicator {
         anim.start()
     }
 
+    private fun restoreRootDrawing() {
+        val previous = originalWillNotDraw ?: return
+        originalWillNotDraw = null
+        rootRef?.get()?.let { root ->
+            if (previous && !root.willNotDraw()) root.setWillNotDraw(true)
+            root.invalidate()
+        }
+    }
+
     private fun resetMotion() {
         swipe = null
         finishing = false
@@ -413,6 +436,7 @@ internal object LockscreenHomeIndicator {
         travel = 0f
         contentMotion.restore()
         sheet?.reset()
+        restoreRootDrawing()
     }
 
     private class Indicator : Drawable() {
