@@ -5,12 +5,16 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Point
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import com.backbar.crystal.data.source.PrefKeys
@@ -24,27 +28,33 @@ import com.backbar.crystal.xposed.systemui.GlassConfig
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
-/** Original NavBar capsule painters, integrated with LiquidBar's settings and hook lifecycle.
- *  No native drawable, touch region, navigation layout or window flags are modified.
- */
+/** Original NavBar 0.9.3 drawable replacement, with reversible native geometry. */
 internal object IosNavBar {
     private const val PREFIX = "com.android.systemui.navigationbar.gestural."
     private const val HOME = PREFIX + "NavigationHandle"
     private const val HINT = PREFIX + "NavigationHintHandle"
     private const val DRAWABLE = PREFIX + "GestureHintDrawable"
     private val main = Handler(Looper.getMainLooper())
+    private val backdrop = NavBackdrop()
+    private var config = PillConfig(null)
+    private var contrastReady = false
+    private var logged = false
+
     private class State {
         val normal = PillPainter()
         val glass = GlassPainter()
         val rect = RectF()
         val display = Point()
+        var pending = false
     }
+    private data class NativeLayer(val drawable: Drawable, val width: Int, val height: Int,
+        val gravity: Int, val left: Int, val top: Int, val right: Int, val bottom: Int,
+        val start: Int, val end: Int)
+    private class Visual(val owner: WeakReference<View>, val original: List<NativeLayer>,
+        val paddingMode: Int, val primary: PillDrawable, val secondary: GradientDrawable,
+        var dark: Float, val width: Int, val height: Int, val margin: Int)
     private val states = WeakHashMap<View, State>()
-    private val owners = WeakHashMap<LayerDrawable, WeakReference<View>>()
-    private val backdrop = NavBackdrop()
-    private var config = PillConfig(null)
-    private var layerReady = false
-    private var logged = false
+    private val visuals = WeakHashMap<LayerDrawable, Visual>()
     private fun enabled() = GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.IOS_NAV_BAR, false)
 
     fun install(): Int {
@@ -52,68 +62,64 @@ internal object IosNavBar {
         val hint = HookEnv.findClass(HINT)
         val drawable = HookEnv.findClass(DRAWABLE)
         var hooks = 0
-        // GestureHintDrawable inherits LayerDrawable.draw on the supplied Samsung build.
-        // Exact-class and registered-owner checks keep every other Android drawable stock.
-        if (drawable != null) {
-            val method = LayerDrawable::class.java.getDeclaredMethod("draw", Canvas::class.java)
-            layerReady = method.intercept { chain ->
-                val layer = chain.thisObject as? LayerDrawable
-                if (layer == null || layer.javaClass != drawable || !enabled() ||
-                    Looper.myLooper() != Looper.getMainLooper()) return@intercept chain.proceed()
-                val canvas = chain.args.firstOrNull() as? Canvas ?: return@intercept chain.proceed()
-                val owner = owners[layer]?.get() ?: return@intercept chain.proceed()
-                if (!owner.isAttachedToWindow || !owner.isShown || layer.numberOfLayers != 2)
-                    return@intercept chain.proceed()
-                val bounds = layer.bounds
-                val a = layer.getDrawable(0)?.alpha ?: return@intercept chain.proceed()
-                val d = layer.getDrawable(1)?.alpha ?: return@intercept chain.proceed()
-                val alpha = (a + d).coerceIn(0, 255)
-                val dark = if (a + d == 0) 0f else d.toFloat() / (a + d)
-                val drawn = Guard.run("IosNavBar.layer", false) {
-                    draw(owner, canvas, bounds.left.toFloat(), bounds.top.toFloat(),
-                        bounds.width(), bounds.height(), dark, alpha, layer)
-                }
-                if (drawn) null else chain.proceed()
-            } != null
-            if (layerReady) hooks++
+        val contrastHooks = drawable.hookAllAfter("setDarkIntensity") { chain, _ ->
+            val layer = chain.thisObject as? LayerDrawable ?: return@hookAllAfter
+            val visual = visuals[layer] ?: return@hookAllAfter
+            if (!enabled()) { restore(layer, visual); return@hookAllAfter }
+            val dark = (chain.args.firstOrNull() as? Number)?.toFloat() ?: return@hookAllAfter
+            if (!dark.isFinite()) return@hookAllAfter
+            visual.dark = dark.coerceIn(0f, 1f)
+            visual.primary.dark = visual.dark
+            // Original NavBar uses one capsule, instead of overlapping light/dark layers.
+            visual.primary.alpha = 255
+            visual.secondary.alpha = 0
+            visual.primary.invalidateSelf()
         }
+        contrastReady = contrastHooks > 0
+        hooks += contrastHooks
+        // Independent canvas route for the stock NavigationHandle implementation.
         home?.declaredMethods?.firstOrNull { it.name == "onDraw" &&
             it.parameterTypes.contentEquals(arrayOf(Canvas::class.java)) }?.let { method ->
             if (method.intercept { chain ->
                     val v = chain.thisObject as? View ?: return@intercept chain.proceed()
                     if (!enabled() || !v.isAttachedToWindow || !v.isShown || v.background is LayerDrawable)
                         return@intercept chain.proceed()
-                    val canvas = chain.args.firstOrNull() as? Canvas ?: return@intercept chain.proceed()
+                    val c = chain.args.firstOrNull() as? Canvas ?: return@intercept chain.proceed()
                     val paint = v.field("mPaint") as? Paint ?: return@intercept chain.proceed()
                     val radius = v.field("mRadius") as? Float
                     if (radius != null && radius <= 0f) return@intercept chain.proceed()
                     val dark = (v.field("mDarkIntensity") as? Float)
                         ?: (1f - (0.2126f * Color.red(paint.color) + 0.7152f * Color.green(paint.color) +
                             0.0722f * Color.blue(paint.color)) / 255f)
-                    if (Guard.run("IosNavBar.canvas", false) {
-                        draw(v, canvas, 0f, 0f, v.width, v.height, dark, paint.alpha, null)
-                    }) null else chain.proceed()
+                    if (Guard.run("IosNavBar.canvas", false) { drawCanvas(v, c, dark, paint.alpha) })
+                        null else chain.proceed()
                 } != null) hooks++
         }
-        if (layerReady) {
-            for (type in listOf(home, hint)) {
-                hooks += type.hookAllAfter("setImageDrawable") { chain, _ ->
-                    (chain.thisObject as? View)?.let(::register)
-                }
-            }
-            hooks += hint.hookAllAfter("setCurrentRotation") { chain, _ ->
+        // Install discovery independently from drawing/contrast hook availability.
+        for (type in listOf(home, hint)) {
+            hooks += type.hookAllAfter("setImageDrawable") { chain, _ ->
                 (chain.thisObject as? View)?.let(::register)
             }
-            for (name in listOf("com.android.systemui.navigationbar.views.SamsungNavigationBarView",
-                "com.android.systemui.navigationbar.views.NavigationBarView")) {
-                val type = HookEnv.findClass(name)
-                for (method in listOf("onLayout", "reorient", "onFinishInflate")) {
-                    hooks += type.hookAllAfter(method) { chain, _ ->
-                        (chain.thisObject as? View)?.let(::scan)
-                    }
+            hooks += type.hookAllAfter("setDarkIntensity") { chain, _ ->
+                (chain.thisObject as? View)?.let(::register)
+            }
+        }
+        hooks += hint.hookAllAfter("setCurrentRotation") { chain, _ ->
+            (chain.thisObject as? View)?.let(::register)
+        }
+        for (name in listOf("com.android.systemui.navigationbar.views.SamsungNavigationBarView",
+            "com.android.systemui.navigationbar.views.NavigationBarView")) {
+            val type = HookEnv.findClass(name)
+            for (method in listOf("onLayout", "reorient", "onFinishInflate", "onAttachedToWindow",
+                "updateCurrentView", "updateIconsAndHints", "updateHintVisibility", "reInflateNavBarLayout")) {
+                hooks += type.hookAllAfter(method) { chain, _ ->
+                    val v = chain.thisObject as? View ?: return@hookAllAfter
+                    scan(v)
+                    if (method != "onLayout") v.post { scan(v) }
                 }
             }
         }
+        HookEnv.log("IosNavBar: drawable contrast=$contrastReady, discovery and canvas hooks=$hooks")
         refresh()
         return hooks
     }
@@ -125,14 +131,18 @@ internal object IosNavBar {
     }
 
     private fun scan(v: View) {
+        if (Looper.myLooper() != Looper.getMainLooper()) { v.post { scan(v) }; return }
         if (isCenter(v)) { register(v); return }
         if (v is ViewGroup) for (i in 0 until v.childCount) scan(v.getChildAt(i))
     }
 
     private fun register(v: View) {
         if (!isCenter(v) || Looper.myLooper() != Looper.getMainLooper()) return
-        if (!states.containsKey(v)) {
-            states[v] = State()
+        val state = states.getOrPut(v) {
+            HookEnv.log("IosNavBar: discovered " + v.javaClass.simpleName)
+            v.addOnLayoutChangeListener { view, l, t, r, b, ol, ot, or, ob ->
+                if (l != ol || t != ot || r != or || b != ob) register(view)
+            }
             v.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(view: View) { register(view) }
                 override fun onViewDetachedFromWindow(view: View) {
@@ -140,54 +150,189 @@ internal object IosNavBar {
                     backdrop.clear()
                 }
             })
+            State()
         }
-        fun bind(owner: View, d: Drawable?) {
-            if (d is LayerDrawable && d.javaClass.name == DRAWABLE) {
-                states.getOrPut(owner) { State() }
-                owners[d] = WeakReference(owner)
-            }
+        if (state.pending) return
+        state.pending = true
+        v.post {
+            state.pending = false
+            Guard.run("IosNavBar.apply", Unit) { apply(v, state) }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun apply(v: View, state: State) {
+        if (!enabled() || !v.isAttachedToWindow || v.width <= 0 || v.height <= 0 || v.width < v.height) return
+        val display = v.display ?: return
+        if (display.displayId != 0) return
+        display.getRealSize(state.display)
+        val landscape = v.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val box = PillGeometry.calculate(minOf(state.display.x, state.display.y), v.width, v.height, landscape) ?: return
+        val w = (box.right - box.left).toInt()
+        val h = (box.bottom - box.top).toInt()
+        val margin = v.height - box.bottom.toInt()
+        fun bind(owner: View, candidate: Drawable?) {
+            val layer = candidate as? LayerDrawable ?: return
+            if (layer.javaClass.name != DRAWABLE || layer.numberOfLayers != 2) return
+            style(layer, owner, w, h, margin)
         }
         bind(v, v.background)
         bind(v, v.field("mHintDrawable") as? Drawable)
         bind(v, v.field("hintDrawable") as? Drawable)
-        // Samsung's visual-indicator child keeps its native scale, translation and alpha.
         if (v is ViewGroup && v.childCount > 0) {
             val child = v.getChildAt(0)
             bind(child, child.background)
             bind(child, v.field("viDrawable") as? Drawable)
         }
+        v.invalidate()
+    }
+
+    private fun style(layer: LayerDrawable, owner: View, w: Int, h: Int, margin: Int) {
+        if (!contrastReady || w <= 0 || h <= 0) return
+        val existing = visuals[layer]
+        if (existing != null) {
+            if (layer.getDrawable(0) === existing.primary &&
+                layer.getDrawable(1) === existing.secondary) {
+                if (existing.width == w && existing.height == h && existing.margin == margin) {
+                    existing.primary.invalidateSelf()
+                    return
+                }
+                restore(layer, existing)
+            } else {
+                visuals.remove(layer)
+                existing.primary.stop()
+            }
+        }
+        val original = (0..1).map { i ->
+            NativeLayer(layer.getDrawable(i) ?: return, layer.getLayerWidth(i), layer.getLayerHeight(i),
+                layer.getLayerGravity(i), layer.getLayerInsetLeft(i), layer.getLayerInsetTop(i),
+                layer.getLayerInsetRight(i), layer.getLayerInsetBottom(i),
+                layer.getLayerInsetStart(i), layer.getLayerInsetEnd(i))
+        }
+        val dark = existing?.dark ?: (original[1].drawable.alpha / 255f)
+        val primary = PillDrawable(owner).apply {
+            this.dark = dark
+            setColor(Color.WHITE)
+            cornerRadius = h / 2f
+            setSize(w, h)
+            alpha = 255
+        }
+        val secondary = GradientDrawable().apply {
+            setColor(Color.TRANSPARENT)
+            cornerRadius = h / 2f
+            setSize(w, h)
+            alpha = 0
+        }
+        val visual = Visual(WeakReference(owner), original, layer.paddingMode,
+            primary, secondary, dark, w, h, margin)
+        visuals[layer] = visual
+        try {
+            layer.paddingMode = LayerDrawable.PADDING_MODE_STACK
+            for (i in 0..1) {
+                layer.setDrawable(i, if (i == 0) primary else secondary)
+                layer.setLayerGravity(i, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+                layer.setLayerInset(i, 0, 0, 0, margin)
+                layer.setLayerWidth(i, w)
+                layer.setLayerHeight(i, h)
+            }
+            recalc(layer)
+            if (!logged) {
+                logged = true
+                HookEnv.log("IosNavBar: original Samsung drawable capsule APPLIED ${w}x${h}")
+            }
+        } catch (t: Throwable) {
+            restore(layer, visual)
+            throw t
+        }
+    }
+
+    private fun recalc(layer: LayerDrawable) {
+        val bounds = Rect(layer.bounds)
+        if (!bounds.isEmpty) {
+            layer.setBounds(0, 0, 0, 0)
+            layer.bounds = bounds
+        }
+        layer.invalidateSelf()
+    }
+
+    private fun restore(layer: LayerDrawable, visual: Visual) {
+        visuals.remove(layer)
+        visual.primary.stop()
+        for ((i, native) in visual.original.withIndex()) {
+            // Don't overwrite an OEM drawable that has since been replaced.
+            val expected = if (i == 0) visual.primary else visual.secondary
+            if (layer.getDrawable(i) !== expected) continue
+            layer.setDrawable(i, native.drawable)
+            layer.setLayerWidth(i, native.width)
+            layer.setLayerHeight(i, native.height)
+            layer.setLayerGravity(i, native.gravity)
+            layer.setLayerInset(i, native.left, native.top, native.right, native.bottom)
+            if (native.start != Int.MIN_VALUE || native.end != Int.MIN_VALUE)
+                layer.setLayerInsetRelative(i, native.start, native.top, native.end, native.bottom)
+            native.drawable.alpha = if (i == 0) ((1f - visual.dark) * 255f).toInt()
+                else (visual.dark * 255f).toInt()
+        }
+        layer.paddingMode = visual.paddingMode
+        recalc(layer)
+    }
+
+    private class PillDrawable(view: View) : GradientDrawable() {
+        private val owner = WeakReference(view)
+        private val normal = PillPainter()
+        private val glass = GlassPainter()
+        private val rect = RectF()
+        private val frame = Runnable { invalidateSelf() }
+        var dark = 0f
+
+        override fun draw(canvas: Canvas) {
+            val v = owner.get()
+            if (v == null || !enabled()) {
+                stop()
+                super.draw(canvas)
+                return
+            }
+            rect.set(bounds)
+            drawMaterial(v, canvas, rect, normal, glass, dark, alpha)
+            unscheduleSelf(frame)
+            if ((config.animated() || config.glass()) && alpha > 0 && isVisible &&
+                v.isShown && v.windowVisibility == View.VISIBLE) {
+                scheduleSelf(frame, SystemClock.uptimeMillis() +
+                    if (config.glass()) 1000L / config.range("glassFps", 15, 60) else 16L)
+            }
+        }
+        fun stop() { unscheduleSelf(frame); glass.clear() }
     }
 
     @Suppress("DEPRECATION")
-    private fun draw(v: View, c: Canvas, x: Float, y: Float, width: Int, height: Int,
-        dark: Float, alpha: Int, drawable: Drawable?): Boolean {
+    private fun drawCanvas(v: View, c: Canvas, dark: Float, alpha: Int): Boolean {
+        if (!dark.isFinite()) return false
         val st = states.getOrPut(v) { State() }
         val display = v.display ?: return false
-        if (display.displayId != 0 || !dark.isFinite()) return false
+        if (display.displayId != 0) return false
         display.getRealSize(st.display)
         val landscape = v.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val box = PillGeometry.calculate(minOf(st.display.x, st.display.y), width, height, landscape) ?: return false
-        st.rect.set(x + box.left, y + box.top, x + box.right, y + box.bottom)
-        if (alpha > 0 && config.glass()) {
-            val frame = backdrop.request(v, st.rect, config)
-            if (!st.glass.draw(c, st.rect, config, dark, alpha, v, frame)) {
-                st.glass.clear()
-                st.normal.draw(c, st.rect, config, dark, alpha)
-            }
-        } else {
-            st.glass.clear()
-            st.normal.draw(c, st.rect, config, dark, alpha)
-        }
+        val box = PillGeometry.calculate(minOf(st.display.x, st.display.y), v.width, v.height, landscape) ?: return false
+        st.rect.set(box.left, box.top, box.right, box.bottom)
+        drawMaterial(v, c, st.rect, st.normal, st.glass, dark, alpha)
         if (alpha > 0 && (config.animated() || config.glass())) {
             if (config.glass()) v.postInvalidateDelayed(1000L / config.range("glassFps", 15, 60))
             else v.postInvalidateOnAnimation()
-            drawable?.invalidateSelf()
         }
         if (!logged && alpha > 0) {
             logged = true
-            HookEnv.log("IosNavBar: original capsule renderer active on " + v.javaClass.simpleName)
+            HookEnv.log("IosNavBar: original canvas capsule APPLIED")
         }
         return true
+    }
+
+    private fun drawMaterial(v: View, c: Canvas, rect: RectF, normal: PillPainter,
+        glass: GlassPainter, dark: Float, alpha: Int) {
+        if (alpha > 0 && config.glass()) {
+            val frame = backdrop.request(v, rect, config)
+            if (glass.draw(c, rect, config, dark, alpha, v, frame)) return
+        }
+        glass.clear()
+        normal.draw(c, rect, config, dark, alpha)
     }
 
     fun refresh() {
@@ -196,11 +341,19 @@ internal object IosNavBar {
                 putInt("material", ModulePrefs.float(PrefKeys.NAV_BAR_STYLE, 0f).toInt().coerceIn(0, 3))
             })
             backdrop.clear()
-            states.entries.toList().forEach { (view, state) ->
-                state.glass.clear()
-                view.invalidate()
+            if (!enabled()) {
+                visuals.entries.toList().forEach { (layer, visual) ->
+                    Guard.run("IosNavBar.restore", Unit) { restore(layer, visual) }
+                }
+                logged = false
             }
-            owners.keys.toList().forEach { it.invalidateSelf() }
+            states.keys.toList().forEach { v ->
+                states[v]?.glass?.clear()
+                register(v)
+                v.invalidate()
+            }
+            visuals.values.toList().forEach { it.primary.invalidateSelf() }
+            HookEnv.log("IosNavBar: enabled=${enabled()}, style=${config.style()}, discovered=${states.size}, styled=${visuals.size}")
         }
     }
 }
