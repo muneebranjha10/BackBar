@@ -1,5 +1,6 @@
 package com.backbar.crystal.xposed.navbar
 
+import android.animation.ValueAnimator
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
@@ -13,6 +14,10 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.View
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.Interpolator
 import android.view.ViewTreeObserver
 import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.xposed.hook.Guard
@@ -20,6 +25,7 @@ import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.field
 import com.backbar.crystal.xposed.hook.hookAllAfter
+import com.backbar.crystal.xposed.hook.hookAllBefore
 import com.backbar.crystal.xposed.prefs.ModulePrefs
 import com.backbar.crystal.xposed.systemui.DozeTracker
 import com.backbar.crystal.xposed.systemui.GlassConfig
@@ -43,6 +49,13 @@ internal object LockscreenHomeIndicator {
     private var lastReason = ""
     private var navigationMode = -1
     private val displaySize = Point()
+    private data class Swipe(val pointer: Int, val x: Float, val y: Float,
+        val density: Float, val slop: Float)
+    private var swipe: Swipe? = null
+    private var travel = 0f
+    private var baseTop = 0f
+    private var settle: ValueAnimator? = null
+    private var finishing = false
     private val location = IntArray(2)
     private val preDraw = ViewTreeObserver.OnPreDrawListener {
         Guard.run(TAG, Unit) { update() }
@@ -55,6 +68,22 @@ internal object LockscreenHomeIndicator {
         hooks += rootType.hookAllAfter("onAttachedToWindow") { chain, _ ->
             val v = chain.thisObject as? View ?: return@hookAllAfter
             v.post { attach(v) }
+        }
+        // Observe only: native dispatch always receives the original event.
+        val rootTouch = rootType.hookAllBefore("dispatchTouchEvent") { chain ->
+            val view = chain.thisObject as? View ?: return@hookAllBefore
+            val event = chain.args.firstOrNull() as? MotionEvent ?: return@hookAllBefore
+            if (rootRef?.get() === view) Guard.run("$TAG.touch", Unit) { observeTouch(event) }
+        }
+        hooks += rootTouch
+        if (rootTouch == 0) {
+            // Some firmware inherits the shade dispatch method. The existing
+            // keyguard animator is an independent observational fallback.
+            hooks += HookEnv.findClass("com.android.systemui.keyguard.animator.KeyguardTouchAnimator")
+                .hookAllBefore("onTouchEvent") { chain ->
+                    val event = chain.args.firstOrNull() as? MotionEvent ?: return@hookAllBefore
+                    Guard.run("$TAG.touch", Unit) { observeTouch(event) }
+                }
         }
         // Also discover from onDraw if the root was already attached.
         hooks += rootType.hookAllAfter("onDraw") { chain, _ ->
@@ -122,6 +151,7 @@ internal object LockscreenHomeIndicator {
     }
 
     private fun detach() {
+        resetMotion()
         observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(preDraw)
         observer = null
         pill?.let { rootRef?.get()?.overlay?.remove(it) }
@@ -141,6 +171,7 @@ internal object LockscreenHomeIndicator {
         val root = rootRef?.get() ?: return
         val indicator = pill ?: return
         fun hide(reason: String) {
+            resetMotion()
             if (indicator.isVisible) indicator.setVisible(false, false)
             report(reason)
         }
@@ -190,13 +221,134 @@ internal object LockscreenHomeIndicator {
         if (top < 0 || bottom > root.height || width <= 0 || height <= 0) {
             hide("Hidden: invalid capsule bounds"); return
         }
-        if (indicator.bounds.left != left || indicator.bounds.top != top ||
-            indicator.bounds.right != left + width || indicator.bounds.bottom != bottom) {
-            indicator.setBounds(left, top, left + width, bottom)
+        baseTop = top.toFloat()
+        val offset = travel.coerceIn(0f, baseTop).toInt()
+        val movingTop = top - offset
+        val movingBottom = bottom - offset
+        if (indicator.bounds.left != left || indicator.bounds.top != movingTop ||
+            indicator.bounds.right != left + width || indicator.bounds.bottom != movingBottom) {
+            indicator.setBounds(left, movingTop, left + width, movingBottom)
             indicator.invalidateSelf()
         }
         if (!indicator.isVisible) indicator.setVisible(true, false)
         report("VISIBLE: " + width + "x" + height + " at " + left + "," + top)
+    }
+
+    /**
+     * Track the same bottom 80dp zone as the gesture router. This animation
+     * never consumes, injects, delays or modifies a MotionEvent.
+     */
+    private fun observeTouch(event: MotionEvent) {
+        if (Looper.myLooper() != Looper.getMainLooper()) return
+        val root = rootRef?.get() ?: return
+        val indicator = pill ?: return
+        if (!indicator.isVisible || !GlassConfig.enabled ||
+            !ModulePrefs.boolean(PrefKeys.IOS_NAV_BAR, false)) {
+            resetMotion()
+            return
+        }
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                resetMotion()
+                update()
+                if (event.pointerCount != 1 || !indicator.isVisible) return
+                root.getLocationOnScreen(location)
+                val screenBottom = minOf(root.height + location[1], displaySize.y).toFloat()
+                val density = root.resources.displayMetrics.density
+                if (!PillSwipeMotion.startsAtBottom(event.rawY, screenBottom, density)) return
+                swipe = Swipe(event.getPointerId(0), event.rawX, event.rawY, density,
+                    ViewConfiguration.get(root.context).scaledTouchSlop.toFloat())
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val start = swipe ?: return
+                val index = event.findPointerIndex(start.pointer)
+                if (event.pointerCount != 1 || index != 0) { release(false); return }
+                val dx = event.rawX - start.x
+                val dy = event.rawY - start.y
+                if (travel == 0f && kotlin.math.abs(dx) > start.slop &&
+                    kotlin.math.abs(dx) > -dy) {
+                    release(false)
+                    return
+                }
+                // One pixel of finger movement equals one pixel of travel;
+                // there is no spring delay while the finger is down.
+                travel = PillSwipeMotion.travel(dy, baseTop)
+                update()
+                root.postInvalidateOnAnimation()
+            }
+            MotionEvent.ACTION_UP -> {
+                val start = swipe ?: return
+                if (event.pointerCount != 1 || event.getPointerId(0) != start.pointer) {
+                    release(false); return
+                }
+                val dy = event.rawY - start.y
+                val dx = event.rawX - start.x
+                travel = PillSwipeMotion.travel(dy, baseTop)
+                release(PillSwipeMotion.isUpwardRelease(dx, dy, start.density, start.slop))
+            }
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN,
+            MotionEvent.ACTION_POINTER_UP -> release(false)
+        }
+    }
+
+    private fun release(upward: Boolean) {
+        swipe = null
+        if (travel <= 0f) { resetMotion(); update(); return }
+        if (!upward) {
+            springHome()
+            return
+        }
+        // Brief upward continuation on a real swipe. If the native transition
+        // hides keyguard, update() immediately removes the pill and cancels this.
+        // If native unlock rejects the gesture, return to the bottom instead.
+        finishing = true
+        val target = minOf(baseTop, travel + maxOf(48f, (baseTop - travel) * .45f))
+        animateTravel(target, 145L, DecelerateInterpolator(1.6f)) {
+            if (finishing && pill?.isVisible == true) springHome()
+        }
+    }
+
+    private fun springHome() {
+        finishing = false
+        animateTravel(0f, 310L, Interpolator { t ->
+            // Critically damped-looking settle with exact final position.
+            if (t >= 1f) 1f else
+                (1.0 - (1.0 + 8.0 * t) * kotlin.math.exp(-8.0 * t)).toFloat().coerceIn(0f, 1f)
+        }) {}
+    }
+
+    private fun animateTravel(target: Float, durationMs: Long, easing: Interpolator, done: () -> Unit) {
+        settle?.let { it.removeAllListeners(); it.removeAllUpdateListeners(); it.cancel() }
+        val anim = ValueAnimator.ofFloat(travel, target).apply {
+            duration = durationMs
+            interpolator = easing
+        }
+        settle = anim
+        anim.addUpdateListener {
+            if (settle !== anim) return@addUpdateListener
+            travel = (it.animatedValue as Float).coerceIn(0f, baseTop.coerceAtLeast(0f))
+            update()
+            rootRef?.get()?.postInvalidateOnAnimation()
+        }
+        anim.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (settle !== anim) return
+                settle = null
+                done()
+            }
+        })
+        anim.start()
+    }
+
+    private fun resetMotion() {
+        swipe = null
+        finishing = false
+        val old = settle
+        settle = null
+        old?.removeAllListeners()
+        old?.removeAllUpdateListeners()
+        old?.cancel()
+        travel = 0f
     }
 
     private class Indicator : Drawable() {
