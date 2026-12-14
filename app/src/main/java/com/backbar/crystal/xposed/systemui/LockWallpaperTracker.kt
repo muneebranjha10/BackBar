@@ -34,6 +34,9 @@ internal object LockWallpaperTracker {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var engine: WeakReference<Any>? = null
     private var listener: (() -> Unit)? = null
+    private var lastBitmap: WeakReference<Bitmap>? = null
+    private var lastPlacement: RectF? = null
+    private var lastUser = -1
 
     @Volatile
     var source: Bitmap? = null
@@ -59,7 +62,9 @@ internal object LockWallpaperTracker {
         listener = onChanged
         var hooks = HookEnv.findClass(CANVAS_ENGINE).hookAllAfter("drawFrameOnCanvas") { chain, _ ->
             val current = chain.thisObject ?: return@hookAllAfter
-            val bitmap = chain.args.firstOrNull() as? Bitmap ?: return@hookAllAfter
+            // Samsung CanvasEngine.drawFrameOnCanvas(int, long, Rect, Bitmap, float, int).
+            // AOSP variants may put the Bitmap first; discover by type, not index.
+            val bitmap = chain.args.filterIsInstance<Bitmap>().singleOrNull() ?: return@hookAllAfter
             if (bitmap.isRecycled || !isLock(current)) return@hookAllAfter
             engine = WeakReference(current)
             capture(current, bitmap)
@@ -79,17 +84,25 @@ internal object LockWallpaperTracker {
         val display = context.getSystemService(WindowManager::class.java)?.currentWindowMetrics?.bounds ?: return
         if (display.isEmpty) return
         val next = placementOf(engine, context, display, bitmap.width, bitmap.height) ?: return
+        if (lastBitmap?.get() === bitmap && lastPlacement == next && lastUser == user && source != null) {
+            updateScale(engine)
+            return
+        }
         val ratio = SAMPLE_SIZE.toFloat() / maxOf(bitmap.width, bitmap.height)
         val copy = if (ratio < 1f) {
             Bitmap.createScaledBitmap(bitmap, max(1, (bitmap.width * ratio).roundToInt()), max(1, (bitmap.height * ratio).roundToInt()), true)
         } else {
             bitmap.copy(Bitmap.Config.ARGB_8888, false)
         } ?: return
+        lastBitmap = WeakReference(bitmap)
+        lastPlacement = RectF(next)
+        lastUser = user
         sourceUser = -1
         source = copy
         placement = next
         sourceUser = user
         generation++
+        HookEnv.log("LockWallpaperTracker: wallpaper texture acquired ${copy.width}x${copy.height}")
         updateScale(engine)
         mainHandler.post { Guard.run(TAG_CHANGED, Unit) { listener?.invoke() } }
     }

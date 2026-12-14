@@ -51,6 +51,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
     private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val geometryRect = RectF()
     private var bodyLogged = false
+    private var lastRenderStatus = ""
     private var frame: BackdropFrame? = null
     private var loading = false
     private var trackedGeneration = -1
@@ -187,94 +188,74 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         return radius
     }
 
-    /** Runs in the shade root's native onDraw, before its children. */
+    /**
+     * The reference's wallpaper stays aligned across the moving edge.
+     * Render the slight exposed-background dim only; do not duplicate or
+     * translate the wallpaper itself behind the native clock.
+     */
     fun drawBody(canvas: Canvas) {
         val v = owner.get() ?: return
         if (!isVisible || travel <= 0f || width <= 0 || height <= 0 || bottom <= 0f) return
         val radius = buildShape(v)
-        val shift = bottom - height
-        // Distinguish the newly exposed background from the moving wallpaper.
-        // This does not cover native clock, controls or credential views.
         outside.reset()
         outside.fillType = Path.FillType.EVEN_ODD
         outside.addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW)
-        geometryRect.set(0f, shift, width.toFloat(), bottom)
+        geometryRect.set(0f, bottom - height, width.toFloat(), bottom)
         outside.addRoundRect(geometryRect, radius, radius, Path.Direction.CW)
         bodyPaint.style = Paint.Style.FILL
-        bodyPaint.color = 0x33000000
+        bodyPaint.color = 0x24000000
         canvas.drawPath(outside, bodyPaint)
-        val save = canvas.save()
-        var refracted = false
-        try {
-            canvas.translate(0f, shift)
-            val f = frame
-            if (f != null && !f.bitmap.isRecycled) {
-                v.getLocationOnScreen(location)
-                // Keep the source mapping at its REST location. Translating
-                // the canvas then moves the wallpaper along with the glass.
-                refracted = Guard.run("SwipeGlassSheet.body", false) {
-                    val r = bodyRenderer ?: LiquidGlassRenderer().also { bodyRenderer = it }
-                    r.drawDirect(canvas, path, f, f.bitmap, location[0].toFloat(), location[1].toFloat(),
-                        width.toFloat(), height.toFloat(), radii, 0x0AFFFFFF, style, alpha = 1f)
-                }
-                if (!refracted) {
-                    // Hardware shader not available: still move the actual
-                    // wallpaper with a real rounded clip, rather than a line.
-                    canvas.clipPath(path)
-                    geometryRect.set(f.screenRect.left - location[0].toFloat(),
-                        f.screenRect.top - location[1].toFloat(),
-                        f.screenRect.right - location[0].toFloat(),
-                        f.screenRect.bottom - location[1].toFloat())
-                    bodyPaint.color = Color.WHITE
-                    bodyPaint.isFilterBitmap = true
-                    canvas.drawBitmap(f.bitmap, null, geometryRect, bodyPaint)
-                }
-            } else {
-                bodyPaint.color = 0x18FFFFFF
-                canvas.drawPath(path, bodyPaint)
-            }
-        } finally { canvas.restoreToCount(save) }
-        if (!bodyLogged) {
-            bodyLogged = true
-            HookEnv.log("SwipeGlassSheet: FULL_BODY_DRAWN; shader=$refracted, texture=${frame != null}, radius=$radius")
-        }
     }
 
-    /** Separate foreground pass: only the rounded refracting lower edge. */
+    /**
+     * Refract the real wallpaper at the MOVING screen coordinates.
+     * The mask translates, while the backdrop remains stationary.
+     */
     override fun draw(canvas: Canvas) {
         val v = owner.get() ?: return
         if (!isVisible || travel <= 0f || bottom <= 0f || width <= 0 || height <= 0) return
         val density = v.resources.displayMetrics.density
         val radius = buildShape(v)
+        val shift = bottom - height
         val save = canvas.save()
         try {
-            canvas.translate(0f, bottom - height)
-            canvas.clipRect(0f, maxOf(0f, height - maxOf(76f * density, radius + 12f * density)),
-                width.toFloat(), height.toFloat())
-            // Keep the actual curved edge visible even without a texture.
-            // A second shader instance avoids mutating the body/pill uniforms.
+            canvas.translate(0f, shift)
+            // Use only an inward curved edge band: never cover the clock or
+            // shortcut centers with a duplicate opaque wallpaper sheet.
+            outside.reset()
+            outside.fillType = Path.FillType.EVEN_ODD
+            outside.addPath(path)
+            val inset = minOf(24f * density, width / 4f)
+            val innerRadius = maxOf(0f, radius - inset)
+            geometryRect.set(inset, -inset, width - inset, height - inset)
+            outside.addRoundRect(geometryRect, innerRadius, innerRadius, Path.Direction.CW)
+            canvas.clipPath(outside)
             val f = frame
             var refracted = false
             if (f != null && !f.bitmap.isRecycled) {
                 v.getLocationOnScreen(location)
                 refracted = Guard.run("SwipeGlassSheet.shader", false) {
                     val r = renderer ?: LiquidGlassRenderer().also { renderer = it }
-                    r.drawDirect(canvas, path, f, f.bitmap, location[0].toFloat(), location[1].toFloat(),
-                        width.toFloat(), height.toFloat(), radii, 0x0AFFFFFF, style, alpha = .76f)
+                    r.drawDirect(canvas, path, f, f.bitmap, location[0].toFloat(),
+                        location[1].toFloat() + shift, width.toFloat(), height.toFloat(),
+                        radii, Color.TRANSPARENT, style, alpha = 1f)
                 }
             }
             if (!refracted) {
+                // Deliberately modest cosmetic fallback; never report this
+                // as real optical refraction.
                 paint.style = Paint.Style.FILL
                 paint.color = 0x18FFFFFF
                 canvas.drawPath(path, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = .75f * density
+                paint.color = 0x66FFFFFF
+                canvas.drawPath(path, paint)
             }
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 1.2f * density
-            paint.color = 0xB0FFFFFF.toInt()
-            canvas.drawPath(path, paint)
-            if (!logged) {
-                logged = true
-                HookEnv.log("SwipeGlassSheet: ROUNDED_EDGE_DRAWN; shader=$refracted")
+            val status = "shader=$refracted texture=${f != null} hardware=${canvas.isHardwareAccelerated}"
+            if (status != lastRenderStatus) {
+                lastRenderStatus = status
+                HookEnv.log("SwipeGlassSheet: $status")
             }
         } finally { canvas.restoreToCount(save) }
     }
@@ -331,6 +312,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         pillRenderer = null
         logged = false
         bodyLogged = false
+        lastRenderStatus = ""
     }
 
     fun release() { reset(); clearWallpaper() }
