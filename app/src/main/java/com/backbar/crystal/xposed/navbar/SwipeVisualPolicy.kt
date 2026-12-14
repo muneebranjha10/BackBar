@@ -1,0 +1,22 @@
+package com.backbar.crystal.xposed.navbar
+
+/** Pure visual policy. Never consumes or alters a native MotionEvent. */
+internal object SwipeVisualPolicy {
+    private fun smooth(t: Float): Float {
+        val x = t.coerceIn(0f, 1f)
+        return x*x*(3f - 2f*x)
+    }
+
+    fun appearance(distance: Float, density: Float): Float =
+        if (!distance.isFinite() || !density.isFinite() || density <= 0f) 0f
+        else smooth(distance / (12f*density))
+
+    fun textureOpacity(ageMs: Long): Float =
+        1f - smooth((ageMs.coerceAtLeast(0L) - 200L) / 300f)
+
+    // Nested child cancellation is not a cancellation of the originating
+    // window's gesture. Ignore foreign cancellations and stale gestures.
+    fun acceptEvent(down: Long, origin: String, eventDown: Long,
+        source: String, cancel: Boolean): Boolean =
+        down == eventDown && (!cancel || origin == source)
+}

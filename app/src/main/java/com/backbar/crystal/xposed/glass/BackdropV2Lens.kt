@@ -29,9 +29,10 @@ internal class BackdropV2Lens {
 
     fun draw(canvas: Canvas, clip: Path, frame: BackdropFrame, screenX: Float, screenY: Float,
         width: Float, height: Float, radii: FloatArray, lensHeight: Float, amount: Float,
-        continuousEdge: Boolean = false, fast: Boolean = false): Boolean {
+        continuousEdge: Boolean = false, fast: Boolean = false, opacity: Float = 1f): Boolean {
         if (!canvas.isHardwareAccelerated || frame.bitmap.isRecycled || frame.screenRect.isEmpty ||
-            width <= 0f || height <= 0f || lensHeight <= 0f || amount <= 0f) return false
+            width <= 0f || height <= 0f || lensHeight <= 0f || amount <= 0f || !opacity.isFinite()) return false
+        if (opacity <= 0f) return true
         val content = texture?.takeIf { bitmap === frame.bitmap } ?: BitmapShader(
             frame.bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP
         ).apply { filterMode = BitmapShader.FILTER_MODE_LINEAR }.also {
@@ -54,11 +55,27 @@ internal class BackdropV2Lens {
         lens.setFloatUniform("continuousEdge", if (continuousEdge) 1f else 0f)
         lens.setFloatUniform("fastMode", if (fast) 1f else 0f)
         paint.shader = lens
+        paint.alpha = (opacity.coerceIn(0f, 1f) * 255f).toInt()
         canvas.drawPath(clip, paint)
         return true
     }
 
+    // Drop references to the user's texture without recompiling the shader
+    // on every lock/unlock transition. A transparent placeholder is never
+    // used as a claim of successful refraction.
+    fun clearTexture() {
+        if (bitmap == null) return
+        lens.setInputShader("content", emptyTexture)
+        bitmap = null
+        texture = null
+        paint.shader = null
+    }
+
     private companion object {
+        val emptyTexture by lazy {
+            BitmapShader(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888),
+                Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        }
         const val SOURCE = """
 uniform shader content;
 uniform float2 size;

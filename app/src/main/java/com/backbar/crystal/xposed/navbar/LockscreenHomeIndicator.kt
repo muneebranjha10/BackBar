@@ -52,7 +52,7 @@ internal object LockscreenHomeIndicator {
     private var navigationMode = -1
     private val displaySize = Point()
     private data class Swipe(val pointer: Int, val x: Float, val y: Float,
-        val density: Float, val slop: Float)
+        val density: Float, val slop: Float, val source: String, val downTime: Long)
     private var swipe: Swipe? = null
     private var travel = 0f
     private var baseTop = 0f
@@ -212,9 +212,11 @@ internal object LockscreenHomeIndicator {
         val root = rootRef?.get() ?: return
         val indicator = pill ?: return
         fun hide(reason: String) {
-            resetMotion()
-            sheet?.clearWallpaper()
-            if (indicator.isVisible) indicator.setVisible(false, false)
+            if (indicator.isVisible || swipe != null || travel > 0f || settle != null || finishing) {
+                resetMotion()
+                sheet?.clearWallpaper()
+                indicator.setVisible(false, false)
+            }
             report(reason)
         }
         if (!GlassConfig.enabled || !ModulePrefs.boolean(PrefKeys.IOS_NAV_BAR, false)) {
@@ -285,7 +287,8 @@ internal object LockscreenHomeIndicator {
             indicator.invalidateSelf()
         }
         if (!indicator.isVisible) indicator.setVisible(true, false)
-        report("VISIBLE: " + width + "x" + height + " at " + left + "," + top)
+        if (lastReason.startsWith("Hidden:") || lastReason.isEmpty())
+            report("VISIBLE: " + width + "x" + height + " at " + left + "," + top)
     }
 
     /**
@@ -305,6 +308,10 @@ internal object LockscreenHomeIndicator {
             resetMotion()
             return
         }
+        val active = swipe
+        if (event.actionMasked != MotionEvent.ACTION_DOWN && active != null &&
+            !SwipeVisualPolicy.acceptEvent(active.downTime, active.source, event.downTime, source,
+                event.actionMasked == MotionEvent.ACTION_CANCEL)) return
         if (!touchEvents.accept(event.downTime, event.eventTime, event.action, event.pointerCount))
             return
         when (event.actionMasked) {
@@ -324,7 +331,7 @@ internal object LockscreenHomeIndicator {
                 moveLogged = false
                 Log.i(TAG, "Swipe DOWN accepted: source=$source y=${event.rawY} bottom=$screenBottom")
                 swipe = Swipe(event.getPointerId(0), event.rawX, event.rawY, density,
-                    ViewConfiguration.get(root.context).scaledTouchSlop.toFloat())
+                    ViewConfiguration.get(root.context).scaledTouchSlop.toFloat(), source, event.downTime)
             }
             MotionEvent.ACTION_MOVE -> {
                 val start = swipe ?: return
@@ -381,15 +388,14 @@ internal object LockscreenHomeIndicator {
         // unlock. Give native dispatch the current event, then settle only
         // if keyguard is still showing. No authentication or input delay.
         finishing = true
-        contentMotion.restore()
         val epoch = ++releaseEpoch
-        rootRef?.get()?.postDelayed({
-            if (epoch != releaseEpoch || !finishing) return@postDelayed
+        rootRef?.get()?.post {
+            if (epoch != releaseEpoch || !finishing) return@post
             update()
             if (epoch == releaseEpoch && finishing && pill?.isVisible == true) {
                 springHome()
             }
-        }, 120L)
+        }
     }
 
     private fun springHome() {
