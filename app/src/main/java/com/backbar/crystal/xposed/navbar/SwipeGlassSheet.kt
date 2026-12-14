@@ -51,6 +51,8 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
     private var liveEpoch = 0
     private var liveSeenThisGesture = false
     private val outside = Path()
+    private val bodyContour = Path()
+    private val fallbackContour = Path()
     private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val geometryRect = RectF()
     private var bodyLogged = false
@@ -210,7 +212,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         radii.fill(radius)
         pathRadii.fill(radius)
         path.reset()
-        path.addRoundRect(rect, pathRadii, Path.Direction.CW)
+        SwipeCornerProfile.path(path, rect, radius)
         return radius
     }
 
@@ -227,9 +229,11 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         outside.fillType = Path.FillType.EVEN_ODD
         outside.addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW)
         geometryRect.set(0f, bottom - height, width.toFloat(), bottom)
-        outside.addRoundRect(geometryRect, radius, radius, Path.Direction.CW)
+        val contour = bodyContour
+        SwipeCornerProfile.path(contour, geometryRect, radius)
+        outside.addPath(contour)
         bodyPaint.style = Paint.Style.FILL
-        bodyPaint.color = 0x24000000
+        bodyPaint.color = 0x16000000
         canvas.drawPath(outside, bodyPaint)
     }
 
@@ -246,18 +250,10 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         val save = canvas.save()
         try {
             canvas.translate(0f, shift)
-            // Use only an inward curved edge band: never cover the clock or
-            // shortcut centers with a duplicate opaque wallpaper sheet.
-            outside.reset()
-            outside.fillType = Path.FillType.EVEN_ODD
-            outside.addPath(path)
-            val inset = minOf(14f * density, width / 4f)
-            val innerRadius = maxOf(0f, radius - inset)
-            geometryRect.set(inset, -inset, width - inset, height - inset)
-            outside.addRoundRect(geometryRect, innerRadius, innerRadius, Path.Direction.CW)
-            canvas.clipPath(outside)
-            // No long side strips: retain only the bottom lens and its corners.
-            canvas.clipRect(0f, maxOf(0f, height - radius - inset), width.toFloat(), height.toFloat())
+            // The shader owns the complete edge mask and feathers both its
+            // depth and side ends. No second inset path or rectangular cut.
+            canvas.clipRect(0f, maxOf(0f, height - radius - 36f * density),
+                width.toFloat(), height.toFloat())
             val f = currentFrame()
             var refracted = false
             if (f != null && !f.bitmap.isRecycled) {
@@ -265,25 +261,23 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 refracted = Guard.run("SwipeGlassSheet.shader", false) {
                     val lens = sheetLens ?: BackdropV2Lens().also { sheetLens = it }
                     lens.draw(canvas, path, f, location[0].toFloat(), location[1] + shift,
-                        width.toFloat(), height.toFloat(), radii, 14f * density, 9f * density)
+                        width.toFloat(), height.toFloat(), radii, 16f * density, 9f * density,
+                        continuousEdge = true)
                 }
             }
             if (!refracted) {
-                // Deliberately modest cosmetic fallback; never report this
-                // as real optical refraction.
-                paint.style = Paint.Style.FILL
-                paint.color = 0x18FFFFFF
-                canvas.drawPath(path, paint)
+                // Without a wallpaper texture, use one feathered highlight
+                // along the same contour. Do not draw a second white border.
                 paint.style = Paint.Style.STROKE
-                paint.strokeWidth = .75f * density
-                paint.color = 0x66FFFFFF
+                paint.strokeWidth = 1.25f * density
+                paint.strokeCap = Paint.Cap.ROUND
+                paint.color = 0x36FFFFFF
+                paint.shader = android.graphics.LinearGradient(0f,
+                    height - radius - 32f * density, 0f, height.toFloat(),
+                    intArrayOf(Color.TRANSPARENT, 0x36FFFFFF, 0x16FFFFFF),
+                    floatArrayOf(0f, .65f, 1f), android.graphics.Shader.TileMode.CLAMP)
                 canvas.drawPath(path, paint)
-            }
-            if (refracted) {
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = .65f * density
-                paint.color = 0x66FFFFFF
-                canvas.drawPath(path, paint)
+                paint.shader = null
             }
             val status = "v2Lens=$refracted texture=${if (f != null && f === liveFrame) "live-wallpaper" else if (f != null) "static-wallpaper" else "none"} hardware=${canvas.isHardwareAccelerated}"
             if (status != lastRenderStatus) {
