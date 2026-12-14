@@ -1,6 +1,7 @@
 package com.backbar.crystal.xposed.navbar
 
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 
@@ -18,7 +19,7 @@ internal class ReferenceFaceGlyph {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
         strokeWidth = 13f
-        color = 0xffa2f1a1.toInt()
+        color = Color.WHITE
     }
 
     init {
