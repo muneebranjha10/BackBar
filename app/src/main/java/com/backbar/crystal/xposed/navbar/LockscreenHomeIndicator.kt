@@ -177,12 +177,12 @@ internal object LockscreenHomeIndicator {
         root.getLocationOnScreen(location)
         val availableBottom = minOf(root.height, displaySize.y - location[1])
         val availableWidth = minOf(displaySize.x, root.width)
-        val box = PillGeometry.calculate(minOf(displaySize.x, displaySize.y),
-            availableWidth, availableBottom, false)
+        val box = PillGeometry.calculateKeyguard(minOf(displaySize.x, displaySize.y),
+            availableWidth, availableBottom)
         if (box == null) { hide("Hidden: window geometry unavailable"); return }
         val width = (box.right - box.left).toInt()
         val height = (box.bottom - box.top).toInt()
-        val margin = availableBottom - box.bottom.toInt()
+        val margin = (availableBottom - box.bottom).toInt()
         val center = displaySize.x / 2 - location[0]
         val left = (center - width / 2).coerceIn(0, (root.width - width).coerceAtLeast(0))
         val bottom = availableBottom - margin
