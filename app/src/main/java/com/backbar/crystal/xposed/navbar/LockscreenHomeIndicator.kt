@@ -45,6 +45,8 @@ internal object LockscreenHomeIndicator {
     private var rootRef: WeakReference<View>? = null
     private var panelRef: WeakReference<Any>? = null
     private var pill: Indicator? = null
+    private var sheet: SwipeGlassSheet? = null
+    private val contentMotion = KeyguardContentMotion()
     private var observer: ViewTreeObserver? = null
     private var lastReason = ""
     private var navigationMode = -1
@@ -165,6 +167,8 @@ internal object LockscreenHomeIndicator {
         rootRef = WeakReference(root)
         navigationMode = readNavigationMode(root)
         pill = Indicator().apply { setVisible(false, false) }
+        sheet = SwipeGlassSheet(root).apply { setVisible(false, false) }
+        root.overlay.add(sheet!!)
         root.overlay.add(pill!!)
         observer = root.viewTreeObserver
         observer?.addOnPreDrawListener(preDraw)
@@ -184,6 +188,8 @@ internal object LockscreenHomeIndicator {
         observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(preDraw)
         observer = null
         pill?.let { rootRef?.get()?.overlay?.remove(it) }
+        sheet?.let { it.release(); rootRef?.get()?.overlay?.remove(it) }
+        sheet = null
         pill = null
         rootRef = null
         lastReason = ""
@@ -201,6 +207,7 @@ internal object LockscreenHomeIndicator {
         val indicator = pill ?: return
         fun hide(reason: String) {
             resetMotion()
+            sheet?.clearWallpaper()
             if (indicator.isVisible) indicator.setVisible(false, false)
             report(reason)
         }
@@ -254,6 +261,10 @@ internal object LockscreenHomeIndicator {
         val offset = travel.coerceIn(0f, baseTop).toInt()
         val movingTop = top - offset
         val movingBottom = bottom - offset
+        sheet?.prepare()
+        sheet?.move(offset.toFloat(), movingBottom.toFloat(), root.width, root.height)
+        if (offset > 0) contentMotion.move(controller, root, offset.toFloat())
+        else contentMotion.restore()
         if (indicator.bounds.left != left || indicator.bounds.top != movingTop ||
             indicator.bounds.right != left + width || indicator.bounds.bottom != movingBottom) {
             indicator.setBounds(left, movingTop, left + width, movingBottom)
@@ -400,6 +411,8 @@ internal object LockscreenHomeIndicator {
         old?.removeAllUpdateListeners()
         old?.cancel()
         travel = 0f
+        contentMotion.restore()
+        sheet?.reset()
     }
 
     private class Indicator : Drawable() {
