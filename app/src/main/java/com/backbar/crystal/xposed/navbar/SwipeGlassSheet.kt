@@ -269,18 +269,59 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         val save = canvas.save()
         try {
             canvas.translate(0f, shift)
+            val f = currentFrame()
+            val appearance = SwipeVisualPolicy.appearance(travel, density)
+            val opacity = appearance * textureOpacity(f)
+            v.getLocationOnScreen(location)
+            val refracted = drawOpticalEdge(canvas, f, location[0].toFloat(),
+                location[1] + shift, radius, density, appearance, opacity)
+            // Drive opacity/geometry on display vsync while the swipe is visible,
+            // not on the much slower wallpaper-copy cadence.
+            v.postInvalidateOnAnimation()
+            recordCadence()
+            val now = android.os.SystemClock.uptimeMillis()
+            if (lastStatusFrame == 0L || now - lastStatusFrame >= 250L) {
+            lastStatusFrame = now
+            val status = "fast=$fast v2Lens=$refracted texture=${if (f != null && f === liveFrame) "live-wallpaper" else if (f != null) "static-wallpaper" else "none"} hardware=${canvas.isHardwareAccelerated}"
+            if (status != lastRenderStatus) {
+                lastRenderStatus = status
+                Log.i("LiquidBarSwipeGlass", status)
+            }
+            }
+        } finally { canvas.restoreToCount(save) }
+    }
+
+    /**
+     * Home's cover supplies its own unlocked launcher texture and already
+     * translated canvas. No lock wallpaper loading, SystemUI state, gesture
+     * handling or invalidation loop runs on this path.
+     */
+    fun drawCoverEdge(canvas: Canvas, backdrop: BackdropFrame?, shift: Float,
+        w: Int, h: Int, appearance: Float): Boolean {
+        val v=owner.get() ?: return false
+        if(w<=0 || h<=0 || !shift.isFinite() || !appearance.isFinite() || appearance<=0f) return false
+        width=w; height=h
+        fast=(v.display?.refreshRate ?: 60f)>90f
+        val radius=buildShape(v)
+        val alpha=appearance.coerceIn(0f,1f)
+        val save=canvas.save()
+        return try {
+            drawOpticalEdge(canvas,backdrop,0f,shift,radius,
+                v.resources.displayMetrics.density,alpha,if(backdrop!=null) alpha else 0f)
+        } finally {canvas.restoreToCount(save)}
+    }
+
+    private fun drawOpticalEdge(canvas:Canvas, f:BackdropFrame?, sampleX:Float,
+        sampleY:Float,radius:Float,density:Float,appearance:Float,opacity:Float):Boolean {
             // The shader owns the complete edge mask and feathers both its
             // depth and side ends. No second inset path or rectangular cut.
             canvas.clipRect(0f, maxOf(0f, height - radius - 76f * density),
                 width.toFloat(), height.toFloat())
-            val f = currentFrame()
-            val opacity = SwipeVisualPolicy.appearance(travel, density) * textureOpacity(f)
             var refracted = false
             if (f != null && !f.bitmap.isRecycled && opacity > 0f) {
-                v.getLocationOnScreen(location)
                 refracted = Guard.run("SwipeGlassSheet.shader", false) {
                     val lens = sheetLens ?: BackdropV2Lens().also { sheetLens = it }
-                    lens.draw(canvas, path, f, location[0].toFloat(), location[1] + shift,
+                    lens.draw(canvas, path, f, sampleX, sampleY,
                         width.toFloat(), height.toFloat(), radii, 34f * density, 23f * density,
                         continuousEdge = true, fast = fast, opacity = opacity)
                 }
@@ -298,26 +339,14 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                     floatArrayOf(0f, .65f, 1f), android.graphics.Shader.TileMode.CLAMP).also {
                         fallbackGradient = it
                     }
-                paint.alpha = (255f * SwipeVisualPolicy.appearance(travel, density) *
+                paint.alpha = (255f * appearance *
                     (if (refracted) 1f - opacity else 1f)).toInt().coerceIn(0,255)
                 canvas.drawPath(path, paint)
                 paint.shader = null
                 paint.alpha = 255
             }
-            // Drive opacity/geometry on display vsync while the swipe is visible,
-            // not on the much slower wallpaper-copy cadence.
-            v.postInvalidateOnAnimation()
-            recordCadence()
-            val now = android.os.SystemClock.uptimeMillis()
-            if (lastStatusFrame == 0L || now - lastStatusFrame >= 250L) {
-            lastStatusFrame = now
-            val status = "fast=$fast v2Lens=$refracted texture=${if (f != null && f === liveFrame) "live-wallpaper" else if (f != null) "static-wallpaper" else "none"} hardware=${canvas.isHardwareAccelerated}"
-            if (status != lastRenderStatus) {
-                lastRenderStatus = status
-                Log.i("LiquidBarSwipeGlass", status)
-            }
-            }
-        } finally { canvas.restoreToCount(save) }
+
+        return refracted
     }
 
     /** Use the same real backdrop shader on the indicator, not a solid-white fill. */
@@ -325,22 +354,36 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         val v = owner.get() ?: return false
         val f = currentFrame() ?: return false
         if (f.bitmap.isRecycled || bounds.isEmpty || !canvas.isHardwareAccelerated || textureOpacity(f) <= 0f) return false
+        v.getLocationOnScreen(location)
+        return drawOpticalPill(canvas,bounds,f,location[0]+bounds.left,
+            location[1]+bounds.top,v.resources.displayMetrics.density,textureOpacity(f))
+    }
+
+    fun drawCoverPill(canvas:Canvas,bounds:RectF,backdrop:BackdropFrame?,sampleY:Float):Boolean {
+        val v=owner.get() ?: return false
+        val f=backdrop ?: return false
+        if(f.bitmap.isRecycled || bounds.isEmpty || !canvas.isHardwareAccelerated) return false
+        fast=(v.display?.refreshRate ?: 60f)>90f
+        return drawOpticalPill(canvas,bounds,f,bounds.left,sampleY,
+            v.resources.displayMetrics.density,1f)
+    }
+
+    private fun drawOpticalPill(canvas:Canvas,bounds:RectF,f:BackdropFrame,
+        sampleX:Float,sampleY:Float,density:Float,opacity:Float):Boolean {
         val w = bounds.width()
         val h = bounds.height()
         val radius = h / 2f
         pillPath.reset()
         pillPath.addRoundRect(0f, 0f, w, h, radius, radius, Path.Direction.CW)
         pillRadii.fill(radius)
-        v.getLocationOnScreen(location)
         val saved = canvas.save()
         return try {
             canvas.translate(bounds.left, bounds.top)
             Guard.run("SwipeGlassSheet.pill", false) {
                 val lens = pillLens ?: BackdropV2Lens().also { pillLens = it }
-                lens.draw(canvas, pillPath, f, location[0] + bounds.left,
-                    location[1] + bounds.top, w, h, pillRadii, minOf(h / 2f, 10f * v.resources.displayMetrics.density),
-                    minOf(h * .30f, 4f * v.resources.displayMetrics.density), fast = fast,
-                    opacity = textureOpacity(f))
+                lens.draw(canvas, pillPath, f, sampleX, sampleY, w, h, pillRadii,
+                    minOf(h / 2f, 10f * density), minOf(h * .30f, 4f * density),
+                    fast = fast, opacity = opacity)
             }.also { ok ->
                 if (ok) {
                     pillPaint.style = Paint.Style.STROKE
@@ -441,7 +484,11 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         lastRenderStatus = ""
     }
 
-    fun release() { reset(); clearWallpaper(); sheetLens = null; pillLens = null }
+    fun release() {
+        reset(); clearWallpaper()
+        Guard.run("SwipeGlassSheet.releaseOptics",Unit) { sheetLens?.clearTexture(); pillLens?.clearTexture() }
+        sheetLens=null;pillLens=null
+    }
 
     override fun setAlpha(alpha: Int) = Unit
     override fun setColorFilter(colorFilter: ColorFilter?) = Unit

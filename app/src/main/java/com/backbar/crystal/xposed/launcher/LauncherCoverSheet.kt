@@ -39,8 +39,11 @@ import android.window.OnBackInvokedDispatcher
 import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.data.source.PrefsContract
 import com.backbar.crystal.xposed.glass.BackdropFrame
-import com.backbar.crystal.xposed.glass.BackdropV2Lens
 import com.backbar.crystal.xposed.navbar.PillGeometry
+import com.backbar.crystal.xposed.navbar.SwipeGlassSheet
+import com.backbar.crystal.xposed.navbar.SwipeSheetGeometry
+import com.backbar.crystal.xposed.navbar.SwipeCornerProfile
+import android.view.RoundedCorner
 import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.call
@@ -661,21 +664,17 @@ internal object LauncherCoverSheet {
         private val w = root.width
         private val h = root.height
         private val d = root.resources.displayMetrics.density
-        private val radius = minOf(42f*d,w*.5f,h*.5f)
-        private val shape = Path().apply { addRoundRect(RectF(0f,0f,w.toFloat(),h.toFloat()),floatArrayOf(0f,0f,0f,0f,radius,radius,radius,radius),Path.Direction.CW) }
-        private val radii = floatArrayOf(0f,0f,radius,radius)
+        private val radius = SwipeSheetGeometry.radius(w.toFloat(),h.toFloat(),d,
+            root.rootWindowInsets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius?.toFloat() ?: 0f)
+        private val shape = Path().apply { SwipeCornerProfile.path(this,RectF(0f,0f,w.toFloat(),h.toFloat()),radius) }
+        private val swipeGlass = SwipeGlassSheet(root)
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val xy = IntArray(2)
         private var frame = image?.let { BackdropFrame(it,Rect(0,0,w,h),it.width.toFloat()/w) }
-        private var lens: BackdropV2Lens? = null
         private var body: RenderNode? = null
         private var lockFrame: BackdropFrame? = null
-        private var pillLens: BackdropV2Lens? = null
-        private val pillPath = Path()
-        private val pillRadii = FloatArray(4)
         private val pillRect = RectF()
         private val nativeClockRect = RectF()
-        private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val pillBox = PillGeometry.calculateKeyguard(w,w,h)
         private val showPill = ModulePrefs.boolean(PrefKeys.IOS_NAV_BAR,false) && runCatching {
@@ -739,28 +738,18 @@ internal object LauncherCoverSheet {
             if(!showPill) return
             val box=pillBox ?: return
             pillRect.set(box.left,box.top,box.right,box.bottom)
-            val pw=pillRect.width();val ph=pillRect.height();val pr=ph*.5f
             val useLock=wallpaperAlpha>=.98f && lockFrame!=null
             val texture=if(useLock) lockFrame else frame
             val textureY=if(useLock) pillRect.top else pillRect.top+shift
-            val save=canvas.save()
-            try {
-                canvas.translate(pillRect.left,pillRect.top)
-                pillPath.rewind();pillPath.addRoundRect(0f,0f,pw,ph,pr,pr,Path.Direction.CW)
-                pillRadii.fill(pr)
-                val glass=texture!=null && Guard.run("$TAG.pill",false) {
-                    val shader=pillLens ?: BackdropV2Lens().also { pillLens=it }
-                    shader.draw(canvas,pillPath,texture,pillRect.left,textureY,pw,ph,
-                        pillRadii,pr,ph*.22f,fast=true,credentialCapsule=true,dispersionOverride=.035f)
-                }
-                pillPaint.style=Paint.Style.FILL
-                pillPaint.color=if(glass) 0x38FFFFFF else Color.WHITE
-                canvas.drawPath(pillPath,pillPaint)
-                if(glass) {
-                    pillPaint.style=Paint.Style.STROKE; pillPaint.strokeWidth=maxOf(1f,ph*.08f)
-                    pillPaint.color=0xA0FFFFFF.toInt(); canvas.drawPath(pillPath,pillPaint)
-                }
-            } finally { canvas.restoreToCount(save) }
+            if(!swipeGlass.drawCoverPill(canvas,pillRect,texture,textureY)) {
+                val pr=pillRect.height()*.5f
+                pillPaint.style=Paint.Style.FILL; pillPaint.color=Color.WHITE
+                canvas.drawRoundRect(pillRect,pr,pr,pillPaint)
+                pillPaint.style=Paint.Style.STROKE
+                pillPaint.strokeWidth=maxOf(1f,pillRect.height()*.08f)
+                pillPaint.color=0x66000000
+                canvas.drawRoundRect(pillRect,pr,pr,pillPaint)
+            }
         }
         private fun updateClock(v: View) {
             val now = System.currentTimeMillis()
@@ -831,28 +820,7 @@ internal object LauncherCoverSheet {
                 } finally { canvas.restoreToCount(inside) }
                 val f = frame
                 val opacity = CoverSheetMotion.edgeOpacity(fraction,if(body!=null)wallpaperAlpha else 0f)
-                val drawn = f != null && opacity > 0f && canvas.isHardwareAccelerated &&
-                    Guard.run("$TAG.lens",false) {
-                        val l = lens ?: BackdropV2Lens().also { lens = it }
-                        // Texture uses launcher-local coordinates. Translate
-                        // only the glass geometry, not the underlying icons.
-                        l.draw(canvas,shape,f,0f,shift,w.toFloat(),h.toFloat(),radii,
-                            32f*d,7f*d,continuousEdge=true,
-                            fast=(v.display?.refreshRate ?: 60f)>90f,opacity=opacity,
-                            dispersionOverride=.012f,clearCover=true)
-                    }
-                // No separate opaque white stripe. The shader supplies
-                // the optical rim. A subtle outline is only the no-texture fallback.
-                if (!drawn && opacity>0f) {
-                    val clip=canvas.save()
-                    try {
-                        canvas.clipRect(0f,h-radius-12f*d,w.toFloat(),h.toFloat())
-                        edgePaint.style=Paint.Style.STROKE
-                        edgePaint.strokeWidth=.7f*d
-                        edgePaint.color=Color.argb((45f*opacity).toInt(),255,255,255)
-                        canvas.drawPath(shape,edgePaint)
-                    } finally {canvas.restoreToCount(clip)}
-                }
+                val drawn=swipeGlass.drawCoverEdge(canvas,f,shift,w,h,opacity)
                 drawMovingPill(canvas,shift)
                 if (!reported || glassStatus != drawn) {
                     reported = true; glassStatus = drawn
@@ -862,10 +830,8 @@ internal object LauncherCoverSheet {
         }
         fun release() {
             body?.discardDisplayList(); body = null
-            Guard.run("$TAG.release",Unit) { lens?.clearTexture() }
-            lens = null; frame = null
-            Guard.run("$TAG.pillRelease",Unit) { pillLens?.clearTexture() }
-            pillLens=null;lockFrame=null
+            swipeGlass.release()
+            frame=null;lockFrame=null
         }
         override fun setAlpha(alpha: Int) = Unit
         override fun setColorFilter(colorFilter: ColorFilter?) = Unit
