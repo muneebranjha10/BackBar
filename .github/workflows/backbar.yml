@@ -3,7 +3,7 @@ run-name: LiquidBar APK · ${{ github.sha }}
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, fix/notification-glass-stability]
     paths:
       - '.github/workflows/backbar.yml'
       - 'app/**'
