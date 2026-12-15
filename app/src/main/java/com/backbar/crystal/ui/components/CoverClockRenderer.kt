@@ -15,6 +15,8 @@ import java.util.Locale
 /** Same live clock typography for the editor preview and the moving cover.
  * Draws only time/date, never reads or modifies keyguard state. */
 internal class CoverClockRenderer {
+    var lastBottom = 0f
+        private set
     private val timePaint=Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign=Paint.Align.CENTER }
     private val datePaint=Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign=Paint.Align.CENTER
@@ -85,6 +87,7 @@ internal class CoverClockRenderer {
         val dateHeight=if(showDate) datePaint.descent()-datePaint.ascent()+w*.018f else 0f
         val total=dateHeight+line*(if(stacked) 2f else 1f)
         val top=(h*design.position/100f).coerceIn(0f,maxOf(0f,h-total-w*.06f))
+        lastBottom = top + total
         if(showDate) canvas.drawText(date,w*.5f,top-datePaint.ascent(),datePaint)
         val baseline=top+dateHeight-timePaint.ascent()
         if(stacked) {

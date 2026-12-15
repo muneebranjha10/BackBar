@@ -16,6 +16,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import android.content.Intent
+import android.content.ComponentName
+import android.provider.Settings
+import com.backbar.crystal.data.source.CoverNotificationListener
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -67,7 +70,12 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         dismissButton = { TextButton(onClick = { presetDialog = false }) { Text("Cancel") } }
     )
     var hasPinWallpaper by remember { mutableStateOf(PinWallpaperAsset.exists(context)) }
-    LifecycleResumeEffect(viewModel) { viewModel.onResume(); onPauseOrDispose { } }
+    var access by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onResume()
+        access = runCatching { CoverNotificationListener.granted(context) }.getOrDefault(false)
+        onPauseOrDispose { }
+    }
     val enabled = state.settings.isOn(GlassToggle.ENABLED)
     val active = state.status.frameworkActive && !state.status.safeMode
     PageScaffold(title = "LiquidBar") {
@@ -147,9 +155,34 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         }
         item(key = "ios_notification_center") {
             RootedMenuRow("iOS Notification Center",
-                "Reference glass cards · lock screen and native notification shade",
+                "Reflective glass cards on the lock screen and notification shade",
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.IOS_NOTIFICATION_CENTER), enabled,
                 { viewModel.onToggle(GlassToggle.IOS_NOTIFICATION_CENTER, it) })
+        }
+        if (state.settings.isOn(GlassToggle.IOS_NOTIFICATION_CENTER)) {
+            item(key = "stack_notifications") {
+                RootedMenuRow("Stack notifications", "Tap the lock screen stack to expand. Also works on Liquid Glass slide.",
+                    R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS), enabled,
+                    { viewModel.onToggle(GlassToggle.STACK_NOTIFICATIONS, it) })
+            }
+        }
+        if (access || (state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS) &&
+                state.settings.isOn(GlassToggle.IOS_NOTIFICATION_CENTER) &&
+                state.settings.isOn(GlassToggle.HOME_COVER_GLASS))) {
+            item(key = "cover_notification_access") {
+                RootedMenuRow(if (access) "Manage Home notification access" else "Allow notifications on Home",
+                    "Optional Android notification access. The unlocked slide shares app names and public previews with One UI Home. Private messages stay hidden.",
+                    R.drawable.ic_section_notifications, onOpen = {
+                        val service = ComponentName(context, CoverNotificationListener::class.java)
+                        val detail = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                            .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, service.flattenToString())
+                        runCatching { context.startActivity(detail) }.recoverCatching {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        }.onFailure {
+                            Toast.makeText(context, "Open Notification access in Android Settings", Toast.LENGTH_LONG).show()
+                        }
+                    })
+            }
         }
         item(key = "fluid_unlock") {
             RootedMenuRow("Fluid unlock animation", "Home icon fly-in after native unlock · One UI Home scope required",

@@ -2,12 +2,8 @@ package com.backbar.crystal.xposed.systemui
 
 import android.app.ActivityManager
 import android.graphics.Canvas
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
@@ -23,6 +19,7 @@ import com.backbar.crystal.xposed.hook.field
 import com.backbar.crystal.xposed.hook.findMethod
 import com.backbar.crystal.xposed.hook.intercept
 import com.backbar.crystal.xposed.hook.proceedWithArgs
+import com.backbar.crystal.xposed.notifications.GlassNotificationCard
 import java.util.WeakHashMap
 
 /**
@@ -35,48 +32,13 @@ internal object IosNotificationCards {
     private const val ACTIVATABLE = "com.android.systemui.statusbar.notification.row.ActivatableNotificationView"
     private const val ROW = "com.android.systemui.statusbar.notification.row.ExpandableNotificationRow"
     private val main = Handler(Looper.getMainLooper())
-    private val cards = WeakHashMap<View, Card?>()
+    private val cards = WeakHashMap<View, GlassNotificationCard?>()
     private val spring = Interpolator { NotificationSpring.progress(it) }
     private val xy = IntArray(2)
     private var sharedLens: BackdropV2Lens? = null
     private var lensFailed = false
     private var firstMaterial = true
     private var firstLens = true
-
-    private class Card {
-        val path = Path()
-        val bounds = RectF()
-        val radii = FloatArray(4)
-        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-        private var density = 0f
-
-        fun geometry(rect: Rect, radius: Float, d: Float) {
-            if (bounds.left == rect.left.toFloat() && bounds.top == rect.top.toFloat() &&
-                bounds.right == rect.right.toFloat() && bounds.bottom == rect.bottom.toFloat() &&
-                radii[0] == radius && density == d) return
-            bounds.set(rect)
-            density = d
-            radii.fill(radius)
-            path.rewind()
-            path.addRoundRect(0f, 0f, bounds.width(), bounds.height(), radius, radius, Path.Direction.CW)
-            // Keep the glass visible over the native shade even without a matching wallpaper.
-            fill.shader = LinearGradient(0f, 0f, 0f, bounds.height(),
-                intArrayOf(0x32FFFFFF, 0x129D9D9D, 0x08000000, 0x18FFFFFF),
-                floatArrayOf(0f, .24f, .82f, 1f), Shader.TileMode.CLAMP)
-            edge.strokeWidth = IosNotificationGeometry.EDGE_LIT * d
-            edge.shader = LinearGradient(0f, 0f, bounds.width(), bounds.height(),
-                intArrayOf(0x72FFFFFF, 0x18FFFFFF, 0x0CFFFFFF, 0x42FFFFFF),
-                floatArrayOf(0f, .28f, .75f, 1f), Shader.TileMode.CLAMP)
-        }
-
-        fun draw(c: Canvas, alpha: Int) {
-            fill.alpha = alpha
-            edge.alpha = (alpha * .86f).toInt()
-            c.drawPath(path, fill)
-            c.drawPath(path, edge)
-        }
-    }
 
     private fun active() = GlassConfig.enabled && GlassConfig.iosNotificationCenter && !DozeTracker.isDozing
 
@@ -143,6 +105,7 @@ internal object IosNotificationCards {
                 (v.field("mClipBottomAmount") as? Number)?.toInt() ?: 0)) return
 
         val locked = v.field("mOnKeyguard") == true || row.field("mOnKeyguard") == true
+        if (locked) LockNotificationStack.observe(row)
         val alpha = ((v.field("mDrawableAlpha") as? Number)?.toInt()?.takeIf { it >= 0 }
             ?: stock.alpha).coerceIn(0, 255)
         val grouped = row.call("isChildInGroup") == true || row.call("isGroupExpanded") == true ||
@@ -156,8 +119,9 @@ internal object IosNotificationCards {
         val d = v.resources.displayMetrics.density
         val radius = IosNotificationGeometry.radius(rect.width().toFloat(), rect.height().toFloat(), d)
         if (radius <= 0f) return
-        val card = cards[v] ?: Card().also { cards[v] = it }
-        card.geometry(rect, radius, d)
+        val card = cards[v] ?: GlassNotificationCard().also { cards[v] = it }
+        card.geometry(rect.left.toFloat(), rect.top.toFloat(), rect.width().toFloat(),
+            rect.height().toFloat(), radius, d)
         val save = c.save()
         try {
             c.translate(card.bounds.left, card.bounds.top)
@@ -167,12 +131,13 @@ internal object IosNotificationCards {
                 HookEnv.log("$TAG: native background glass rendered")
             }
             if (!lensFailed) drawOptics(c, v, card, locked, alpha, d)
+            card.reflect(c, alpha)
         } finally {
             c.restoreToCount(save)
         }
     }
 
-    private fun drawOptics(c: Canvas, v: View, card: Card, locked: Boolean, alpha: Int, d: Float) {
+    private fun drawOptics(c: Canvas, v: View, card: GlassNotificationCard, locked: Boolean, alpha: Int, d: Float) {
         try {
             val frame = (if (locked) lockFrame(v) else AppShadeCover.visibleWallpaperFrame(v)) ?: return
             val b = card.bounds
@@ -250,6 +215,7 @@ internal object IosNotificationCards {
 
     private val redraw = Runnable {
         Guard.run("$TAG.refresh", Unit) {
+            LockNotificationStack.refresh()
             cachedFrame = null
             lockFrameTime = -1L
             if (!active()) sharedLens = null

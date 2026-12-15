@@ -4,6 +4,7 @@ import android.net.Uri
 
 object PrefsContract {
     const val AUTHORITY = "com.backbar.crystal.prefs"
+    const val METHOD_COVER_STACK = "read_cover_stack"
     const val METHOD_READ = "read"
     const val EXTRA_VALUES = "values"
     const val EXTRA_REMOVED = "removed"

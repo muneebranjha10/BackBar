@@ -1,0 +1,70 @@
+package com.backbar.crystal.xposed.notifications
+
+import com.backbar.crystal.data.mapper.GlassPrefMapper
+import com.backbar.crystal.data.mapper.SyncedPrefKeys
+import com.backbar.crystal.data.source.PrefKeys
+import com.backbar.crystal.domain.model.GlassToggle
+import com.backbar.crystal.xposed.systemui.NotificationSpring
+import org.junit.Assert.*
+import org.junit.Test
+
+class StackGeometryTest {
+    @Test fun stackIsOptInAndSyncedToBothHosts() {
+        assertFalse(GlassPrefMapper.default(GlassToggle.STACK_NOTIFICATIONS))
+        assertEquals(PrefKeys.STACK_NOTIFICATIONS, GlassPrefMapper.key(GlassToggle.STACK_NOTIFICATIONS))
+        assertTrue(SyncedPrefKeys.all.contains(PrefKeys.STACK_NOTIFICATIONS))
+        assertNotEquals(PrefKeys.IOS_NOTIFICATION_CENTER, PrefKeys.STACK_NOTIFICATIONS)
+    }
+
+    @Test fun twoRearPeeksSurviveUnequalHeights() {
+        val heights = listOf(201, 380, 164, 244, 195)
+        var previousBottom = 0f
+        for ((i, h) in heights.withIndex()) {
+            val y = StackGeometry.top(i, 201f, h.toFloat(), 500f, 0f, 3f, 0f)
+            val cut = StackGeometry.reveal(i, y, previousBottom, h)
+            assertEquals(listOf(201, 21, 21, 0, 0)[i], h - cut)
+            previousBottom = y + h
+        }
+        assertEquals(743f, previousBottom, 0f)
+    }
+
+    @Test fun nativeGeometryIsRestoredAtSpringEnd() {
+        val heights = listOf(75, 154, 69, 112)
+        val tops = listOf(8f, 91f, 253f, 330f)
+        var lastWidth = 0f
+        for (step in 0..100) {
+            val progress = NotificationSpring.progress(step / 100f)
+            var previous = 0f
+            for ((i, h) in heights.withIndex()) {
+                val y = StackGeometry.top(i, 75f, h.toFloat(), 353f, tops[i], 1f, progress)
+                val cut = StackGeometry.reveal(i, y, previous, h)
+                assertTrue(cut in 0..h)
+                assertTrue(y + cut >= previous - .001f)
+                if (step == 100) {
+                    assertEquals(tops[i], y, .001f)
+                    assertEquals(0, cut)
+                    assertEquals(1f, StackGeometry.scale(i, progress), 0f)
+                }
+                previous = y + h
+            }
+            val width = StackGeometry.scale(2, progress)
+            assertTrue(width in lastWidth..1f)
+            lastWidth = width
+        }
+    }
+
+    @Test fun capacityReservesEveryGapAndCapsAtFive() {
+        assertEquals(0, StackGeometry.capacity(151f, 152f, 2f))
+        assertEquals(1, StackGeometry.capacity(319f, 152f, 2f))
+        assertEquals(2, StackGeometry.capacity(320f, 152f, 2f))
+        assertEquals(5, StackGeometry.capacity(6000f, 152f, 2f))
+    }
+
+    @Test fun invalidMetricsKeepNativeRows() {
+        assertEquals(0, StackGeometry.capacity(Float.NaN, 50f, 2f))
+        assertEquals(0, StackGeometry.capacity(100f, 50f, 0f))
+        assertEquals(1f, StackGeometry.scale(2, Float.NaN), 0f)
+        assertEquals(79f, StackGeometry.top(2, 10f, 10f, Float.NaN, 79f, 2f, 0f), 0f)
+        assertEquals(79f, StackGeometry.top(2, 10f, 10f, 37f, 79f, 0f, 0f), 0f)
+    }
+}

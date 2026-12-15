@@ -19,6 +19,20 @@ class PrefsProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (method == PrefsContract.METHOD_COVER_STACK) {
+            val ctx = context ?: return null
+            val uid = Binder.getCallingUid()
+            val launcher = "com.sec.android.app.launcher"
+            if (UserHandle.getUserHandleForUid(uid) != Process.myUserHandle() ||
+                callingPackage != launcher || ctx.packageManager.getPackagesForUid(uid)?.contains(launcher) != true)
+                throw SecurityException("Home stack requires same-user One UI Home")
+            val token = Binder.clearCallingIdentity()
+            return try {
+                CoverNotificationListener.snapshot(ctx, arg?.toLongOrNull())
+            } finally {
+                Binder.restoreCallingIdentity(token)
+            }
+        }
         if(method=="cover_clock_pack_info") {
             val ctx=context ?: return null
             enforceClockPackCaller(ctx)

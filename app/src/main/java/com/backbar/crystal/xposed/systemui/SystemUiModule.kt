@@ -32,6 +32,7 @@ object SystemUiModule {
         "WallpaperSurfaceSource" to WallpaperSurfaceSource::install,
         "HomeCoverStatusBarRoute" to HomeCoverStatusBarRoute::install,
         "AppShadeCover" to AppShadeCover::install,
+        "LockNotificationStack" to LockNotificationStack::install,
         "IosNotificationCards" to IosNotificationCards::install,
         "NativeHomeClock" to NativeHomeClock::install,
         "HomeLockWallpaper" to HomeLockWallpaper::install,
