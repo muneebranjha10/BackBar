@@ -3,7 +3,7 @@ run-name: LiquidBar APK · ${{ github.sha }}
 on:
   workflow_dispatch:
   push:
-    branches: [main, feature/glass-notification-stack]
+    branches: [main, fix/liquidbar-stability-review]
     paths:
       - '.github/workflows/backbar.yml'
       - 'app/**'
@@ -40,6 +40,16 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
+      - name: Android lint
+        run: bash gradlew lintDebug --stacktrace
+      - name: Report Android lint findings
+        if: always()
+        run: |
+          report=app/build/reports/lint-results-debug.txt
+          if [ -f "$report" ]; then
+            grep -E '(Warning|Error): .*\[[a-zA-Z0-9_]+\]$' "$report" || true
+            tail -1 "$report"
+          fi
       - name: Regression tests and APK
         run: bash gradlew testDebugUnitTest assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
