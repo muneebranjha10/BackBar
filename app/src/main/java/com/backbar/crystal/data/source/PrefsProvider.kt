@@ -7,14 +7,45 @@ import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
 import android.os.Process
+import android.os.UserHandle
 import android.os.ParcelFileDescriptor
 import java.io.FileNotFoundException
 
 class PrefsProvider : ContentProvider() {
+    @Volatile private var clockFrame: Bundle? = null
 
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (method == "publish_native_clock" || method == "read_native_clock") {
+            val ctx = context ?: return null
+            val uid = Binder.getCallingUid()
+            val expected = if (method == "publish_native_clock") "com.android.systemui" else "com.sec.android.app.launcher"
+            if (UserHandle.getUserHandleForUid(uid) != Process.myUserHandle() ||
+                callingPackage != expected ||
+                ctx.packageManager.getPackagesForUid(uid)?.contains(expected) != true)
+                throw SecurityException("Clock bridge caller not permitted")
+            if (!PrefsStorage.of(ctx).getBoolean(PrefKeys.HOME_COVER_GLASS,false)) {
+                clockFrame = null
+                return null
+            }
+            if (method == "publish_native_clock") {
+                if (extras == null) { clockFrame = null; return null }
+                val png = extras.getByteArray("png") ?: return null
+                val minute = extras.getLong("minute",-1L)
+                val rect = extras.getFloatArray("rect") ?: return null
+                if (png.size !in 1..450000 || minute != System.currentTimeMillis()/60000L ||
+                    rect.size != 4 || rect.any { !it.isFinite() || it < 0f || it > 1f } ||
+                    rect[2] <= rect[0] || rect[3] <= rect[1]) return null
+                clockFrame = Bundle().apply {
+                    putByteArray("png",png)
+                    putLong("minute",minute)
+                    putFloatArray("rect",rect)
+                }
+                return null
+            }
+            return clockFrame?.takeIf { it.getLong("minute",-1L) == System.currentTimeMillis()/60000L }?.let { Bundle(it) }
+        }
         if (method != PrefsContract.METHOD_READ) return null
         enforceCaller()
         val context = context ?: return null

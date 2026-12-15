@@ -37,6 +37,7 @@ import android.view.animation.DecelerateInterpolator
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import com.backbar.crystal.data.source.PrefKeys
+import com.backbar.crystal.data.source.PrefsContract
 import com.backbar.crystal.xposed.glass.BackdropFrame
 import com.backbar.crystal.xposed.glass.BackdropV2Lens
 import com.backbar.crystal.xposed.hook.Guard
@@ -89,6 +90,47 @@ internal object LauncherCoverSheet {
     }
     private var wallpaper: Bitmap? = null
     private var wallpaperEpoch = 0
+    private data class NativeClock(val image: Bitmap,val rect: FloatArray,val minute: Long)
+    private var nativeClock: NativeClock? = null
+    private var clockBusy = false
+    private var clockGeneration = 0
+    private var clockAttempt = -10000L
+    private val clockWorker = Executors.newSingleThreadExecutor()
+    private val refreshClock = object : Runnable {
+        override fun run() {
+            val a = host?.get() ?: return
+            if (!enabled()) return
+            requestClock(a)
+            main.postDelayed(this,1000L)
+        }
+    }
+    private fun requestClock(a: Activity) {
+        val minute=System.currentTimeMillis()/60000L
+        if (clockBusy || nativeClock?.minute==minute || android.os.SystemClock.uptimeMillis()-clockAttempt<1000L) return
+        clockAttempt=android.os.SystemClock.uptimeMillis()
+        clockBusy=true
+        val token=clockGeneration
+        clockWorker.execute {
+            val result=runCatching {
+                val bundle=a.contentResolver.call(PrefsContract.BASE_URI,"read_native_clock",null,null) ?: return@runCatching null
+                val png=bundle.getByteArray("png") ?: return@runCatching null
+                val rect=bundle.getFloatArray("rect") ?: return@runCatching null
+                val stamp=bundle.getLong("minute",-1L)
+                if (png.size>450000 || rect.size!=4 || stamp!=System.currentTimeMillis()/60000L) return@runCatching null
+                BitmapFactory.decodeByteArray(png,0,png.size)?.let { NativeClock(it,rect,stamp) }
+            }.getOrNull()
+            main.post {
+                clockBusy=false
+                if (token!=clockGeneration || host?.get()!==a || !enabled()) { result?.image?.recycle();return@post }
+                if(result!=null) { nativeClock=result; Log.i(TAG,"Native lockscreen clock ready");cover?.invalidateSelf();a.window.decorView.postInvalidateOnAnimation() }
+            }
+        }
+    }
+    private fun startClock(a: Activity) {
+        main.removeCallbacks(refreshClock)
+        requestClock(a)
+        main.postDelayed(refreshClock,1000L)
+    }
     private val back = OnBackInvokedCallback { closeAnimated() }
     private var backRegistered = false
 
@@ -241,6 +283,7 @@ internal object LauncherCoverSheet {
             if (enabled()) {
                 if (host?.get() !== a) { clear(); host = WeakReference(a) }
                 loadWallpaper(a)
+                startClock(a)
             }
         }
         ModulePrefs.addListener {
@@ -330,6 +373,7 @@ internal object LauncherCoverSheet {
         if (cover != null) return true
         if (!eligible(a)) return false
         val root = a.window.decorView
+        startClock(a)
         val image = captureOwnWindow(root,wallpaper)
         val drawable = Cover(root,image,wallpaper)
         drawable.setBounds(0,0,root.width,root.height)
@@ -430,6 +474,9 @@ internal object LauncherCoverSheet {
         candidate = false; dragging = false; ownedStream = false; receivingDown = false
         wallpaperEpoch++
         wallpaper = null
+        main.removeCallbacks(refreshClock)
+        clockGeneration++
+        nativeClock = null
         host = null
     }
 
@@ -457,7 +504,7 @@ internal object LauncherCoverSheet {
             color = 0xDFFFFFFF.toInt()
             typeface = Typeface.create("sans-serif-condensed",Typeface.BOLD)
             textAlign = Paint.Align.CENTER
-            textSize = w*.43f
+            textSize = 52f*d
         }
         private val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE; textAlign = Paint.Align.CENTER; textSize = 17f*d
@@ -522,14 +569,18 @@ internal object LauncherCoverSheet {
                         finally { canvas.restoreToCount(c) }
                     } else canvas.drawRect(0f,0f,w.toFloat(),h.toFloat(),fallbackBody)
                     canvas.drawColor(0x12000000)
-                    canvas.drawText(date,w*.5f,84f*d,datePaint)
-                    val clockTop = 96f*d
-                    val clockSave = canvas.save()
-                    try {
-                        canvas.translate(0f,clockTop)
-                        canvas.scale(1f,1.20f)
-                        canvas.drawText(clock,w*.5f,-clockPaint.ascent(),clockPaint)
-                    } finally { canvas.restoreToCount(clockSave) }
+                    val native=nativeClock?.takeIf { it.minute==System.currentTimeMillis()/60000L && !it.image.isRecycled }
+                    if (native!=null) {
+                        val r=native.rect
+                        val dest=RectF(r[0]*w,r[1]*h,r[2]*w,r[3]*h)
+                        paint.color=Color.WHITE;paint.style=Paint.Style.FILL;paint.isFilterBitmap=true
+                        canvas.drawBitmap(native.image,null,dest,paint)
+                    } else {
+                        // No invented stretched clock and no stale time. Plain
+                        // current time until a native clock frame is available.
+                        canvas.drawText(date,w*.5f,84f*d,datePaint)
+                        canvas.drawText(clock,w*.5f,96f*d-clockPaint.ascent(),clockPaint)
+                    }
                     // This is an unlocked home cover, not a credential UI.
                     datePaint.alpha = 190
                     canvas.drawText("Swipe up to return Home",w*.5f,h-50f*d,datePaint)

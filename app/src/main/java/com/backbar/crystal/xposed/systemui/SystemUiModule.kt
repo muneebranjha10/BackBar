@@ -26,6 +26,7 @@ object SystemUiModule {
         "LockWallpaperTracker" to { LockWallpaperTracker.install { LockscreenHomeIndicator.refresh() } },
         "WallpaperSurfaceSource" to WallpaperSurfaceSource::install,
         "HomeCoverGlass" to HomeCoverGlass::install,
+        "NativeHomeClock" to NativeHomeClock::install,
         "LockscreenHomeIndicator" to LockscreenHomeIndicator::install,
         "NativeFaceSwipe" to NativeFaceSwipe::install,
         "LockscreenGestureRouter" to LockscreenGestureRouter::install,
