@@ -145,6 +145,12 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         if (state.settings.isOn(GlassToggle.HOME_COVER_GLASS)) item(key = "cover_clock_editor") {
             CoverClockEditor(state.settings,viewModel)
         }
+        item(key = "ios_notification_center") {
+            RootedMenuRow("iOS Notification Center",
+                "Experimental · rounded native shade cards · native notification actions preserved",
+                R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.IOS_NOTIFICATION_CENTER), enabled,
+                { viewModel.onToggle(GlassToggle.IOS_NOTIFICATION_CENTER, it) })
+        }
         item(key = "fluid_unlock") {
             RootedMenuRow("Fluid unlock animation", "Home icon fly-in after native unlock · One UI Home scope required",
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FLUID_UNLOCK), enabled,
