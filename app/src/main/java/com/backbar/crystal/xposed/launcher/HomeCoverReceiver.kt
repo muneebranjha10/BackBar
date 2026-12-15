@@ -21,6 +21,8 @@ internal object HomeCoverReceiver {
     const val START=1
     const val MOVE=2
     const val END=3
+    const val STATUS=4
+    @Volatile var coverVisible=false
     private val main=Handler(Looper.getMainLooper())
     private val worker=Executors.newSingleThreadExecutor()
     @Volatile var ready=false
@@ -29,9 +31,14 @@ internal object HomeCoverReceiver {
     private val accepted=AtomicLong(-1L)
     private val receiver=object:Binder() {
         override fun onTransact(code:Int,data:Parcel,reply:Parcel?,flags:Int):Boolean {
-            if(code !in START..END) return super.onTransact(code,data,reply,flags)
+            if(code !in START..STATUS) return super.onTransact(code,data,reply,flags)
             if(Binder.getCallingUid()!=systemUid || systemUid<0) throw SecurityException("Not SystemUI")
             data.enforceInterface(DESCRIPTOR)
+            if(code==STATUS) {
+                reply?.writeNoException()
+                reply?.writeInt(if(coverVisible) 1 else 0)
+                return true
+            }
             val id=data.readLong()
             val delta=data.readFloat()
             if(!delta.isFinite() || id<0L) return false

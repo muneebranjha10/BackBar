@@ -33,6 +33,7 @@ internal object HomeCoverStatusBarRoute {
     private val worker=Executors.newSingleThreadExecutor()
     @Volatile private var receiver:IBinder?=null
     private var loading=false
+    private var lastLookup=-10000L
     private var candidate=false
     private var owned=false
     private var downX=0f
@@ -42,18 +43,33 @@ internal object HomeCoverStatusBarRoute {
     private fun enabled()=GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS,false)
     private val poll=object:Runnable {
         override fun run() {
-            if(!enabled()) {receiver=null;return}
+            if(!enabled()) {receiver=null;IosNavBar.setHomeCoverDragging(false);return}
             val ctx=HostApplication.get()
             if(ctx!=null && !loading) {
                 loading=true
                 worker.execute {
-                    val found=runCatching {
-                        ctx.contentResolver.call(PrefsContract.BASE_URI,"get_cover_receiver",null,null)?.getBinder("receiver")
-                    }.getOrNull()
-                    main.post {loading=false;receiver=if(enabled())found else null}
+                    val now=android.os.SystemClock.uptimeMillis()
+                    val existing=receiver?.takeIf {it.isBinderAlive}
+                    val found=if(existing==null || now-lastLookup>=1000L) {
+                        lastLookup=now
+                        runCatching {ctx.contentResolver.call(PrefsContract.BASE_URI,"get_cover_receiver",null,null)?.getBinder("receiver")}.getOrNull()
+                    } else existing
+                    val visible=runCatching {
+                        if(found==null) false else {
+                            val data=Parcel.obtain();val reply=Parcel.obtain()
+                            try {
+                                data.writeInterfaceToken(DESCRIPTOR)
+                                if(!found.transact(4,data,reply,0)) false else {reply.readException();reply.readInt()==1}
+                            } finally {data.recycle();reply.recycle()}
+                        }
+                    }.getOrDefault(false)
+                    main.post {
+                        loading=false;receiver=if(enabled())found else null
+                        IosNavBar.setHomeCoverDragging(enabled() && (owned || visible))
+                    }
                 }
             }
-            main.postDelayed(this,1000L)
+            main.postDelayed(this,150L)
         }
     }
     private fun eligible(v:View):Boolean {
@@ -76,7 +92,7 @@ internal object HomeCoverStatusBarRoute {
         } catch(t:Throwable) {receiver=null;Log.i(TAG,"Gesture receiver failed: ${t.javaClass.simpleName}");false}
         finally {data.recycle();reply?.recycle()}
     }
-    private fun clear() {if(owned) IosNavBar.setHomeCoverDragging(false);candidate=false;owned=false;id=-1L;tracker?.recycle();tracker=null}
+    private fun clear() {candidate=false;owned=false;id=-1L;tracker?.recycle();tracker=null}
     fun install():Int {
         val type=HookEnv.findClass("com.android.systemui.statusbar.phone.PhoneStatusBarView") ?: return 0
         val method=type.findMethod("dispatchTouchEvent") {
@@ -137,7 +153,7 @@ internal object HomeCoverStatusBarRoute {
         }
         ModulePrefs.addListener {main.post {
             main.removeCallbacks(poll)
-            if(enabled()) main.post(poll) else receiver=null
+            if(enabled()) main.post(poll) else {receiver=null;IosNavBar.setHomeCoverDragging(false)}
         }}
         if(enabled()) main.post(poll)
         Log.i(TAG,"Status-bar cover hook installed=${handle!=null}")

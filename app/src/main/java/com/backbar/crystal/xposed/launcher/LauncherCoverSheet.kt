@@ -628,6 +628,7 @@ internal object LauncherCoverSheet {
         }
         refreshMovingBackdrop(c,wallpaperAlpha)
         c.move(f,wallpaperAlpha)
+        HomeCoverReceiver.coverVisible=f>.005f && c.hasMovingPill()
     }
 
     private fun closeAnimated() { settle(0f) }
@@ -667,6 +668,7 @@ internal object LauncherCoverSheet {
                     if (reveal) FluidUnlock.completeCoverReveal()
                 } else {
                     c.move(1f,1f)
+                    HomeCoverReceiver.coverVisible=c.hasMovingPill()
                     fullyOpened = true
                     if (revealPrepared || hidePrepared) FluidUnlock.cancelCoverReveal()
                     revealPrepared = false
@@ -685,6 +687,7 @@ internal object LauncherCoverSheet {
         val a = host?.get()
         cover?.let { a?.window?.decorView?.overlay?.remove(it); it.release() }
         cover = null
+        HomeCoverReceiver.coverVisible=false
         fullyOpened = false
         revealPrepared = false
         hidePrepared = false
@@ -746,6 +749,16 @@ internal object LauncherCoverSheet {
         private val outsideGlass = Path()
         private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val coverNav=com.backbar.crystal.xposed.navbar.CoverNavMaterial()
+        private fun vDark(frame:BackdropFrame?,rect:RectF,y:Float):Float {
+            val f=frame ?: return 0f
+            return runCatching {
+                val x=((rect.centerX()-f.screenRect.left)*f.bitmap.width/f.screenRect.width()).toInt().coerceIn(0,f.bitmap.width-1)
+                val py=((y+rect.height()/2f-f.screenRect.top)*f.bitmap.height/f.screenRect.height()).toInt().coerceIn(0,f.bitmap.height-1)
+                val c=f.bitmap.getPixel(x,py)
+                if(.2126f*Color.red(c)+.7152f*Color.green(c)+.0722f*Color.blue(c)>150f) 1f else 0f
+            }.getOrDefault(0f)
+        }
         private fun coverPillBox(): PillGeometry.Box? {
             val root=owner.get() ?: return null
             val reserved=root.rootWindowInsets?.getInsets(
@@ -759,6 +772,7 @@ internal object LauncherCoverSheet {
             return x>=box.left-16f*d && x<=box.right+16f*d &&
                 y>=box.top+shift-24f*d && y<=box.bottom+shift+8f*d
         }
+        fun hasMovingPill()=showPill && coverPillBox()!=null
         private val showPill = ModulePrefs.boolean(PrefKeys.IOS_NAV_BAR,false) && runCatching {
             android.provider.Settings.Secure.getInt(root.context.contentResolver,"navigation_mode",-1)!=0
         }.getOrDefault(true)
@@ -824,7 +838,7 @@ internal object LauncherCoverSheet {
             val useLock=wallpaperAlpha>=.98f && lockFrame!=null
             val texture=if(useLock) lockFrame else frame
             val textureY=if(useLock) pillRect.top else pillRect.top+shift
-            if(!swipeGlass.drawCoverPill(canvas,pillRect,texture,textureY)) {
+            if(!coverNav.draw(canvas,pillRect,texture,textureY,vDark(texture,pillRect,textureY))) {
                 val pr=pillRect.height()*.5f
                 pillPaint.style=Paint.Style.FILL; pillPaint.color=Color.WHITE
                 canvas.drawRoundRect(pillRect,pr,pr,pillPaint)
@@ -929,6 +943,7 @@ internal object LauncherCoverSheet {
         fun release() {
             body?.discardDisplayList(); body = null
             swipeGlass.release()
+            coverNav.clear()
             frame=null;lockFrame=null
         }
         override fun setAlpha(alpha: Int) = Unit

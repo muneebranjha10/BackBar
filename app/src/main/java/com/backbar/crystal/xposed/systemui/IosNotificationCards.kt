@@ -32,6 +32,7 @@ internal object IosNotificationCards {
     private const val ROW="com.android.systemui.statusbar.notification.row.ExpandableNotificationRow"
     private val main=Handler(Looper.getMainLooper())
     private val views=WeakHashMap<View,Card>()
+    private var firstDraw=false
     private class Card {
         val path=Path()
         val rim=Paint(Paint.ANTI_ALIAS_FLAG).apply {style=Paint.Style.STROKE}
@@ -46,9 +47,9 @@ internal object IosNotificationCards {
                 lastLeft=left;lastWidth=width;lastHeight=height;lastRadius=radius;lastDensity=density
                 path.rewind()
                 path.addRoundRect(left,0f,left+width,height,radius,radius,Path.Direction.CW)
-                rim.strokeWidth=1.4f*density
+                rim.strokeWidth=.8f*density
                 rim.shader=LinearGradient(left,0f,left+width,height,
-                    intArrayOf(0x54FFFFFF,0x0CFFFFFF,0x28FFFFFF),
+                    intArrayOf(0x32FFFFFF,0x08FFFFFF,0x20FFFFFF),
                     floatArrayOf(0f,.48f,1f),Shader.TileMode.CLAMP)
             }
             rim.alpha=alpha
@@ -76,7 +77,10 @@ internal object IosNotificationCards {
                 // Invoke native onDraw exactly once. The row's separate
                 // text, icons and touch handlers never pass through this clip.
                 val result=chain.proceed()
-                Guard.run("$TAG.rim",Unit) {canvas.drawPath(card.path,card.rim)}
+                Guard.run("$TAG.rim",Unit) {
+                    canvas.drawPath(card.path,card.rim)
+                    if(!firstDraw) {firstDraw=true;HookEnv.log("$TAG: styled native notification card")}
+                }
                 result
             } finally {canvas.restoreToCount(saved)}
         } ?: return 0
@@ -96,9 +100,11 @@ internal object IosNotificationCards {
         }
         val owner=row ?: return null
         val stock=v.field("mBackground") as? Drawable ?: return null
-        val onKeyguard=v.field("mOnKeyguard") as? Boolean ?: return null
-        val alpha=(v.field("mDrawableAlpha") as? Number)?.toInt()?.coerceIn(0,255) ?: return null
-        val child=owner.call("isChildInGroup") as? Boolean ?: return null
+        val km=v.context.getSystemService(android.app.KeyguardManager::class.java) ?: return null
+        val onKeyguard=km.isKeyguardLocked || km.isDeviceLocked ||
+            v.field("mOnKeyguard")==true || owner.field("mOnKeyguard")==true
+        val alpha=((v.field("mDrawableAlpha") as? Number)?.toInt() ?: stock.alpha).coerceIn(0,255)
+        val child=owner.call("isChildInGroup")==true || owner.field("mIsChildInGroup")==true
         val expanded=owner.call("isGroupExpanded")==true || owner.field("mShowNoBackground")==true
         val pinned=owner.call("isPinned")==true || v.field("mIsPinned")==true
         val headsUp=owner.field("mIsHeadsUp")==true || owner.call("isHeadsUpAnimatingAway")==true
@@ -108,12 +114,8 @@ internal object IosNotificationCards {
             (stock.field("mAnimator") as? android.animation.ValueAnimator)?.isRunning==true
         if(!IosNotificationGeometry.eligible(alpha,onKeyguard,DozeTracker.isDozing,child||expanded,
                 pinned||headsUp||changing)) return null
-        val radii=v.field("mCornerRadii") as? FloatArray ?: return null
-        // Do not round an intentionally square/joined OEM corner.
-        if(radii.size<8 || radii.any {!it.isFinite() || it<=0f}) return null
-        val clipTop=(v.field("mClipTopAmount") as? Number)?.toInt() ?: return null
-        val clipBottom=(v.field("mClipBottomAmount") as? Number)?.toInt() ?: return null
-        // Preserve exact OEM clipping during scroll/group transitions.
+        val clipTop=(v.field("mClipTopAmount") as? Number)?.toInt() ?: 0
+        val clipBottom=(v.field("mClipBottomAmount") as? Number)?.toInt() ?: 0
         if(clipTop!=0 || clipBottom!=0) return null
         val width=((v.field("mActualWidth") as? Number)?.toInt()?.takeIf {it>0} ?: v.width)
             .coerceAtMost(v.width)

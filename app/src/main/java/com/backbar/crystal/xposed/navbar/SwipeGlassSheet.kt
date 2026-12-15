@@ -324,16 +324,16 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                     val lens = sheetLens ?: BackdropV2Lens().also { sheetLens = it }
                     lens.draw(canvas, path, f, sampleX, sampleY,
                         width.toFloat(), height.toFloat(), radii,
-                        (if(homeLens) 48f else 34f)*density,(if(homeLens) 26f else 23f)*density,
+                        (if(homeLens) 18f else 34f)*density,(if(homeLens) 8f else 23f)*density,
                         continuousEdge = true, fast = fast, opacity = opacity,
-                        dispersionOverride=if(homeLens) .24f else null,clearCover=homeLens)
+                        dispersionOverride=if(homeLens) .18f else null,clearCover=homeLens)
                 }
             }
             if (!refracted || opacity < 1f) {
                 // Without a wallpaper texture, use one feathered highlight
                 // along the same contour. Do not draw a second white border.
                 paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 1.25f * density
+                paint.strokeWidth = (if(homeLens) .65f else 1.25f) * density
                 paint.strokeCap = Paint.Cap.ROUND
                 paint.color = 0x36FFFFFF
                 paint.shader = if(homeLens) null else fallbackGradient ?: android.graphics.LinearGradient(0f,

@@ -212,7 +212,7 @@ half4 main(float2 coord) {
     // Feather the inward boundary, so an asynchronously sampled wallpaper
     // never leaves a hard rectangular texture seam against native content.
     float coverage = 1.0 - smoothstep(
-        refractionHeight * (clearCover > 0.5 ? 0.76 : continuousEdge > 0.5 ? 0.52 : 0.20),
+        refractionHeight * (clearCover > 0.5 ? 0.42 : continuousEdge > 0.5 ? 0.52 : 0.20),
         refractionHeight, -sd);
     if (credentialCapsule > 0.5) {
         // The small glass control samples the real wallpaper. Its center
@@ -230,6 +230,7 @@ half4 main(float2 coord) {
         float bevel = exp(-bevelDist * bevelDist);
         float highlight = nearRim * (0.10 + (clearCover > 0.5 ? 0.19 : credentialCapsule > 0.5 ? 0.70 : 0.48) * glint)
                         + bevel * (0.035 + 0.15 * max(facing, 0.0));
+        if (clearCover > 0.5) highlight *= 0.42;
         float shadeDist = (depth - 0.38) * 3.8;
         float shade = max(-facing, 0.0) * 0.10 * exp(-shadeDist * shadeDist);
         // Preserve wallpaper color. Slight saturation and soft highlight

@@ -286,10 +286,10 @@ internal object FluidUnlock {
             val p = FluidUnlockMotion.progress(time - item.delay)
             if (item.dock) {
                 val d = FluidUnlockMotion.dockProgress(time - item.delay)
-                matrix.setTranslate(0f, item.view.height * 3f * (1f-d))
+                matrix.setTranslate(0f, item.view.height * (if(coverReveal) .65f else 3f) * (1f-d))
                 item.view.transitionAlpha = item.alpha * (d*2.5f).coerceIn(0f,1f)
             } else {
-                val scale = FluidUnlockMotion.scale(p)
+                val scale = if(coverReveal) (1f+.22f*(1f-p)).coerceIn(.98f,1.22f) else FluidUnlockMotion.scale(p)
                 matrix.setScale(scale, scale, item.anchorX, item.anchorY)
                 item.view.transitionAlpha = item.alpha * FluidUnlockMotion.alpha(p)
             }
