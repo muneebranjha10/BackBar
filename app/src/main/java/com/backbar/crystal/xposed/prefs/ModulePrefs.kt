@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import com.backbar.crystal.data.source.PrefKeys
+import com.backbar.crystal.data.source.PreferenceChanges
 import com.backbar.crystal.data.source.PrefsContract
 import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.hook.HookEnv
@@ -34,8 +35,12 @@ object ModulePrefs {
     }
     private var attachAttempts = 0
 
+    private val remoteChanges = PreferenceChanges()
     private val changeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        worker.execute { Guard.run(REMOTE_TAG, Unit) { onRemoteChange(key) } }
+        if (remoteChanges.enqueue(key)) mainHandler.postDelayed({
+            val keys = remoteChanges.drain()
+            worker.execute { Guard.run(REMOTE_TAG, Unit) { onRemoteChange(keys) } }
+        }, 16L)
     }
 
     fun init(module: XposedInterface, dataDir: String?) {
@@ -47,7 +52,7 @@ object ModulePrefs {
         }
         snapshot = dataDir?.let(::PrefsSnapshotFile)
         seed()
-        prefs?.registerOnSharedPreferenceChangeListener(changeListener)
+        Guard.run(REMOTE_TAG, Unit) { prefs?.registerOnSharedPreferenceChangeListener(changeListener) }
         attachObserver()
     }
 
@@ -62,7 +67,9 @@ object ModulePrefs {
     fun float(key: String, default: Float): Float = read(key, default) { it.getFloat(key, default) }.takeIf { it.isFinite() } ?: default
 
     private inline fun <reified T> read(key: String, default: T, remote: (SharedPreferences) -> T): T {
-        overrides[key]?.let { return it.orElse(null) as? T ?: default }
+        // A restart token is written immediately before process termination.
+        // A persisted snapshot can lag that write by an entire process run.
+        if (key != PrefKeys.RESTART_TOKEN) overrides[key]?.let { return it.orElse(null) as? T ?: default }
         return try {
             prefs?.let(remote) ?: default
         } catch (_: Throwable) {
@@ -82,7 +89,8 @@ object ModulePrefs {
             return
         }
         overrides.putAll(stored)
-        dispatched.putAll(stored)
+        overrides.remove(PrefKeys.RESTART_TOKEN)
+        dispatched.putAll(overrides)
         HookEnv.log("Settings loaded from snapshot: ${stored.size} keys")
     }
 
@@ -128,11 +136,13 @@ object ModulePrefs {
         val values = result.getBundle(PrefsContract.EXTRA_VALUES) ?: Bundle.EMPTY
         val changed = ArrayList<String>()
         val known = overrides.size
+        val remote by lazy { runCatching { prefs?.all }.getOrNull() }
+        fun before(name: String) = dispatched[name] ?: Optional.ofNullable(remote?.get(name))
         values.keySet().forEach { name ->
-            if (store(name, Optional.ofNullable(values.valueOf(name)), dispatched[name] ?: effective(name))) changed += name
+            if (store(name, Optional.ofNullable(values.valueOf(name)), before(name))) changed += name
         }
         result.getStringArrayList(PrefsContract.EXTRA_REMOVED)?.forEach { name ->
-            if (store(name, Optional.empty(), dispatched[name] ?: effective(name))) changed += name
+            if (store(name, Optional.empty(), before(name))) changed += name
         }
         persist(changed.isNotEmpty() || overrides.size != known)
         when (changed.size) {
@@ -142,16 +152,18 @@ object ModulePrefs {
         }
     }
 
-    private fun onRemoteChange(key: String?) {
-        if (key == null) {
+    private fun onRemoteChange(keys: List<String>?) {
+        if (keys == null) {
             readProvider(null)
             return
         }
-        // Do not interpret a temporary remote-service error as a removed key.
         val values = try { prefs?.all ?: return } catch (_: Throwable) { return }
-        if (!store(key, Optional.ofNullable(values[key]), dispatched[key])) return
+        val changed = keys.filter { key ->
+            key != PrefKeys.RESTART_TOKEN && store(key, Optional.ofNullable(values[key]), dispatched[key])
+        }
+        if (changed.isEmpty()) return
         persist(true)
-        dispatch(key)
+        dispatch(changed.singleOrNull())
     }
 
     private fun store(key: String, value: Optional<Any>, before: Optional<Any>?): Boolean {
@@ -168,14 +180,6 @@ object ModulePrefs {
         } catch (throwable: Throwable) {
             HookEnv.log("Settings snapshot not saved", throwable)
         }
-    }
-
-    private fun effective(key: String): Optional<Any> = overrides[key] ?: Optional.ofNullable(remoteValue(key))
-
-    private fun remoteValue(key: String): Any? = try {
-        prefs?.all?.get(key)
-    } catch (_: Throwable) {
-        null
     }
 
     private fun dispatch(key: String?) {

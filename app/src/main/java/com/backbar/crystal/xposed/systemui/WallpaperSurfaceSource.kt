@@ -41,6 +41,7 @@ internal object WallpaperSurfaceSource {
     private var lastStatus = ""
     private var recent: Bitmap? = null
     private var recentAt = 0L
+    private var recentIsCover = false
     private var recentEngine: WeakReference<Any>? = null
     private fun report(status: String) {
         if (status != lastStatus) { lastStatus = status; Log.i(TAG, status) }
@@ -130,7 +131,8 @@ internal object WallpaperSurfaceSource {
     /** Borrow the latest successful wallpaper-only copy, not a screen image.
      * Caller must not recycle a borrowed frame. Reject old/user-switched engines.
      */
-    fun recentBitmap(): Bitmap? {
+    fun recentBitmap(forCover: Boolean = false): Bitmap? {
+        if (forCover && !recentIsCover) return null
         val e = engine?.get() ?: return null
         if (recentEngine?.get() !== e || !eligible(e) ||
             SystemClock.uptimeMillis() - recentAt > 1000L) return null
@@ -161,6 +163,7 @@ internal object WallpaperSurfaceSource {
             PixelCopy.request(surface, bitmap, { result ->
                 busy = false
                 if (result == PixelCopy.SUCCESS && engine?.get() === e && eligible(e)) {
+                    recentIsCover = cover
                     recent = bitmap
                     recentAt = SystemClock.uptimeMillis()
                     recentEngine = WeakReference(e)

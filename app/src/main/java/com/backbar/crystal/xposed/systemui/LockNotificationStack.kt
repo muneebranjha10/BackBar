@@ -35,6 +35,7 @@ internal object LockNotificationStack {
     private var session: Session? = null
     private var ownedDown = -1L
     private var panelState: Int? = null
+    private var bouncerShowing = false
     private var failed = false
 
     fun install(): Int {
@@ -53,7 +54,20 @@ internal object LockNotificationStack {
         } ?: return 0
         parentType = parent
         rowType = row
-        return 1 + HookEnv.findClass(PANEL).hookAllAfter("onBarStateChanged") { chain, _ ->
+        val panel = HookEnv.findClass(PANEL)
+        val bouncerHooks = panel.hookAllAfter("setBouncerShowing") { chain, _ ->
+            if (Looper.myLooper() != Looper.getMainLooper()) return@hookAllAfter
+            val next = chain.thisObject.field("mBouncerShowing") as? Boolean
+                ?: chain.args.firstOrNull() as? Boolean ?: return@hookAllAfter
+            if (next != bouncerShowing) {
+                bouncerShowing = next
+                guarded(Unit) {
+                    reset()
+                    if (enabled()) IosNotificationCards.refresh()
+                }
+            }
+        }
+        return 1 + bouncerHooks + panel.hookAllAfter("onBarStateChanged") { chain, _ ->
             val state = (chain.args.firstOrNull() as? Number)?.toInt() ?: return@hookAllAfter
             if (Looper.myLooper() == Looper.getMainLooper() && panelState != state) {
                 panelState = state
@@ -65,7 +79,7 @@ internal object LockNotificationStack {
         }
     }
 
-    private fun enabled() = !failed && GlassConfig.enabled && GlassConfig.iosNotificationCenter &&
+    private fun enabled() = !failed && !bouncerShowing && GlassConfig.enabled && GlassConfig.iosNotificationCenter &&
         GlassConfig.stackNotifications && !DozeTracker.isDozing && (panelState == null || panelState == 1)
 
     private inline fun <T> guarded(fallback: T, block: () -> T): T {
@@ -107,7 +121,7 @@ internal object LockNotificationStack {
         ownedDown = -1L
         val deck = session ?: return false
         val host = deck.host.get() ?: return false
-        if (!enabled() || !host.isShown || host.rootView !== window.rootView) {
+        if (!enabled() || !host.isShown || !window.hasWindowFocus() || host.rootView !== window.rootView) {
             reset()
             return false
         }
@@ -193,7 +207,7 @@ internal object LockNotificationStack {
         }
 
         private fun suitable(group: ViewGroup): Boolean =
-            enabled() && group.isAttachedToWindow && group.isShown && group.alpha > .99f &&
+            enabled() && group.isAttachedToWindow && group.hasWindowFocus() && group.isShown && group.alpha > .99f &&
                 group.display?.displayId == 0 && group.rootView.height > group.rootView.width &&
                 group.field("mIsBeingDragged") != true && group.field("mSwipingInProgress") != true &&
                 group.field("mAnimationRunning") != true && group.field("mPulsing") != true &&
@@ -250,12 +264,17 @@ internal object LockNotificationStack {
                 row.apply(i, y, progress, previousBottom)
                 previousBottom = y + row.height
             }
-            group.getLocationOnScreen(xy)
-            hit.set(xy[0] + rows.minOf { it.view.left }, xy[1] + rows.first().top.toInt(),
-                xy[0] + rows.maxOf { it.view.right }, xy[1] + rows.last().bottom.toInt())
+            hit.set(rows.minOf { it.view.left }, rows.first().top.toInt(),
+                rows.maxOf { it.view.right }, rows.last().bottom.toInt())
         }
 
-        fun contains(x: Float, y: Float) = rows.isNotEmpty() && hit.contains(x.toInt(), y.toInt())
+        fun contains(x: Float, y: Float): Boolean {
+            if (rows.isEmpty()) return false
+            val group = host.get() ?: return false
+            // The parent can move without a row layout, e.g. clock repositioning.
+            group.getLocationOnScreen(xy)
+            return hit.contains(x.toInt() - xy[0], y.toInt() - xy[1])
+        }
 
         fun expand() {
             if (expanded) return

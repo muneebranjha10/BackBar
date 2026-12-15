@@ -10,9 +10,12 @@ internal object WallpaperPolicy {
     }
 
     fun refreshDue(justLocked: Boolean, elapsedMs: Long, hasPreview: Boolean,
-                   frozenAfterUnlock: Boolean): Boolean {
+                   frozenAfterUnlock: Boolean, publishedStatic: Boolean = false): Boolean {
         if (frozenAfterUnlock) return false
         if (justLocked) return true
+        // A successfully delivered static image only needs a periodic
+        // republish to recover if Android evicts the receiving provider.
+        if (hasPreview && publishedStatic) return elapsedMs >= 60_000L
         // The preview can be usable locally even if the launcher rejected
         // the JPEG. Avoid encoding and sending it again on every timer tick.
         return elapsedMs >= if (hasPreview) 10_000L else 1_000L

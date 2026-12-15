@@ -10,7 +10,10 @@ import com.backbar.crystal.domain.model.FrameworkInfo
 import com.backbar.crystal.domain.model.HookReport
 import com.backbar.crystal.domain.model.ReportLog
 import com.backbar.crystal.domain.repository.StatusRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 class StatusRepositoryImpl(
@@ -31,7 +34,7 @@ class StatusRepositoryImpl(
         } catch (_: Throwable) {
             null
         }
-    }
+    }.flowOn(Dispatchers.IO)
 
     override val hookReport: Flow<HookReport?> = reports.report
 
@@ -43,9 +46,10 @@ class StatusRepositoryImpl(
         reports.request()
     }
 
-    override suspend fun restartSystemUi(): Boolean {
+    override suspend fun restartSystemUi(): Boolean = withContext(Dispatchers.IO) {
         service.commit { it.putLong(PrefKeys.RESTART_TOKEN, System.currentTimeMillis()) }
-        return RootShell.run("killall " + ReportContract.SYSTEMUI_PACKAGE + " && { killall " + ReportContract.APP_SCOPES.joinToString(" ") + " 2>/dev/null; true; }")
+        val scope = runCatching { service.service.value?.scope }.getOrNull().orEmpty()
+        RootShell.run(ReportContract.restartCommand(scope))
     }
 
     override suspend fun systemLogs(): Map<ReportLog, String> = files.systemLogs()

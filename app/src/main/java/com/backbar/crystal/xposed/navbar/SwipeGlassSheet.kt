@@ -2,6 +2,7 @@ package com.backbar.crystal.xposed.navbar
 
 import android.app.ActivityManager
 import android.app.WallpaperManager
+import com.backbar.crystal.xposed.hook.openHostWallpaper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -139,7 +140,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 val which = if (manager.getWallpaperId(WallpaperManager.FLAG_LOCK) > 0)
                     WallpaperManager.FLAG_LOCK else WallpaperManager.FLAG_SYSTEM
                 if (manager.getWallpaperInfo(which) != null) return@runCatching null
-                val bitmap = manager.getWallpaperFile(which)?.use { file ->
+                val bitmap = manager.openHostWallpaper(which)?.use { file ->
                     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeFileDescriptor(file.fileDescriptor, null, opts)
                     if (opts.outWidth <= 0 || opts.outHeight <= 0) return@use null

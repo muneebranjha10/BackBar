@@ -1,6 +1,7 @@
 package com.backbar.crystal.xposed.launcher
 
 import android.animation.ValueAnimator
+import android.app.KeyguardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -56,7 +57,12 @@ internal class HomeNotificationStack(
 
     private fun available(): Boolean {
         val root = owner.get() ?: return false
-        return !released && root.isAttachedToWindow && root.isShown && root.hasWindowFocus() && enabled()
+        if (released || !root.isAttachedToWindow || !root.isShown || !root.hasWindowFocus() || !enabled())
+            return false
+        return runCatching {
+            val km = root.context.getSystemService(KeyguardManager::class.java) ?: return false
+            !km.isKeyguardLocked && !km.isDeviceLocked
+        }.getOrDefault(false)
     }
 
     fun refresh() {

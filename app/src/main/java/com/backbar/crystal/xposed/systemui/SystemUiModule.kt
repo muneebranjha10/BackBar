@@ -48,6 +48,8 @@ object SystemUiModule {
         BackGestureGlass::refresh,
         IosNavBar::refresh,
         HomeLockWallpaper::updateEnabled,
+        HomeCoverStatusBarRoute::refresh,
+        NativeHomeClock::refresh,
         AppShadeCover::refresh,
         IosNotificationCards::refresh,
         LockscreenHomeIndicator::refresh,

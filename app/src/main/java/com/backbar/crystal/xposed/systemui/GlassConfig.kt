@@ -53,6 +53,8 @@ object GlassConfig {
         private set
     var iosNotificationCenter = false
         private set
+    var useNativeHomeClock = true
+        private set
     var homeCoverGlass = false
         private set
     var notifications = false
@@ -334,6 +336,7 @@ object GlassConfig {
         shadeBackground = false
         stackNotifications = ModulePrefs.boolean(PrefKeys.STACK_NOTIFICATIONS, false)
         iosNotificationCenter = ModulePrefs.boolean(PrefKeys.IOS_NOTIFICATION_CENTER, false)
+        useNativeHomeClock = ModulePrefs.float(PrefKeys.COVER_CLOCK_STYLE, 0f).toInt() == 0
         homeCoverGlass = ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS, false)
         notifications = ModulePrefs.boolean(PrefKeys.NOTIFICATIONS, false)
         notificationTint = percent(PrefKeys.NOTIFICATION_TINT, PrefKeys.DEFAULT_NOTIFICATION_TINT)

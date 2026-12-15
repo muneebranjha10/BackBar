@@ -6,6 +6,7 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.KeyguardManager
 import android.app.WallpaperManager
+import com.backbar.crystal.xposed.hook.openHostWallpaper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -130,19 +131,24 @@ internal object LauncherCoverSheet {
         override fun run() {
             val a = host?.get() ?: return
             if (!enabled()) return
-            requestClock(a)
-            requestImportedClock(a)
-            cover?.stack?.refresh()
-            cover?.invalidateSelf()
-            a.window.decorView.postInvalidateOnAnimation()
-            requestLockWallpaper(a)
-            updateRemoteReady()
-            HomeCoverReceiver.register(a)
-            main.postDelayed(this,1000L)
+            Guard.run("$TAG.clockTick", Unit) {
+                val current = cover
+                if (current != null) {
+                    if (!eligible(a)) { clear(); return@run }
+                    requestClock(a)
+                    requestImportedClock(a)
+                    current.stack.refresh()
+                    current.invalidateSelf()
+                    a.window.decorView.postInvalidateOnAnimation()
+                    requestLockWallpaper(a)
+                }
+                updateRemoteReady()
+                HomeCoverReceiver.register(a)
+            }
+            if (host?.get() === a && enabled()) main.postDelayed(this,1000L)
         }
     }
     private fun requestClock(a: Activity) {
-        val minute=System.currentTimeMillis()/60000L
         if (ModulePrefs.float(PrefKeys.COVER_CLOCK_STYLE,0f).toInt()!=0 ||
             clockBusy || android.os.SystemClock.uptimeMillis()-clockAttempt<1000L) return
         clockAttempt=android.os.SystemClock.uptimeMillis()
@@ -151,7 +157,7 @@ internal object LauncherCoverSheet {
         val previous=nativeClock?.revision ?: -1L
         clockWorker.execute {
             val result=runCatching {
-                val bundle=a.contentResolver.call(PrefsContract.BASE_URI,"read_native_clock",null,null) ?: return@runCatching null
+                val bundle=a.contentResolver.call(PrefsContract.BASE_URI,"read_native_clock",previous.toString(),null) ?: return@runCatching null
                 val png=bundle.getByteArray("png") ?: return@runCatching null
                 val rect=bundle.getFloatArray("rect") ?: return@runCatching null
                 val stamp=bundle.getLong("minute",-1L)
@@ -176,7 +182,7 @@ internal object LauncherCoverSheet {
         val previous=lockWallpaperStamp
         clockWorker.execute {
             val result=runCatching {
-                val frame=a.contentResolver.call(PrefsContract.BASE_URI,"read_cover_wallpaper",null,null) ?: return@runCatching null
+                val frame=a.contentResolver.call(PrefsContract.BASE_URI,"read_cover_wallpaper",previous.toString(),null) ?: return@runCatching null
                 val stamp=frame.getLong("stamp",-1L)
                 if(stamp==previous || stamp<0L) return@runCatching null
                 val jpeg=frame.getByteArray("jpeg") ?: return@runCatching null
@@ -243,7 +249,7 @@ internal object LauncherCoverSheet {
     private fun startClock(a: Activity) {
         main.removeCallbacks(refreshClock)
         requestClock(a)
-        requestImportedClock(a,true)
+        requestImportedClock(a)
         requestLockWallpaper(a)
         updateRemoteReady()
         HomeCoverReceiver.register(a)
@@ -484,7 +490,8 @@ internal object LauncherCoverSheet {
                     cover?.refreshClockDesign()
                     host?.get()?.let { requestImportedClock(it,true) }
                 }
-                else host?.get()?.let { loadWallpaper(it) }
+                else if (key == PrefKeys.HOME_COVER_GLASS || key == PrefKeys.ENABLED)
+                    host?.get()?.let { loadWallpaper(it) }
                 cover?.stack?.refresh()
             }
         }
@@ -494,6 +501,10 @@ internal object LauncherCoverSheet {
     private fun updateRemoteReady() {
         val a=host?.get()
         val type=workspaceClass
+        if (cover != null || remoteGesture >= 0 || ModulePrefs.boolean(PrefKeys.IOS_NOTIFICATION_CENTER, false)) {
+            HomeCoverReceiver.ready = false
+            return
+        }
         val ready=enabled() && a!=null && type!=null && eligible(a) && runCatching {
             val root=a.window.decorView
             fun hasHome(v:View):Boolean {
@@ -511,7 +522,11 @@ internal object LauncherCoverSheet {
     // bar. No MotionEvent injection, keyguard state changes or unlock calls.
     fun remoteStart(id:Long,delta:Float) {
         val a=host?.get() ?: run {HomeCoverReceiver.cancelGesture();return}
-        if(!enabled() || !eligible(a) || remoteGesture>=0L) {HomeCoverReceiver.cancelGesture();return}
+        if (!enabled() || !eligible(a) || remoteGesture >= 0L || cover != null ||
+            ModulePrefs.boolean(PrefKeys.IOS_NOTIFICATION_CENTER, false)) {
+            HomeCoverReceiver.cancelGesture()
+            return
+        }
         if(!Guard.run("$TAG.remoteAttach",false) { attach(a) }) {
             report("Status-bar cover attach failed")
             HomeCoverReceiver.cancelGesture()
@@ -601,7 +616,7 @@ internal object LauncherCoverSheet {
             val result = runCatching {
                 val wm = WallpaperManager.getInstance(a)
                 if (wm.getWallpaperInfo(WallpaperManager.FLAG_SYSTEM) != null) return@runCatching null
-                wm.getWallpaperFile(WallpaperManager.FLAG_SYSTEM)?.use { fd ->
+                wm.openHostWallpaper(WallpaperManager.FLAG_SYSTEM)?.use { fd ->
                     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeFileDescriptor(fd.fileDescriptor,null,options)
                     if (options.outWidth <= 0 || options.outHeight <= 0) return@use null
@@ -635,6 +650,7 @@ internal object LauncherCoverSheet {
         drawable.setBounds(0,0,root.width,root.height)
         root.overlay.add(drawable)
         cover = drawable
+        HomeCoverReceiver.ready = false
         drawable.stack.refresh()
         fullyOpened = false
         revealPrepared = false
@@ -732,6 +748,7 @@ internal object LauncherCoverSheet {
                 animator = null
                 if (target == 0f) {
                     removeCover()
+                    updateRemoteReady()
                 } else {
                     c.move(1f,1f)
                     HomeCoverReceiver.publishPill(c.hasMovingPill())

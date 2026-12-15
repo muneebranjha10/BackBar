@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.backbar.crystal.data.source.PrefsContract
 import com.backbar.crystal.xposed.hook.HostApplication
+import com.backbar.crystal.xposed.systemui.CoverGestureGate
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
@@ -24,6 +25,7 @@ internal object HomeCoverReceiver {
     const val STATUS=4
     const val WATCH=5
     const val ACK=6
+    const val READY=7
     @Volatile private var coverVisible=false
     @Volatile private var pillEpoch=0L
     @Volatile private var grantUntil=0L
@@ -53,9 +55,14 @@ internal object HomeCoverReceiver {
     fun cancelGesture() {accepted.set(-1L)}
     private val receiver=object:Binder() {
         override fun onTransact(code:Int,data:Parcel,reply:Parcel?,flags:Int):Boolean {
-            if(code !in START..ACK) return super.onTransact(code,data,reply,flags)
+            if(code !in START..READY) return super.onTransact(code,data,reply,flags)
             if(Binder.getCallingUid()!=systemUid || systemUid<0) throw SecurityException("Not SystemUI")
             data.enforceInterface(DESCRIPTOR)
+            if (code == READY) {
+                reply?.writeNoException()
+                reply?.writeInt(if (ready && accepted.get() == -1L) 1 else 0)
+                return true
+            }
             if(code==STATUS) {
                 reply?.writeNoException()
                 reply?.writeInt(if(coverVisible) 1 else 0)
@@ -85,10 +92,14 @@ internal object HomeCoverReceiver {
             if(!delta.isFinite() || id<0L) return false
             when(code) {
                 START -> {
-                    val ok=ready && accepted.compareAndSet(-1L,id)
+                    val ok = ready && CoverGestureGate.fresh(id, SystemClock.uptimeMillis()) && accepted.compareAndSet(-1L,id)
                     if(ok) {
                         ready=false
-                        main.post { LauncherCoverSheet.remoteStart(id,delta) }
+                        main.post {
+                            if (CoverGestureGate.fresh(id, SystemClock.uptimeMillis()))
+                                LauncherCoverSheet.remoteStart(id,delta)
+                            else accepted.compareAndSet(id, -1L)
+                        }
                         // Launcher owns the idle watchdog and clears this token on cancellation.
                     }
                     reply?.writeNoException()

@@ -6,6 +6,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WallpaperPolicyTest {
+    @Test fun staticCopiesRestUntilRefreshOrRelock() {
+        assertFalse(WallpaperPolicy.refreshDue(false, 59_999, true, false, true))
+        assertTrue(WallpaperPolicy.refreshDue(false, 60_000, true, false, true))
+        assertTrue(WallpaperPolicy.refreshDue(true, 20, true, false, true))
+        assertTrue(WallpaperPolicy.refreshDue(false, 1_000, false, false, true))
+    }
+
     @Test fun gestureSamplesStaySmallOnLargeDisplays() {
         assertEquals(640f, WallpaperPolicy.scale(1440, 3200) * 3200f, .01f)
         assertEquals(640f, WallpaperPolicy.scale(3200, 1440) * 3200f, .01f)

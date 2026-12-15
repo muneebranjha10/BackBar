@@ -18,8 +18,8 @@ android {
         applicationId = "com.backbar.crystal"
         minSdk = 36
         targetSdk = 37
-        versionCode = 70
-        versionName = "2.9.0-stack.1"
+        versionCode = 71
+        versionName = "2.9.0-beta.5"
     }
 
     val keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -49,6 +49,13 @@ android {
                 enable = true
             }
             signingConfig = releaseSigning
+        }
+        // Keep Xposed entry points and runtime reflection names intact. CI
+        // uses its temporary test certificate when no release key is present.
+        create("beta") {
+            isDebuggable = false
+            signingConfig = releaseSigning
+            matchingFallbacks += listOf("release")
         }
         create("dev") {
             initWith(getByName("release"))

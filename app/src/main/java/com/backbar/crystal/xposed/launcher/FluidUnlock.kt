@@ -16,6 +16,7 @@ import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.intercept
 import com.backbar.crystal.xposed.prefs.ModulePrefs
+import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
@@ -35,14 +36,14 @@ internal object FluidUnlock {
     private val items = ArrayList<Item>()
     private var animator: ValueAnimator? = null
     private var lastStart = 0L
-    private var runningRoot: View? = null
+    private var runningRoot: WeakReference<View>? = null
     private val matrix = Matrix()
     private var coverReveal = false
     private var coverTime = 0L
     private fun coverEnabled() = ModulePrefs.boolean(PrefKeys.ENABLED,false) &&
         ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS,false)
     private fun sessionEnabled() = if (coverReveal) coverEnabled() else enabled()
-    private data class Item(val view: View, val anchorX: Float, val anchorY: Float,
+    private data class Item(val view: WeakReference<View>, val anchorX: Float, val anchorY: Float,
         val delay: Long, val alpha: Float, val dock: Boolean)
     private fun enabled() = ModulePrefs.boolean(PrefKeys.ENABLED, false) &&
         ModulePrefs.boolean(PrefKeys.FLUID_UNLOCK, false)
@@ -103,7 +104,7 @@ internal object FluidUnlock {
 
     private fun schedule(root: View, delay: Long) {
         val now = SystemClock.uptimeMillis()
-        if (coverReveal || (now-lastStart < 300L && runningRoot === root)) return
+        if (coverReveal || (now-lastStart < 300L && runningRoot?.get() === root)) return
         if (!enabled() || !prepare(root,false)) return
         lastStart = now
         animateFrom(0L,delay)
@@ -113,7 +114,7 @@ internal object FluidUnlock {
      * It does not require a biometric event or the separate native-unlock toggle.
      */
     fun beginCoverReveal(root: View): Boolean {
-        if (coverReveal && runningRoot === root) return true
+        if (coverReveal && runningRoot?.get() === root) return true
         if (!coverEnabled() || !prepare(root,true)) return false
         coverTime = 0L
         // No frame-zero flash: the first pose is set by the gesture
@@ -139,13 +140,14 @@ internal object FluidUnlock {
     fun updateCoverPose(wallpaperAlpha:Float) {
         if(!coverReveal)return
         for(item in items) {
-            if(item.dock) matrix.setTranslate(0f,item.view.height*CoverSheetMotion.dockOffset(wallpaperAlpha))
+            val view = item.view.get() ?: continue
+            if(item.dock) matrix.setTranslate(0f,view.height*CoverSheetMotion.dockOffset(wallpaperAlpha))
             else {
                 val scale=CoverSheetMotion.iconScale(wallpaperAlpha)
                 matrix.setScale(scale,scale,item.anchorX,item.anchorY)
             }
-            item.view.transitionAlpha=item.alpha
-            item.view.setAnimationMatrix(matrix)
+            view.transitionAlpha=item.alpha
+            view.setAnimationMatrix(matrix)
         }
     }
 
@@ -172,7 +174,7 @@ internal object FluidUnlock {
     private fun prepare(root: View, forCover: Boolean): Boolean {
         if (!root.isAttachedToWindow || root.display?.displayId != 0) return false
         finish()
-        runningRoot = root
+        runningRoot = WeakReference(root)
         coverReveal = forCover
         val cell = HookEnv.findClass(CELL)
         if (cell == null) {
@@ -207,7 +209,7 @@ internal object FluidUnlock {
             val column = abs(xy[0] + v.width / 2f - centerX) /
                 (root.width / 2f).coerceAtLeast(1f)
             // Preserve ordinary view alpha, scale, translations and pivots.
-            items += Item(v, centerX - xy[0], centerY - xy[1],
+            items += Item(WeakReference(v), centerX - xy[0], centerY - xy[1],
                 if (v in dock) 0L else FluidUnlockMotion.delay(row, column), v.transitionAlpha, v in dock)
         }
         root.addOnAttachStateChangeListener(detachListener)
@@ -215,7 +217,7 @@ internal object FluidUnlock {
     }
 
     private fun animateFrom(from: Long, delay: Long) {
-        val root = runningRoot ?: return
+        val root = runningRoot?.get() ?: return finish()
         val duration = FluidUnlockMotion.FLY_MS + FluidUnlockMotion.SETTLE_MS +
             (items.maxOfOrNull { it.delay } ?: 0L)
         val start = from.coerceIn(0L,duration)
@@ -250,7 +252,7 @@ internal object FluidUnlock {
 
     private val detachListener = object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(v: View) = Unit
-        override fun onViewDetachedFromWindow(v: View) { if (runningRoot === v) finish() }
+        override fun onViewDetachedFromWindow(v: View) { if (runningRoot?.get() === v) finish() }
     }
 
     private fun viewName(v: View): String =
@@ -298,17 +300,18 @@ internal object FluidUnlock {
 
     private fun frame(time: Long) {
         for (item in items) {
+            val view = item.view.get() ?: continue
             val p = FluidUnlockMotion.progress(time - item.delay)
             if (item.dock) {
                 val d = FluidUnlockMotion.dockProgress(time - item.delay)
-                matrix.setTranslate(0f, item.view.height * (if(coverReveal) .65f else 3f) * (1f-d))
-                item.view.transitionAlpha = item.alpha * (d*2.5f).coerceIn(0f,1f)
+                matrix.setTranslate(0f, view.height * (if(coverReveal) .65f else 3f) * (1f-d))
+                view.transitionAlpha = item.alpha * (d*2.5f).coerceIn(0f,1f)
             } else {
                 val scale = if(coverReveal) (1f+.22f*(1f-p)).coerceIn(.98f,1.22f) else FluidUnlockMotion.scale(p)
                 matrix.setScale(scale, scale, item.anchorX, item.anchorY)
-                item.view.transitionAlpha = item.alpha * FluidUnlockMotion.alpha(p)
+                view.transitionAlpha = item.alpha * FluidUnlockMotion.alpha(p)
             }
-            item.view.setAnimationMatrix(matrix)
+            view.setAnimationMatrix(matrix)
         }
     }
 
@@ -318,12 +321,13 @@ internal object FluidUnlock {
         a?.removeAllUpdateListeners()
         a?.removeAllListeners()
         a?.cancel()
-        runningRoot?.removeOnAttachStateChangeListener(detachListener)
+        runningRoot?.get()?.removeOnAttachStateChangeListener(detachListener)
         runningRoot = null
         for (item in items) {
+            val view = item.view.get() ?: continue
             runCatching {
-                item.view.setAnimationMatrix(null)
-                item.view.transitionAlpha = item.alpha
+                view.setAnimationMatrix(null)
+                view.transitionAlpha = item.alpha
             }
         }
         items.clear()

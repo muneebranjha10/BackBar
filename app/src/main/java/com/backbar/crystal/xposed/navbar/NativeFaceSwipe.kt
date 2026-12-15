@@ -8,6 +8,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.View
+import java.lang.ref.WeakReference
 import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.call
@@ -30,7 +31,7 @@ internal object NativeFaceSwipe {
     private const val ROOT = "com.android.systemui.shade.NotificationShadeWindowView"
     private val main = Handler(Looper.getMainLooper())
     private data class Pending(val panel: Any, val state: Any, val monitor: Any,
-        val view: View, val root: View, val continuation: Runnable,
+        val view: WeakReference<View>, val root: WeakReference<View>, val continuation: Runnable,
         val glyph: FaceUnlockVisual, var deadline: Long,
         var waitForFace: Boolean, val requestedAt: Long, val eligibleFace: Boolean, val user: Int,
         var scanStoppedAt: Long = -1L,
@@ -38,6 +39,12 @@ internal object NativeFaceSwipe {
         var failureUntil: Long = 0L)
     private var pending: Pending? = null
     private val tick = Runnable { poll() }
+    private val onDetach = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) = Unit
+        override fun onViewDetachedFromWindow(v: View) {
+            if (pending?.root?.get() === v) clear()
+        }
+    }
 
     fun install(): Int {
         var hooks = CredentialTransitionLabel.install()
@@ -115,9 +122,10 @@ internal object NativeFaceSwipe {
         Log.i(TAG,"Native face status: enrolled=$enrolled allowedForUser=$possible scannerRunning=$rawRunning visual=$running")
         val now = SystemClock.uptimeMillis()
         val glyph = FaceUnlockVisual(root)
-        val p = Pending(panel,state,monitor,view,root,continuation,glyph,
+        val p = Pending(panel,state,monitor,WeakReference(view),WeakReference(root),continuation,glyph,
             now + if (running) ReferenceFaceMotion.TIMEOUT_MS else 850L,running,now,enrolled && possible,user)
         pending = p
+        root.addOnAttachStateChangeListener(onDetach)
         root.overlay.add(glyph)
         glyph.start(running,label,LockscreenHomeIndicator.transitionWallpaper(root))
         if (p.eligibleFace && !running) {
@@ -182,7 +190,9 @@ internal object NativeFaceSwipe {
     private fun poll() {
         val p = pending ?: return
         try {
-            if (currentUser() != p.user || !isLocked(p.panel,p.state,p.view) || !p.root.isAttachedToWindow) {
+            val view = p.view.get()
+            if (view == null || currentUser() != p.user || !isLocked(p.panel,p.state,view) ||
+                p.root.get()?.isAttachedToWindow != true) {
                 finish(false,"native state changed")
                 return
             }
@@ -229,14 +239,18 @@ internal object NativeFaceSwipe {
         val p = pending ?: return null
         pending = null
         main.removeCallbacks(tick)
-        runCatching { p.glyph.stop(); p.root.overlay.remove(p.glyph) }
+        val root = p.root.get()
+        root?.removeOnAttachStateChangeListener(onDetach)
+        runCatching { p.glyph.stop() }
+        runCatching { root?.overlay?.remove(p.glyph) }
         return p
     }
 
     private fun finish(continueStock: Boolean,reason: String) {
         val p = clear() ?: return
         Log.i(TAG,"Visual ended: $reason")
-        if (continueStock && currentUser() == p.user && isLocked(p.panel,p.state,p.view))
-            p.view.post(p.continuation)
+        val view = p.view.get() ?: return
+        if (continueStock && currentUser() == p.user && isLocked(p.panel,p.state,view))
+            view.post(p.continuation)
     }
 }

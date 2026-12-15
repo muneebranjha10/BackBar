@@ -91,6 +91,8 @@ class PrefsProvider : ContentProvider() {
                 return Bundle().apply { putBoolean("ok",true) }
             }
             val frame = coverWallpaper ?: return null
+            // Compare on the provider side before marshalling a large image.
+            if (arg?.toLongOrNull() == frame.getLong("stamp")) return null
             return Bundle(frame)
         }
         if (method == "publish_native_clock" || method == "read_native_clock") {
@@ -101,7 +103,8 @@ class PrefsProvider : ContentProvider() {
                 callingPackage != expected ||
                 ctx.packageManager.getPackagesForUid(uid)?.contains(expected) != true)
                 throw SecurityException("Clock bridge caller not permitted")
-            if (!PrefsStorage.of(ctx).getBoolean(PrefKeys.HOME_COVER_GLASS,false)) {
+            val prefs = PrefsStorage.of(ctx)
+            if (!prefs.getBoolean(PrefKeys.ENABLED, false) || !prefs.getBoolean(PrefKeys.HOME_COVER_GLASS,false)) {
                 clockFrame = null
                 return null
             }
@@ -121,7 +124,10 @@ class PrefsProvider : ContentProvider() {
                 }
                 return Bundle().apply { putBoolean("ok",true) }
             }
-            return clockFrame?.takeIf { it.getLong("minute",-1L) == System.currentTimeMillis()/60000L }?.let { Bundle(it) }
+            val frame = clockFrame ?: return null
+            if (frame.getLong("minute", -1L) != System.currentTimeMillis() / 60000L ||
+                arg?.toLongOrNull() == frame.getLong("revision")) return null
+            return Bundle(frame)
         }
         if (method != PrefsContract.METHOD_READ) return null
         enforceCaller()
@@ -133,6 +139,8 @@ class PrefsProvider : ContentProvider() {
     private fun enforceCaller() {
         val uid = Binder.getCallingUid()
         if (uid == Process.myUid()) return
+        if (UserHandle.getUserHandleForUid(uid) != Process.myUserHandle())
+            throw SecurityException("Settings are scoped to the current user")
         val packages = callingPackage?.let { listOf(it) }
             ?: context?.packageManager?.getPackagesForUid(uid)?.toList().orEmpty()
         if (packages.none { it in PrefsContract.SCOPE }) throw SecurityException("Caller $uid is not in the module scope")

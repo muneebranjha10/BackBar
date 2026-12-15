@@ -17,6 +17,8 @@ import com.backbar.crystal.domain.model.BatterySaverBackground
 import com.backbar.crystal.domain.model.ThermalAction
 import com.backbar.crystal.domain.repository.SettingsRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -27,8 +29,13 @@ class SettingsRepositoryImpl(
     private val xposed: XposedServiceSource
 ) : SettingsRepository {
 
+    // Keep local and LSPosed writes in the order they were requested.
+    // The application owns this repository for its entire lifetime.
+    private val writes = Dispatchers.IO.limitedParallelism(1)
+    private val sync = CoroutineScope(writes)
+
     init {
-        xposed.addBindListener(::pushAll)
+        xposed.addBindListener { sync.launch { pushAll() } }
     }
 
     override val settings: Flow<GlassSettings> = local.changes { it in SyncedPrefKeys.all }
@@ -41,7 +48,7 @@ class SettingsRepositoryImpl(
         style = StyleParam.entries.associateWith(GlassPrefMapper::default)
     )
 
-    override suspend fun applyRecommendedGlass(): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun applyRecommendedGlass(): Boolean = withContext(writes) {
         // Save all preset values in one local transaction, then mirror the
         // same values through the existing remote preference channel.
         val changes = RecommendedGlassPreset.values()
@@ -67,7 +74,7 @@ class SettingsRepositoryImpl(
     private fun isRetired(toggle: GlassToggle): Boolean =
         toggle == GlassToggle.SHADE_BACKGROUND || toggle == GlassToggle.CRYSTAL_LOCKSCREEN_CARDS
 
-    override suspend fun setToggle(toggle: GlassToggle, enabled: Boolean) = withContext(Dispatchers.IO) {
+    override suspend fun setToggle(toggle: GlassToggle, enabled: Boolean) = withContext(writes) {
         val key = GlassPrefMapper.key(toggle)
         val effective = enabled && !isRetired(toggle)
         local.putBoolean(key, effective)
@@ -92,7 +99,8 @@ class SettingsRepositoryImpl(
     override suspend fun setBatterySaverBackground(background: BatterySaverBackground) =
         putFloat(PrefKeys.BATTERY_SAVER_BACKGROUND, background.ordinal.toFloat())
 
-    private suspend fun putFloat(key: String, value: Float) = withContext(Dispatchers.IO) {
+    private suspend fun putFloat(key: String, value: Float) = withContext(writes) {
+        if (!value.isFinite()) return@withContext
         local.putFloat(key, value)
         xposed.edit { it.putFloat(key, value) }
     }

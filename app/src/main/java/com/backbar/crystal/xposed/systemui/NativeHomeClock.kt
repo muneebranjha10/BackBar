@@ -13,7 +13,6 @@ import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
-import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.data.source.PrefsContract
 import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.hook.HookEnv
@@ -24,7 +23,6 @@ import com.backbar.crystal.xposed.hook.field
 import com.backbar.crystal.xposed.hook.hookAllAfter
 import com.backbar.crystal.xposed.hook.findMethod
 import com.backbar.crystal.xposed.hook.intercept
-import com.backbar.crystal.xposed.prefs.ModulePrefs
 import java.io.ByteArrayOutputStream
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
@@ -64,8 +62,8 @@ internal object NativeHomeClock {
     private var generation = 0
     private var digitClass: Class<*>? = null
     private data class Glyph(val view: WeakReference<TextView>,val bounds: Rect)
-    private fun enabled() = ModulePrefs.boolean(PrefKeys.ENABLED,false) &&
-        ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS,false)
+    private fun enabled() = GlassConfig.enabled && GlassConfig.homeCoverGlass &&
+        GlassConfig.useNativeHomeClock && !DozeTracker.isDozing
     private fun activeUser() = ActivityManager::class.java.callStatic("getCurrentUser") as? Int
     private val periodic = object : Runnable {
         override fun run() {
@@ -91,11 +89,11 @@ internal object NativeHomeClock {
         // through the wrong classloader or inspecting any other UI content.
         count += View::class.java.hookAllAfter("layout") {chain,_ ->
             val v=chain.thisObject as? View ?: return@hookAllAfter
-            if(isSamsungClock(v)) observeClock(v)
+            if (enabled() && isSamsungClock(v)) observeClock(v)
         }
         count += View::class.java.hookAllAfter("onAttachedToWindow") {chain,_ ->
             val v=chain.thisObject as? View ?: return@hookAllAfter
-            if(isSamsungClock(v)) observeClock(v)
+            if (enabled() && isSamsungClock(v)) observeClock(v)
         }
         // Verified fields and method signatures in the user's SystemUI DEX;
         // Samsung's actual clock is loaded from a separate plugin classloader.
@@ -118,7 +116,14 @@ internal object NativeHomeClock {
             (chain.thisObject.field("clockStyleView").field("currentClockView") as? View)?.let { styleRoot=WeakReference(it) }
             request()
         }
-        ModulePrefs.addListener { main.post {
+        DozeTracker.addListener(::refresh)
+        if (enabled()) main.post(periodic)
+        Log.i(TAG,"Native digital clock hooks=$count")
+        return count
+    }
+
+    fun refresh() {
+        main.post {
             main.removeCallbacks(periodic)
             if (enabled()) main.post(periodic) else {
                 generation++
@@ -127,10 +132,7 @@ internal object NativeHomeClock {
                 lastMinute = -1L
                 samsungSelected=null;lastSamsungMinute=-1L;samsungBounds=null;observedClock=null;samsungUser=-1;samsungRefreshMinute=-1L;wasLocked=false
             }
-        } }
-        if (enabled()) main.post(periodic)
-        Log.i(TAG,"Native digital clock hooks=$count")
-        return count
+        }
     }
     private fun request() {
         if (!enabled() || pending || Looper.myLooper()!=Looper.getMainLooper()) return
@@ -157,7 +159,7 @@ internal object NativeHomeClock {
         return out.distinct()
     }
     private fun tick() {
-        if (!enabled() || busy) return
+        if (!enabled() || busy || SystemClock.uptimeMillis() - lastAttempt < 350L) return
         val ctx=HostApplication.get() ?: return
         val who=activeUser() ?: return
         if (ctx.call("getUserId")!=who) return
@@ -167,7 +169,6 @@ internal object NativeHomeClock {
         val km=ctx.getSystemService(KeyguardManager::class.java) ?: return
         if (DozeTracker.isDozing) return
         val now=System.currentTimeMillis()/60000L
-        if (SystemClock.uptimeMillis()-lastAttempt<350L) return
         lastAttempt=SystemClock.uptimeMillis()
         val locked=km.isKeyguardLocked
         if(locked && !wasLocked) {
@@ -381,9 +382,11 @@ internal object NativeHomeClock {
             val png=try { ByteArrayOutputStream().use { out -> bitmap.compress(Bitmap.CompressFormat.PNG,100,out);out.toByteArray() } }
                 catch (_:Throwable) { null } finally { bitmap.recycle() }
             main.post {
-                busy=false
-                if (png==null || png.size>450000 || token!=generation || activeUser()!=who ||
-                    minute!=System.currentTimeMillis()/60000L || !enabled()) return@post
+                if (png==null || png.size !in 1..450000 || token!=generation || activeUser()!=who ||
+                    minute!=System.currentTimeMillis()/60000L || !enabled()) {
+                    busy=false
+                    return@post
+                }
                 worker.execute {
                     val ok=runCatching {
                         ctx.contentResolver.call(PrefsContract.BASE_URI,"publish_native_clock",null,Bundle().apply {
@@ -391,6 +394,7 @@ internal object NativeHomeClock {
                         })
                     }.getOrNull()?.getBoolean("ok")==true
                     main.post {
+                        busy=false
                         if(ok && generation==token) { lastMinute=minute;Log.i(TAG,"Native clock frame published") }
                     }
                 }

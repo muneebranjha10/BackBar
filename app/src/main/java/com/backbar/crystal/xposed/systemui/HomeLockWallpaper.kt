@@ -3,6 +3,7 @@ package com.backbar.crystal.xposed.systemui
 import android.app.ActivityManager
 import android.app.KeyguardManager
 import android.app.WallpaperManager
+import com.backbar.crystal.xposed.hook.openHostWallpaper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -116,12 +117,13 @@ internal object HomeLockWallpaper {
         }
         val now=SystemClock.uptimeMillis()
         val frozen = !locked && previewIsSurface && previewUser == who && previewFrame != null && lastId == id
-        if (!WallpaperPolicy.refreshDue(justLocked, now - lastAt, previewFrame != null, frozen)) return
+        if (!WallpaperPolicy.refreshDue(justLocked, now - lastAt, previewFrame != null, frozen,
+                publishedStatic = !locked && !previewIsSurface && id > 0 && lastId == id && previewUser == who)) return
         lastAt=now
         // Prefer verified current lock-wallpaper surface. The static source
         // is wallpaper pixels only; no system window is ever drawn here.
         if(locked) {
-            WallpaperSurfaceSource.recentBitmap()?.let { bitmap -> publish(ctx,bitmap,id,who,surface=true);return }
+            WallpaperSurfaceSource.recentBitmap(forCover = true)?.let { bitmap -> publish(ctx,bitmap,id,who,surface=true);return }
             val token = epoch
             WallpaperSurfaceSource.request(80L, cover = true) { bitmap ->
                 Guard.run("$TAG.surface", Unit) {
@@ -145,7 +147,7 @@ internal object HomeLockWallpaper {
             val bitmap=runCatching {
                 // This is the standard, permitted wallpaper API. Refusal
                 // means unavailable; never substitute a screenshot.
-                wm.getWallpaperFile(WallpaperManager.FLAG_LOCK)?.use { fd ->
+                wm.openHostWallpaper(WallpaperManager.FLAG_LOCK)?.use { fd ->
                     val opts=BitmapFactory.Options().apply { inJustDecodeBounds=true }
                     BitmapFactory.decodeFileDescriptor(fd.fileDescriptor,null,opts)
                     if(opts.outWidth<=0 || opts.outHeight<=0) return@use null

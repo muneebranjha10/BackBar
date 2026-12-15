@@ -1,6 +1,7 @@
 package com.backbar.crystal.xposed.systemui
 
 import android.app.WallpaperManager
+import com.backbar.crystal.xposed.hook.openHostWallpaper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.backbar.crystal.xposed.glass.ClockBlur
@@ -17,7 +18,7 @@ internal object ClockWallpaper {
         val placement = LockWallpaperTracker.placement
         if (tracked != null && placement != null) return ClockBlur.apply(tracked, request.blurPx, placement.width())
         val target = if (request.blurPx <= 0f) SHARP_SAMPLE_SIZE else SAMPLE_SIZE
-        val image = manager.getWallpaperFile(which)?.use { file ->
+        val image = manager.openHostWallpaper(which)?.use { file ->
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFileDescriptor(file.fileDescriptor, null, options)
             if (options.outWidth <= 0 || options.outHeight <= 0) return null
