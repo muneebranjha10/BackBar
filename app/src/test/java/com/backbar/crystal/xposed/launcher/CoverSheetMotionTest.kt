@@ -51,4 +51,11 @@ class CoverSheetMotionTest {
         org.junit.Assert.assertTrue(CoverSheetMotion.hideTime(.5f,1200L) in 410L..420L)
         assertEquals(0L,CoverSheetMotion.hideTime(1f,1200L))
     }
+    @Test fun outsideShadowOnlyDuringGlassTransition() {
+        assertEquals(0f,CoverSheetMotion.outsideDim(0f,0f),0f)
+        assertEquals(.24f,CoverSheetMotion.outsideDim(.5f,0f),.0001f)
+        assertEquals(.12f,CoverSheetMotion.outsideDim(.5f,.5f),.0001f)
+        assertEquals(0f,CoverSheetMotion.outsideDim(1f,1f),0f)
+        assertEquals(0f,CoverSheetMotion.outsideDim(Float.NaN,0f),0f)
+    }
 }

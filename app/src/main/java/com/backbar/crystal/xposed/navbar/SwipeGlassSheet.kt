@@ -307,12 +307,13 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         val save=canvas.save()
         return try {
             drawOpticalEdge(canvas,backdrop,0f,shift,radius,
-                v.resources.displayMetrics.density,alpha,if(backdrop!=null) alpha else 0f)
+                v.resources.displayMetrics.density,alpha,if(backdrop!=null) alpha else 0f,homeLens=true)
         } finally {canvas.restoreToCount(save)}
     }
 
     private fun drawOpticalEdge(canvas:Canvas, f:BackdropFrame?, sampleX:Float,
-        sampleY:Float,radius:Float,density:Float,appearance:Float,opacity:Float):Boolean {
+        sampleY:Float,radius:Float,density:Float,appearance:Float,opacity:Float,
+        homeLens:Boolean=false):Boolean {
             // The shader owns the complete edge mask and feathers both its
             // depth and side ends. No second inset path or rectangular cut.
             canvas.clipRect(0f, maxOf(0f, height - radius - 76f * density),
@@ -322,8 +323,10 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 refracted = Guard.run("SwipeGlassSheet.shader", false) {
                     val lens = sheetLens ?: BackdropV2Lens().also { sheetLens = it }
                     lens.draw(canvas, path, f, sampleX, sampleY,
-                        width.toFloat(), height.toFloat(), radii, 34f * density, 23f * density,
-                        continuousEdge = true, fast = fast, opacity = opacity)
+                        width.toFloat(), height.toFloat(), radii,
+                        (if(homeLens) 48f else 34f)*density,(if(homeLens) 26f else 23f)*density,
+                        continuousEdge = true, fast = fast, opacity = opacity,
+                        dispersionOverride=if(homeLens) .045f else null,clearCover=homeLens)
                 }
             }
             if (!refracted || opacity < 1f) {

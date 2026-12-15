@@ -33,6 +33,11 @@ internal object CoverSheetMotion {
         if (!fraction.isFinite() || !wallpaperAlpha.isFinite()) return 0f
         return smoothstep(fraction/.035f)*(1f-smoothstep(wallpaperAlpha))
     }
+    // Fade in the exposed-region shadow with gesture travel, not with a
+    // full-screen overlay. No shadow when the cover is closed or settled.
+    fun outsideDim(fraction:Float,wallpaperAlpha:Float):Float =
+        if(!fraction.isFinite() || !wallpaperAlpha.isFinite()) 0f
+        else .24f*smoothstep(fraction/.16f)*(1f-smoothstep(wallpaperAlpha))
     /** Clock belongs to the glass, not the wallpaper crossfade. */
     fun clockOpacity(fraction: Float): Float =
         if (!fraction.isFinite()) 0f else smoothstep(fraction/.10f)

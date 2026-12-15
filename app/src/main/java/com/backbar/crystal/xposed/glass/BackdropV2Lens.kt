@@ -50,7 +50,9 @@ internal class BackdropV2Lens {
         lens.setFloatUniform("offset", 0f, 0f)
         lens.setFloatUniform("cornerRadii", radii)
         lens.setFloatUniform("refractionHeight", lensHeight)
-        lens.setFloatUniform("refractionAmount", -amount)
+        // The clear Home bevel magnifies the backdrop by sampling toward the rim.
+        // Preserve the original signed displacement for all other materials.
+        lens.setFloatUniform("refractionAmount", if (clearCover) minOf(amount,lensHeight*.58f) else -amount)
         lens.setFloatUniform("depthEffect", 0f)
         lens.setFloatUniform("chromaticAberration", dispersionOverride?.coerceIn(0f,1f) ?: if (credentialCapsule) .62f else if (continuousEdge) .50f else .20f)
         lens.setFloatUniform("credentialCapsule", if (credentialCapsule) 1f else 0f)
@@ -195,7 +197,7 @@ half4 main(float2 coord) {
     // Feather the inward boundary, so an asynchronously sampled wallpaper
     // never leaves a hard rectangular texture seam against native content.
     float coverage = 1.0 - smoothstep(
-        refractionHeight * (continuousEdge > 0.5 ? 0.52 : 0.20),
+        refractionHeight * (clearCover > 0.5 ? 0.76 : continuousEdge > 0.5 ? 0.52 : 0.20),
         refractionHeight, -sd);
     if (credentialCapsule > 0.5) {
         // The small glass control samples the real wallpaper. Its center
@@ -225,7 +227,8 @@ half4 main(float2 coord) {
                         half(clamp(highlight, 0.0, 0.6)));
     }
     // Preserve the transparent body and avoid overbright duplicate icons.
-    if (clearCover > 0.5) coverage *= 0.90;
+    // Keep full optical coverage on the outer bevel; the inner feather
+    // merges continuously into the undistorted live Home background.
     return color * half(coverage * endFade * edgeAA);
 }"""
     }

@@ -675,6 +675,8 @@ internal object LauncherCoverSheet {
         private var lockFrame: BackdropFrame? = null
         private val pillRect = RectF()
         private val nativeClockRect = RectF()
+        private val outsideGlass = Path()
+        private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val pillBox = PillGeometry.calculateKeyguard(w,w,h)
         private val showPill = ModulePrefs.boolean(PrefKeys.IOS_NAV_BAR,false) && runCatching {
@@ -773,6 +775,19 @@ internal object LauncherCoverSheet {
             if (capturingBackdrop || fraction <= 0f) return
             updateClock(v)
             val shift = (fraction-1f)*h
+            // The moving contour separates the dimmed exposed Home from
+            // the undimmed interior. Do not tint the entire glass body.
+            val dim=CoverSheetMotion.outsideDim(fraction,if(body!=null)wallpaperAlpha else 0f)
+            if(dim>0f) {
+                outsideGlass.rewind()
+                outsideGlass.addPath(shape,0f,shift)
+                val clipped=canvas.save()
+                try {
+                    canvas.clipOutPath(outsideGlass)
+                    dimPaint.color=Color.argb((255f*dim).toInt(),0,0,0)
+                    canvas.drawRect(0f,0f,w.toFloat(),h.toFloat(),dimPaint)
+                } finally {canvas.restoreToCount(clipped)}
+            }
             val save = canvas.save()
             try {
                 canvas.translate(0f,shift)
