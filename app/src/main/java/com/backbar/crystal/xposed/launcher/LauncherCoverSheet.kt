@@ -176,6 +176,7 @@ internal object LauncherCoverSheet {
                     if (!ownedStream && !dragging) {
                         if (abs(dx)>slop && abs(dx)>abs(dy) || dy < -slop) {
                             candidate = false
+                            report("Swipe ignored: horizontal or upward direction")
                             return@intercept chain.proceed()
                         }
                         if (dy <= slop || dy <= abs(dx)*1.25f)
@@ -187,6 +188,7 @@ internal object LauncherCoverSheet {
                         }
                         // Create the local visual first; do not steal the gesture if it fails.
                         if (!Guard.run("$TAG.create",false) { attach(a) }) {
+                            report("Swipe ignored: cover attach failed")
                             candidate = false
                             return@intercept chain.proceed()
                         }
@@ -205,6 +207,7 @@ internal object LauncherCoverSheet {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (!ownedStream) {
+                        if (candidate) report("Gesture ended before downward cover activation: dx=${(e.rawX-downX).toInt()} dy=${(e.rawY-downY).toInt()}")
                         candidate = false
                         recycleTracker()
                         return@intercept chain.proceed()

@@ -108,7 +108,7 @@ internal object HomeCoverGlass {
 
     private fun enqueue(p: Any, route: String) {
         if (Looper.myLooper() != Looper.getMainLooper()) return
-        if (!enabled()) { if (active) reset(); return }
+        if (!enabled()) { if (active) reset(); report("Native shade transition disabled"); return }
         candidate = WeakReference(p)
         if (!routeLogged) {
             routeLogged = true
@@ -274,6 +274,7 @@ internal object HomeCoverGlass {
             texture = BackdropFrame(bitmap,Rect(l,t,l+bw,t+bh),bitmap.width.toFloat()/bw)
             if (!logged) { logged = true; Log.i(TAG,"Wallpaper texture ready; liveSurface=$surface") }
             invalidateSelf()
+            v.postInvalidateOnAnimation()
         }
 
         fun move(f: Float) {
@@ -283,7 +284,7 @@ internal object HomeCoverGlass {
                 setBounds(0,0,v.width,v.height)
             val visible = next > .001f && next < .999f
             if (isVisible != visible) setVisible(visible,false)
-            if (fraction != next) { fraction = next; invalidateSelf() }
+            if (fraction != next) { fraction = next; invalidateSelf(); v.postInvalidateOnAnimation() }
         }
 
         override fun draw(canvas: Canvas) {
