@@ -9,6 +9,10 @@ import com.backbar.crystal.domain.model.StyleParam
 internal fun levelLabel(level: GlassLevel): Int = when (level) {
     GlassLevel.GLOBAL_GLASS_TINT -> R.string.global_glass_tint
     GlassLevel.NAV_BAR_STYLE -> R.string.nav_bar_style
+    GlassLevel.COVER_CLOCK_STYLE -> R.string.cover_clock_style
+    GlassLevel.COVER_CLOCK_SIZE -> R.string.cover_clock_size
+    GlassLevel.COVER_CLOCK_POSITION -> R.string.cover_clock_position
+    GlassLevel.COVER_CLOCK_COLOR -> R.string.cover_clock_color
     GlassLevel.TILE_TINT -> R.string.level_tile_tint
     GlassLevel.ACTIVE_TILE_TINT -> R.string.level_active_tile_tint
     GlassLevel.FOOTER_TINT -> R.string.level_footer_tint

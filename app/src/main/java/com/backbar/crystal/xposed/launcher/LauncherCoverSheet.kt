@@ -37,6 +37,8 @@ import android.view.animation.DecelerateInterpolator
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import com.backbar.crystal.data.source.PrefKeys
+import com.backbar.crystal.domain.model.CoverClockDesign
+import com.backbar.crystal.ui.components.CoverClockRenderer
 import com.backbar.crystal.data.source.PrefsContract
 import com.backbar.crystal.xposed.glass.BackdropFrame
 import com.backbar.crystal.xposed.navbar.PillGeometry
@@ -122,6 +124,8 @@ internal object LauncherCoverSheet {
             val a = host?.get() ?: return
             if (!enabled()) return
             requestClock(a)
+            cover?.invalidateSelf()
+            a.window.decorView.postInvalidateOnAnimation()
             requestLockWallpaper(a)
             updateRemoteReady()
             HomeCoverReceiver.register(a)
@@ -380,9 +384,10 @@ internal object LauncherCoverSheet {
                 startClock(a)
             }
         }
-        ModulePrefs.addListener {
+        ModulePrefs.addListener { key ->
             main.post {
                 if (!enabled()) clear()
+                else if(key==null || key.startsWith("cover_clock_")) cover?.refreshClockDesign()
                 else host?.get()?.let { loadWallpaper(it) }
             }
         }
@@ -702,6 +707,14 @@ internal object LauncherCoverSheet {
         private var lockFrame: BackdropFrame? = null
         private val pillRect = RectF()
         private val nativeClockRect = RectF()
+        private val customClock=CoverClockRenderer()
+        private var design=CoverClockDesign.of(0f,19f,19f,0f)
+        private fun refreshDesign() {
+            design=CoverClockDesign.of(ModulePrefs.float(PrefKeys.COVER_CLOCK_STYLE,0f),
+                ModulePrefs.float(PrefKeys.COVER_CLOCK_SIZE,19f),ModulePrefs.float(PrefKeys.COVER_CLOCK_POSITION,19f),
+                ModulePrefs.float(PrefKeys.COVER_CLOCK_COLOR,0f))
+        }
+        fun refreshClockDesign() { refreshDesign();invalidateSelf();owner.get()?.postInvalidateOnAnimation() }
         private val outsideGlass = Path()
         private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -750,6 +763,7 @@ internal object LauncherCoverSheet {
         init {
             if(wallpaper!=null) setLockWallpaper(wallpaper)
             updateClock(root)
+            refreshDesign()
         }
         fun setLockWallpaper(bitmap: Bitmap) {
             if(bitmap.isRecycled) return
@@ -855,7 +869,9 @@ internal object LauncherCoverSheet {
                     // even when wallpaper opacity is exactly zero.
                     val clockAlpha=CoverSheetMotion.clockOpacity(fraction)
                     val native=nativeClock?.takeIf { it.minute==System.currentTimeMillis()/60000L && !it.image.isRecycled }
-                    if(native!=null) {
+                    if(design.custom) {
+                        customClock.draw(canvas,v.context,w.toFloat(),h.toFloat(),design,clockAlpha)
+                    } else if(native!=null) {
                         val r=native.rect
                         nativeClockRect.set(r[0]*w,r[1]*h,r[2]*w,r[3]*h)
                         paint.color=Color.WHITE;paint.style=Paint.Style.FILL;paint.isFilterBitmap=true

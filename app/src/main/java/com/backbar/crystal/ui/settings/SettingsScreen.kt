@@ -142,6 +142,9 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 R.drawable.ic_section_navigation, state.settings.isOn(GlassToggle.HOME_COVER_GLASS), enabled,
                 { viewModel.onToggle(GlassToggle.HOME_COVER_GLASS, it) })
         }
+        if (state.settings.isOn(GlassToggle.HOME_COVER_GLASS)) item(key = "cover_clock_editor") {
+            CoverClockEditor(state.settings,viewModel)
+        }
         item(key = "fluid_unlock") {
             RootedMenuRow("Fluid unlock animation", "Home icon fly-in after native unlock · One UI Home scope required",
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FLUID_UNLOCK), enabled,
