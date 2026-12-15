@@ -5,6 +5,10 @@ import android.app.KeyguardManager
 import android.app.WallpaperManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.view.WindowManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -34,6 +38,13 @@ internal object HomeLockWallpaper {
     private var lastUser = -1
     private var lastAt = -100000L
     private var wasLocked = false
+    private var observedId=Int.MIN_VALUE
+    private var previewFrame:Bitmap?=null
+    private var previewUser=-1
+    fun preview():Bitmap? {
+        val current=ActivityManager::class.java.callStatic("getCurrentUser") as? Int ?: return null
+        return previewFrame?.takeIf { enabled() && previewUser==current && !it.isRecycled }
+    }
     private fun enabled() = GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS,false)
     private val tick = object : Runnable {
         override fun run() {
@@ -46,7 +57,7 @@ internal object HomeLockWallpaper {
         ModulePrefs.addListener { main.post {
             main.removeCallbacks(tick)
             if (enabled()) main.post(tick) else {
-                epoch++; lastId=Int.MIN_VALUE;lastAt=-100000L;wasLocked=false
+                epoch++; lastId=Int.MIN_VALUE;lastAt=-100000L;wasLocked=false;observedId=Int.MIN_VALUE;previewFrame=null;previewUser=-1
                 val ctx=HostApplication.get()
                 if(ctx!=null) worker.execute { runCatching {
                     ctx.contentResolver.call(PrefsContract.BASE_URI,"publish_cover_wallpaper",null,null)
@@ -60,7 +71,7 @@ internal object HomeLockWallpaper {
         val ctx=HostApplication.get() ?: return
         val who=ActivityManager::class.java.callStatic("getCurrentUser") as? Int ?: return
         if(ctx.call("getUserId")!=who) return
-        if(lastUser!=who) { epoch++;lastUser=who;lastId=Int.MIN_VALUE;lastAt=-100000L;wasLocked=false }
+        if(lastUser!=who) { epoch++;lastUser=who;lastId=Int.MIN_VALUE;lastAt=-100000L;wasLocked=false;observedId=Int.MIN_VALUE;previewFrame=null;previewUser=-1 }
         if(busy) return
         val km=ctx.getSystemService(KeyguardManager::class.java) ?: return
         val locked=km.isKeyguardLocked && !DozeTracker.isDozing
@@ -68,6 +79,11 @@ internal object HomeLockWallpaper {
         wasLocked=locked
         val wm=WallpaperManager.getInstance(ctx)
         val id=runCatching { wm.getWallpaperId(WallpaperManager.FLAG_LOCK) }.getOrDefault(-1)
+        if(id!=observedId) {
+            observedId=id;previewFrame=null;previewUser=-1;lastId=Int.MIN_VALUE;lastAt=-100000L
+            // Discard stale bridge content when the selected wallpaper changes.
+            worker.execute { runCatching {ctx.contentResolver.call(PrefsContract.BASE_URI,"publish_cover_wallpaper",null,null)} }
+        }
         val now=SystemClock.uptimeMillis()
         if(!justLocked && id==lastId && now-lastAt<10000L) return
         if(now-lastAt<1500L) return
@@ -82,12 +98,12 @@ internal object HomeLockWallpaper {
             }
             // Do not mark busy with a competing file decode before the
             // asynchronous PixelCopy callback can deliver the lock surface.
-            val cached=if(LockWallpaperTracker.sourceUser==who) LockWallpaperTracker.source else null
+            val cached=if(LockWallpaperTracker.sourceUser==who && LockWallpaperTracker.sourceWallpaperId==id) LockWallpaperTracker.source else null
             if(cached==null) return
         }
-        val cached=if(LockWallpaperTracker.sourceUser==who) LockWallpaperTracker.source else null
+        val cached=if(LockWallpaperTracker.sourceUser==who && LockWallpaperTracker.sourceWallpaperId==id) LockWallpaperTracker.source else null
         if(cached!=null && !cached.isRecycled) {
-            publish(ctx,cached,id,who)
+            publish(ctx,cached,id,who,LockWallpaperTracker.placement,LockWallpaperTracker.scale)
             return
         }
         if(id<=0) { Log.i(TAG,"Lock wallpaper requires a valid surface frame");return }
@@ -118,27 +134,56 @@ internal object HomeLockWallpaper {
             }
         }
     }
-    private fun publish(ctx:android.content.Context,bitmap:Bitmap,id:Int,who:Int) {
-        if(busy || bitmap.isRecycled || !enabled()) return
-        val ratio=minOf(1f,1080f/maxOf(bitmap.width,bitmap.height))
-        val scaled=Bitmap.createScaledBitmap(bitmap,(bitmap.width*ratio).toInt().coerceAtLeast(1),
-            (bitmap.height*ratio).toInt().coerceAtLeast(1),true)
-        val copy=scaled.copy(Bitmap.Config.ARGB_8888,false)
-        if(scaled!==bitmap) scaled.recycle()
-        if(copy==null) return
+    private fun publish(ctx:android.content.Context,bitmap:Bitmap,id:Int,who:Int,
+        placement:RectF?=null,zoom:Float=1f) {
+        if(busy || bitmap.isRecycled || !enabled() || observedId!=id) return
+        val bounds=ctx.getSystemService(WindowManager::class.java)?.maximumWindowMetrics?.bounds ?: return
+        if(bounds.width()<=0 || bounds.height()<=0) return
+        // Compose the wallpaper at the physical display aspect ratio first.
+        // The launcher and the app shade then share this exact same crop.
+        val ratio=minOf(1f,1440f/maxOf(bounds.width(),bounds.height()))
+        val outW=(bounds.width()*ratio).toInt().coerceAtLeast(1)
+        val outH=(bounds.height()*ratio).toInt().coerceAtLeast(1)
+        val copy=Bitmap.createBitmap(outW,outH,Bitmap.Config.ARGB_8888)
+        val target=RectF(0f,0f,bounds.width().toFloat(),bounds.height().toFloat())
+        val source=placement?.let { RectF(it).apply {
+            offset(-bounds.left.toFloat(),-bounds.top.toFloat())
+            val z=zoom.takeIf {it.isFinite() && it in 1f..2f} ?: 1f
+            val cx=target.centerX();val cy=target.centerY()
+            set(cx+(left-cx)*z,cy+(top-cy)*z,cx+(right-cx)*z,cy+(bottom-cy)*z)
+        } }?.takeIf {it.contains(target)}
+        val dest=source ?: run {
+            val scale=maxOf(target.width()/bitmap.width,target.height()/bitmap.height)
+            val w=bitmap.width*scale;val h=bitmap.height*scale
+            RectF((target.width()-w)*.5f,(target.height()-h)*.5f,
+                (target.width()+w)*.5f,(target.height()+h)*.5f)
+        }
+        val canvas=Canvas(copy)
+        canvas.scale(outW/target.width(),outH/target.height())
+        canvas.drawBitmap(bitmap,null,dest,Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        previewFrame=copy;previewUser=who
         busy=true
         val token=epoch
         worker.execute {
             val bytes=try {
                 ByteArrayOutputStream().use { out ->
-                    copy.compress(Bitmap.CompressFormat.JPEG,85,out)
-                    if(out.size()>320000) { out.reset();copy.compress(Bitmap.CompressFormat.JPEG,65,out) }
+                    copy.compress(Bitmap.CompressFormat.JPEG,93,out)
+                    if(out.size()>320000) {
+                        // Prefer retaining color detail over a hard low-quality
+                        // compression pass; lower resolution only as necessary.
+                        val small=Bitmap.createScaledBitmap(copy,(copy.width*.78f).toInt().coerceAtLeast(1),
+                            (copy.height*.78f).toInt().coerceAtLeast(1),true)
+                        try {
+                            out.reset();small.compress(Bitmap.CompressFormat.JPEG,90,out)
+                            if(out.size()>320000) {out.reset();small.compress(Bitmap.CompressFormat.JPEG,80,out)}
+                        } finally {if(small!==copy)small.recycle()}
+                    }
                     out.toByteArray().takeIf { it.size in 1..320000 }
                 }
-            } catch (_:Throwable) { null } finally { copy.recycle() }
+            } catch (_:Throwable) { null } // borrowed by the in-app renderer; never recycle during display
             main.post {
                 busy=false
-                if(bytes==null || token!=epoch || !enabled() || ActivityManager::class.java.callStatic("getCurrentUser")!=who) return@post
+                if(bytes==null || token!=epoch || observedId!=id || !enabled() || ActivityManager::class.java.callStatic("getCurrentUser")!=who) return@post
                 worker.execute {
                     val ok=runCatching {
                         ctx.contentResolver.call(PrefsContract.BASE_URI,"publish_cover_wallpaper",null,Bundle().apply {

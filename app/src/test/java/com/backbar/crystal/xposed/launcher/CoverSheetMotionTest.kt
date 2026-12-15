@@ -23,10 +23,18 @@ class CoverSheetMotionTest {
         org.junit.Assert.assertEquals(560L,CoverSheetMotion.revealTime(0f))
         org.junit.Assert.assertEquals(0L,CoverSheetMotion.revealTime(Float.NaN))
     }
-    @Test fun openingDragNeverRevealsWallpaper() {
-        for (f in listOf(0f,.25f,.5f,.9f,1f))
-            assertEquals(0f,CoverSheetMotion.dragWallpaperAlpha(0f,0f,f),0f)
-        assertEquals(1f,CoverSheetMotion.edgeOpacity(1f,0f),0f)
+    @Test fun wallpaperPhaseIsReversibleAndContinuous() {
+        var last=0f
+        for(i in 0..100) {
+            val f=i/100f
+            val open=CoverSheetMotion.dragWallpaperAlpha(0f,0f,f)
+            val close=CoverSheetMotion.dragWallpaperAlpha(1f,1f,f)
+            assertEquals(open,close,0f)
+            org.junit.Assert.assertTrue(open>=last)
+            last=open
+        }
+        assertEquals(1f,last,0f)
+        assertEquals(0f,CoverSheetMotion.wallpaperAt(.25f),0f)
     }
     @Test fun committedReleaseRevealsWallpaperEvenIfFullyDragged() {
         assertEquals(0f,CoverSheetMotion.settleWallpaperAlpha(0f,1f,0f),0f)
@@ -37,7 +45,7 @@ class CoverSheetMotionTest {
     @Test fun canceledOpeningAndClosingRemainClear() {
         assertEquals(0f,CoverSheetMotion.settleWallpaperAlpha(0f,0f,.5f),0f)
         assertEquals(1f,CoverSheetMotion.dragWallpaperAlpha(1f,1f,1f),0f)
-        assertEquals(0f,CoverSheetMotion.dragWallpaperAlpha(1f,1f,.5f),0f)
+        org.junit.Assert.assertTrue(CoverSheetMotion.dragWallpaperAlpha(1f,1f,.5f)<.2f)
         assertEquals(0f,CoverSheetMotion.settleWallpaperAlpha(1f,0f,1f),0f)
     }
     @Test fun clockVisibleOnClearMovingSheet() {
@@ -53,13 +61,13 @@ class CoverSheetMotionTest {
     }
     @Test fun outsideShadowOnlyDuringGlassTransition() {
         assertEquals(0f,CoverSheetMotion.outsideDim(0f,0f),0f)
-        assertEquals(.16f,CoverSheetMotion.outsideDim(.5f,0f),.0001f)
-        assertEquals(.08f,CoverSheetMotion.outsideDim(.5f,.5f),.0001f)
+        assertEquals(.08f,CoverSheetMotion.outsideDim(.5f,0f),.0001f)
+        assertEquals(.04f,CoverSheetMotion.outsideDim(.5f,.5f),.0001f)
         assertEquals(0f,CoverSheetMotion.outsideDim(1f,1f),0f)
         assertEquals(0f,CoverSheetMotion.outsideDim(Float.NaN,0f),0f)
     }
     @Test fun closingExposesClearGlassBeforeSheetLeaves() {
-        assertEquals(0f,CoverSheetMotion.dragWallpaperAlpha(1f,1f,.64f),.0001f)
+        org.junit.Assert.assertTrue(CoverSheetMotion.dragWallpaperAlpha(1f,1f,.64f)<.5f)
         assertEquals(0f,CoverSheetMotion.settleWallpaperAlpha(1f,0f,.82f),.0001f)
         assertEquals(1f,CoverSheetMotion.edgeOpacity(.5f,0f),.0001f)
     }
@@ -86,6 +94,6 @@ class CoverSheetMotionTest {
             assertEquals(1f,previous,0f)
         }
         assertEquals(1f,CoverSheetMotion.iconScale(0f),0f)
-        assertEquals(1.055f,CoverSheetMotion.iconScale(1f),.00001f)
+        assertEquals(1.015f,CoverSheetMotion.iconScale(1f),.00001f)
     }
 }

@@ -138,7 +138,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 { viewModel.onToggle(GlassToggle.FACE_UNLOCK_MOTION, it) })
         }
         item(key = "home_cover_glass") {
-            RootedMenuRow("Liquid Glass slide", "Home cover + in-app native shade transition · swipe down from the left or center",
+            RootedMenuRow("Liquid Glass slide", "Shared wallpaper transition · swipe down from the left or center",
                 R.drawable.ic_section_navigation, state.settings.isOn(GlassToggle.HOME_COVER_GLASS), enabled,
                 { viewModel.onToggle(GlassToggle.HOME_COVER_GLASS, it) })
         }
@@ -147,7 +147,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         }
         item(key = "ios_notification_center") {
             RootedMenuRow("iOS Notification Center",
-                "Experimental · rounded native shade cards · native notification actions preserved",
+                "Native notification cards · top swipe on Home and in apps",
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.IOS_NOTIFICATION_CENTER), enabled,
                 { viewModel.onToggle(GlassToggle.IOS_NOTIFICATION_CENTER, it) })
         }

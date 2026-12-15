@@ -55,6 +55,10 @@ internal object LockWallpaperTracker {
         private set
 
     @Volatile
+    var sourceWallpaperId = Int.MIN_VALUE
+        private set
+
+    @Volatile
     var generation = 0
         private set
 
@@ -84,7 +88,8 @@ internal object LockWallpaperTracker {
         val display = context.getSystemService(WindowManager::class.java)?.currentWindowMetrics?.bounds ?: return
         if (display.isEmpty) return
         val next = placementOf(engine, context, display, bitmap.width, bitmap.height) ?: return
-        if (lastBitmap?.get() === bitmap && lastPlacement == next && lastUser == user && source != null) {
+        val wallpaperId=runCatching {WallpaperManager.getInstance(context).getWallpaperId(WallpaperManager.FLAG_LOCK)}.getOrDefault(-1)
+        if (lastBitmap?.get() === bitmap && lastPlacement == next && lastUser == user && sourceWallpaperId==wallpaperId && source != null) {
             updateScale(engine)
             return
         }
@@ -100,6 +105,7 @@ internal object LockWallpaperTracker {
         sourceUser = -1
         source = copy
         placement = next
+        sourceWallpaperId=wallpaperId
         sourceUser = user
         generation++
         HookEnv.log("LockWallpaperTracker: wallpaper texture acquired ${copy.width}x${copy.height}")

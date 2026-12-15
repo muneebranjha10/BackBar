@@ -545,7 +545,7 @@ internal object LauncherCoverSheet {
                 if (wallpaperEpoch != token || host?.get() !== a || !enabled()) {
                     result?.recycle(); return@post
                 }
-                if(result!=null) wallpaper = result
+                if(result!=null) {wallpaper = result;cover?.updateBackdrop(result)}
             }
         }
     }
@@ -555,7 +555,9 @@ internal object LauncherCoverSheet {
         if (!eligible(a)) return false
         val root = a.window.decorView
         startClock(a)
-        val image = captureOwnWindow(root,wallpaper)
+        // The real workspace remains visible. Sample wallpaper only, not a
+        // rasterized copy of its icons, which caused doubled/warped app icons.
+        val image = wallpaper
         lastBackdropAt = android.os.SystemClock.uptimeMillis()
         val drawable = Cover(root,image,lockWallpaper)
         drawable.setBounds(0,0,root.width,root.height)
@@ -623,7 +625,6 @@ internal object LauncherCoverSheet {
         if(hidePrepared || revealPrepared) Guard.run("$TAG.coverPoseFrame",Unit) {
             FluidUnlock.updateCoverPose(if(c.hasLockWallpaper()) wallpaperAlpha else 0f)
         }
-        refreshMovingBackdrop(c,wallpaperAlpha)
         c.move(f,wallpaperAlpha)
         HomeCoverReceiver.publishPill(f>.005f && c.hasMovingPill())
     }
@@ -648,8 +649,8 @@ internal object LauncherCoverSheet {
         anim.addUpdateListener {
             if (animator === anim) {
                 val p=CoverSheetMotion.releaseProgress(it.animatedValue as Float,distance,velocity,height,settleDuration)
-                moveCover(startFraction+(target-startFraction)*p,
-                    CoverSheetMotion.settleWallpaperAlpha(startAlpha,target,p))
+                val next=startFraction+(target-startFraction)*p
+                moveCover(next,CoverSheetMotion.wallpaperAt(next))
             }
         }
         anim.addListener(object: AnimatorListenerAdapter() {
@@ -725,7 +726,14 @@ internal object LauncherCoverSheet {
         private val swipeGlass = SwipeGlassSheet(root)
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val xy = IntArray(2)
-        private var frame = image?.let { BackdropFrame(it,Rect(0,0,w,h),it.width.toFloat()/w) }
+        private fun wallpaperFrame(bitmap:Bitmap):BackdropFrame {
+            val scale=maxOf(w.toFloat()/bitmap.width,h.toFloat()/bitmap.height)
+            val bw=(bitmap.width*scale).roundToInt().coerceAtLeast(w)
+            val bh=(bitmap.height*scale).roundToInt().coerceAtLeast(h)
+            val left=(w-bw)/2;val top=(h-bh)/2
+            return BackdropFrame(bitmap,Rect(left,top,left+bw,top+bh),bitmap.width.toFloat()/bw)
+        }
+        private var frame = image?.let(::wallpaperFrame)
         private var body: RenderNode? = null
         private var lockFrame: BackdropFrame? = null
         private val pillRect = RectF()
@@ -821,7 +829,8 @@ internal object LauncherCoverSheet {
         fun hasLockWallpaper(): Boolean = body!=null
         fun updateBackdrop(bitmap:Bitmap) {
             if(bitmap.isRecycled) return
-            frame=BackdropFrame(bitmap,Rect(0,0,w,h),bitmap.width.toFloat()/w)
+            frame=wallpaperFrame(bitmap)
+            invalidateSelf();owner.get()?.postInvalidateOnAnimation()
         }
         private fun drawMovingPill(canvas:Canvas,shift:Float) {
             if(!showPill || !HomeCoverReceiver.pillGranted()) return
@@ -881,10 +890,9 @@ internal object LauncherCoverSheet {
                 val inside = canvas.save()
                 try {
                     canvas.clipPath(shape)
-                    // During the finger-follow opening, no wallpaper or
-                    // opaque panel is drawn. The actual Home stays visible
-                    // through the glass. Only a committed release reveals it.
-                    // Never replace an unavailable lock wallpaper with a fake dark gradient.
+                    // Reveal the actual lock wallpaper continuously with the
+                    // sheet's position; keep Home visible during the clear phase.
+                    // Never substitute an unrelated or synthesized wallpaper.
                     val alpha=if(body!=null) wallpaperAlpha else 0f
                     if(alpha<1f) {
                         paint.shader=null
@@ -897,10 +905,17 @@ internal object LauncherCoverSheet {
                         if(node!=null && canvas.isHardwareAccelerated) {
                             node.alpha=alpha
                             canvas.drawRenderNode(node)
+                        } else lockFrame?.let { lock ->
+                            paint.shader=null;paint.style=Paint.Style.FILL
+                            paint.isFilterBitmap=true;paint.alpha=(alpha*255f).toInt()
+                            canvas.drawBitmap(lock.bitmap,null,RectF(lock.screenRect),paint)
+                            paint.alpha=255
                         }
                     }
                     // Clock is attached to the moving sheet from the start,
                     // even when wallpaper opacity is exactly zero.
+                    // Keep the clock legible against both the light Home
+                    // wallpaper and the real lock wallpaper without a duplicate.
                     val clockAlpha=CoverSheetMotion.clockOpacity(fraction)
                     val native=nativeClock?.takeIf { it.minute==System.currentTimeMillis()/60000L && !it.image.isRecycled }
                     if(design.custom) {

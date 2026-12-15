@@ -16,13 +16,14 @@ internal object CoverSheetMotion {
         // the remaining fly-in plays at its own normal speed after removal.
         return (smoothstep(reveal)*560f).toLong()
     }
-    // Wallpaper opacity is independent of sheet position. Even a drag
-    // all the way to the bottom is transparent until an opening release.
+    // Wallpaper and sheet use the same spatial phase in both directions.
     fun dragWallpaperAlpha(startFraction: Float, startAlpha: Float, fraction: Float): Float {
         if (!startFraction.isFinite() || !startAlpha.isFinite() || !fraction.isFinite()) return 0f
-        val travel = kotlin.math.abs(fraction.coerceIn(0f,1f)-startFraction.coerceIn(0f,1f))
-        return startAlpha.coerceIn(0f,1f) * (1f-smoothstep(travel/.36f))
+        return wallpaperAt(fraction)
     }
+    /** A single, reversible spatial phase. No wallpaper pop on release. */
+    fun wallpaperAt(fraction:Float):Float =
+        if(!fraction.isFinite()) 0f else smoothstep((fraction-.36f)/.64f)
     fun settleWallpaperAlpha(startAlpha: Float, target: Float, time: Float): Float {
         if (!startAlpha.isFinite() || !target.isFinite() || !time.isFinite()) return 0f
         val start = startAlpha.coerceIn(0f,1f)
@@ -40,7 +41,7 @@ internal object CoverSheetMotion {
     // full-screen overlay. No shadow when the cover is closed or settled.
     fun outsideDim(fraction:Float,wallpaperAlpha:Float):Float =
         if(!fraction.isFinite() || !wallpaperAlpha.isFinite()) 0f
-        else .16f*smoothstep(fraction/.24f)*(1f-smoothstep(wallpaperAlpha))
+        else .08f*smoothstep(fraction/.24f)*(1f-smoothstep(wallpaperAlpha))
     /** Clock belongs to the glass, not the wallpaper crossfade. */
     fun clockOpacity(fraction: Float): Float =
         if (!fraction.isFinite()) 0f else smoothstep(fraction/.10f)
@@ -71,8 +72,8 @@ internal object CoverSheetMotion {
     }
     // No oversized icons or independently timed fly-in on a transparent
     // cover. Home never becomes blank as the glass follows the finger.
-    fun iconScale(wallpaperAlpha:Float):Float = 1f+.055f*smoothstep(wallpaperAlpha)
-    fun dockOffset(wallpaperAlpha:Float):Float = .12f*smoothstep(wallpaperAlpha)
+    fun iconScale(wallpaperAlpha:Float):Float = 1f+.015f*smoothstep(wallpaperAlpha)
+    fun dockOffset(wallpaperAlpha:Float):Float = .06f*smoothstep(wallpaperAlpha)
     private fun smoothstep(value: Float): Float {
         val x=value.coerceIn(0f,1f)
         return x*x*(3f-2f*x)

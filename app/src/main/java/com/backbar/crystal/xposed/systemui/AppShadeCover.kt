@@ -2,216 +2,267 @@ package com.backbar.crystal.xposed.systemui
 
 import android.app.ActivityManager
 import android.app.KeyguardManager
+import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.ColorFilter
+import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.view.Choreographer
 import android.view.View
 import com.backbar.crystal.data.source.PrefKeys
+import com.backbar.crystal.xposed.glass.BackdropFrame
+import com.backbar.crystal.xposed.glass.BackdropV2Lens
 import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.field
+import com.backbar.crystal.xposed.hook.findMethod
 import com.backbar.crystal.xposed.hook.hookAllAfter
+import com.backbar.crystal.xposed.hook.intercept
+import com.backbar.crystal.xposed.launcher.CoverSheetMotion
 import com.backbar.crystal.xposed.prefs.ModulePrefs
 import java.lang.ref.WeakReference
+import java.util.WeakHashMap
+import kotlin.math.roundToInt
 
 /**
- * In-app counterpart to LauncherCoverSheet. Uses the REAL native shade,
- * not an unlocked imitation of keyguard placed on top of another app.
- * Samsung owns the backdrop, notifications, touches, and navigation.
- * The only extra surface is a non-touchable drawable in the shade's overlay.
- * No app pixels, secure surfaces, wallpaper substitute, or screenshot.
+ * The real SystemUI shade on unlocked apps. Draw a moving wallpaper/glass
+ * surface BEFORE dispatchDraw of the actual panel children, and clip to
+ * the moving rounded contour. Native notifications, status header, actions,
+ * touch routing and the single native navigation handle are never replaced.
  */
 internal object AppShadeCover {
     private const val TAG="LiquidBarAppShade"
     private const val PANEL="com.android.systemui.shade.NotificationPanelViewController"
     private const val PANEL_VIEW="com.android.systemui.shade.NotificationPanelView"
-    private const val ROOT="com.android.systemui.shade.NotificationShadeWindowView"
     private const val HOME="com.sec.android.app.launcher"
     private val main=Handler(Looper.getMainLooper())
+    private val controllers=WeakHashMap<View,WeakReference<Any>>()
+    private val materials=WeakHashMap<View,Material>()
+    private var session:WeakReference<View>?=null
     private var originUntil=0L
     private var excludedUntil=0L
-    private var active=false
-    private var queued=false
-    private var controller:WeakReference<Any>?=null
-    private var candidate:WeakReference<Any>?=null
-    private var rootRef:WeakReference<View>?=null
-    private var drawable:Rim?=null
     private var lastLog=""
+    private var lastForegroundCheck=-10000L
+    private var foregroundPackage:String?=null
     private fun enabled()=GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS,false)
+    private fun notificationMode()=ModulePrefs.boolean(PrefKeys.IOS_NOTIFICATION_CENTER,false)
     private fun unlocked(v:View):Boolean {
         val km=v.context.getSystemService(KeyguardManager::class.java) ?: return false
         return !km.isKeyguardLocked && !km.isDeviceLocked && !DozeTracker.isDozing
     }
-    private fun foregroundApp(v:View):Boolean {
-        val am=v.context.getSystemService(ActivityManager::class.java) ?: return false
-        @Suppress("DEPRECATION")
-        val pkg=runCatching {am.getRunningTasks(1).firstOrNull()?.topActivity?.packageName}.getOrNull()
-        return pkg!=null && pkg!=HOME && pkg!=SystemUiModule.PACKAGE
+    private fun foreground(v:View,force:Boolean=false):String? {
+        val now=SystemClock.uptimeMillis()
+        if(force || now-lastForegroundCheck>=350L) {
+            lastForegroundCheck=now
+            val am=v.context.getSystemService(ActivityManager::class.java)
+            @Suppress("DEPRECATION")
+            foregroundPackage=runCatching {am?.getRunningTasks(1)?.firstOrNull()?.topActivity?.packageName}.getOrNull()
+        }
+        return foregroundPackage
     }
-    /** Called only for a genuine new status-bar touch; no gesture is consumed. */
     fun noteDown(v:View,x:Float) {
-        if(active)return // native shade owns the closing gesture
+        if(session?.get()!=null)return
         val now=SystemClock.uptimeMillis()
         if(!enabled() || !unlocked(v) || v.width<=0 || v.display?.displayId!=0) {
-            originUntil=0L
-            return
+            originUntil=0L;return
         }
-        if(x<0f || x>=v.width*.67f) {
-            originUntil=0L;excludedUntil=now+2500L
-        } else {
-            excludedUntil=0L
-            originUntil=if(foregroundApp(v)) now+2500L else 0L
-        }
+        if(x<0f || x>=v.width*.67f) {originUntil=0L;excludedUntil=now+3000L;return}
+        excludedUntil=0L
+        val pkg=foreground(v,true)
+        // A genuine left/centre pull-down also works if Android reports the
+        // top task as unavailable; it cannot claim a locked or QS panel.
+        originUntil=if(pkg!=HOME || notificationMode()) now+3000L else 0L
+    }
+    private fun remember(p:Any) {
+        if(Looper.myLooper()!=Looper.getMainLooper())return
+        val v=p.field("mView") as? View ?: return
+        controllers[v]=WeakReference(p)
+        if(enabled() && v.isAttachedToWindow) v.postInvalidateOnAnimation()
     }
     fun install():Int {
         val type=HookEnv.findClass(PANEL)
         var hooks=0
-        for(name in listOf("setExpandedHeightInternal","setExpandedFraction","updateExpandedHeight\$1","setExpandedHeight")) {
-            hooks+=type.hookAllAfter(name) {chain,_ -> chain.thisObject?.let(::enqueue)}
-        }
-        hooks+=HookEnv.findClass(PANEL+"\$TouchHandler").hookAllAfter("handleTouch\$1") {chain,_ ->
-            chain.thisObject.field("this\$0")?.let(::enqueue)
-        }
-        // Some Samsung builds drive the panel from external-touch callbacks.
-        hooks+=HookEnv.findClass(PANEL_VIEW).hookAllAfter("dispatchDraw") {chain,_ ->
-            if(!enabled())return@hookAllAfter
-            val v=chain.thisObject as? View ?: return@hookAllAfter
-            val p=v.field("mTouchHandler").field("this\$0") ?: return@hookAllAfter
-            val f=(p.field("mExpandedFraction") as? Number)?.toFloat() ?: return@hookAllAfter
-            if(active || f>.001f)enqueue(p)
+        for(name in listOf("onFinishInflate","setExpandedHeightInternal","setExpandedFraction",
+            "updateExpandedHeight\$1","setExpandedHeight","handleExternalTouch","notifyExpandingStarted")) {
+            hooks+=type.hookAllAfter(name) {chain,_ -> chain.thisObject?.let(::remember)}
         }
         hooks+=type.hookAllAfter("onBarStateChanged") {chain,_ ->
-            if(chain.args.firstOrNull()!=0) reset()
+            if((chain.args.firstOrNull() as? Number)?.toInt()!=0)reset()
         }
         hooks+=type.hookAllAfter("setBouncerShowing") {chain,_ ->
             if(chain.thisObject.field("mBouncerShowing")==true)reset()
         }
-        DozeTracker.addListener { if(DozeTracker.isDozing)main.post {reset()} }
-        HookEnv.log("$TAG installed hooks=$hooks")
-        return hooks
-    }
-    private fun enqueue(p:Any) {
-        if(Looper.myLooper()!=Looper.getMainLooper())return
-        if(!enabled()) {if(active)reset();return}
-        candidate=WeakReference(p)
-        if(queued)return
-        queued=true
-        Choreographer.getInstance().postFrameCallback {
-            queued=false
-            candidate?.get()?.let {Guard.run("$TAG.update",Unit) {update(it)}}
+        val panelType=HookEnv.findClass(PANEL_VIEW)
+        val draw=panelType?.findMethod("dispatchDraw") {
+            it.declaringClass==panelType && it.parameterTypes.contentEquals(arrayOf(Canvas::class.java))
         }
-    }
-    private fun report(s:String) {
-        if(s!=lastLog) {lastLog=s;HookEnv.log("$TAG: $s")}
-    }
-    private fun update(p:Any) {
-        val f=(p.field("mExpandedFraction") as? Number)?.toFloat()?.takeIf {it.isFinite()}
-            ?.coerceIn(0f,1f) ?: run {reset();return}
-        val v=p.field("mView") as? View ?: run {reset();return}
-        if(f<=.001f) {reset();return}
-        val state=p.field("mBarState") as? Number
-        val locked= !unlocked(v) || (state!=null && state.toInt()!=0) ||
-            p.field("mBouncerShowing")==true || p.field("mDozing")==true
-        val qs=p.field("mQsExpanded")==true || p.field("mExpandingFromHeadsUp")==true ||
-            p.field("mQsController").field("mQsExpanded")==true
-        val now=SystemClock.uptimeMillis()
-        // Accept a real app-originated shade expansion, including a native
-        // pull-down route where PhoneStatusBarView did not receive the DOWN.
-        val appOrigin=active || (now>=excludedUntil &&
-            (now<originUntil || foregroundApp(v)))
-        if(!AppShadeMotion.eligible(enabled(),!locked,DozeTracker.isDozing,
-                v.height>v.width,v.display?.displayId==0,appOrigin,qs)) {
-            if(active)reset()
-            return
-        }
-        if(!active) {
-            val root=generateSequence(v){it.parent as? View}.firstOrNull {it.javaClass.name==ROOT}
-                ?: v.rootView.takeIf {it.javaClass.name==ROOT}
-                ?: run {report("native shade root unavailable");return}
-            if(!root.isAttachedToWindow || root.width<=0 || root.height<=0)return
-            controller=WeakReference(p)
-            rootRef=WeakReference(root)
-            drawable=Rim(root).also {root.overlay.add(it)}
-            root.addOnAttachStateChangeListener(detach)
-            active=true
-            report("app-origin native shade transition active")
-        }
-        val root=rootRef?.get()
-        if(root==null || !root.isAttachedToWindow || controller?.get()!==p) {reset();return}
-        drawable?.move(f)
-    }
-    private val detach=object:View.OnAttachStateChangeListener {
-        override fun onViewAttachedToWindow(v:View)=Unit
-        override fun onViewDetachedFromWindow(v:View) {if(rootRef?.get()===v)reset()}
-    }
-    private fun reset() {
-        if(Looper.myLooper()!=Looper.getMainLooper()) {main.post {reset()};return}
-        val root=rootRef?.get()
-        drawable?.let {root?.overlay?.remove(it)}
-        root?.removeOnAttachStateChangeListener(detach)
-        drawable=null;rootRef=null;controller=null;active=false
-        // Keep a pending gesture armed until native expansion starts.
-        if(SystemClock.uptimeMillis()>=originUntil)originUntil=0L
-    }
-    fun refresh() {main.post {if(!enabled()) {originUntil=0L;excludedUntil=0L;reset()}}}
-    private class Rim(v:View):Drawable() {
-        private val owner=WeakReference(v)
-        private val path=Path()
-        private val rect=RectF()
-        private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply {style=Paint.Style.STROKE;strokeCap=Paint.Cap.ROUND}
-        private var fraction=0f
-        private var lastW=0
-        private var lastH=0
-        private var shader:LinearGradient?=null
-        fun move(f:Float) {
-            val v=owner.get() ?: return
-            if(bounds.width()!=v.width || bounds.height()!=v.height)setBounds(0,0,v.width,v.height)
-            if(fraction!=f) {fraction=f;invalidateSelf();v.postInvalidateOnAnimation()}
-        }
-        override fun draw(canvas:Canvas) {
-            val v=owner.get() ?: return
-            val w=v.width;val h=v.height
-            val opacity=AppShadeMotion.rimAlpha(fraction)
-            if(w<=0 || h<=0 || opacity<=0f)return
-            val d=v.resources.displayMetrics.density
-            val bottom=AppShadeMotion.bottom(fraction,h.toFloat())
-            val radius=AppShadeMotion.radius(w.toFloat(),bottom,d)
-            if(radius<=0f)return
-            // A fixed-size sheet translated by the native expansion. Only
-            // its lower contour is painted; no opaque cover over app content.
-            val shift=bottom-h
-            rect.set(.6f*d,shift+.6f*d,w-.6f*d,bottom-.6f*d)
-            if(rect.height()<=0f || rect.width()<=0f)return
-            path.rewind()
-            path.addRoundRect(rect,radius,radius,Path.Direction.CW)
-            if(lastW!=w || lastH!=h) {
-                lastW=w;lastH=h
-                shader=LinearGradient(0f,0f,w.toFloat(),0f,
-                    intArrayOf(0x10FFFFFF,0x60FFFFFF,0x28FFFFFF,0x58FFFFFF,0x10FFFFFF),
-                    floatArrayOf(0f,.18f,.5f,.82f,1f),Shader.TileMode.CLAMP)
-            }
-            paint.shader=shader
-            paint.strokeWidth=.85f*d
-            paint.alpha=(255f*opacity).toInt()
+        if(draw?.intercept { chain ->
+            val v=chain.thisObject as? View ?: return@intercept chain.proceed()
+            val canvas=chain.args.firstOrNull() as? Canvas ?: return@intercept chain.proceed()
+            if(!enabled() || Looper.myLooper()!=Looper.getMainLooper())return@intercept chain.proceed()
+            val pose=Guard.run("$TAG.prepare",null as Pose?) {prepare(v)}
+                ?: return@intercept chain.proceed()
+            val material=materials.getOrPut(v){Material()}
             val save=canvas.save()
             try {
-                canvas.clipRect(0f,maxOf(0f,bottom-radius-12f*d),w.toFloat(),bottom)
-                canvas.drawPath(path,paint)
+                // Fail open on a renderer error; never skip the native draw.
+                Guard.run("$TAG.material",Unit) {material.begin(canvas,v,pose)}
+                val result=chain.proceed()
+                Guard.run("$TAG.rim",Unit) {material.finish(canvas,v,pose)}
+                result
             } finally {canvas.restoreToCount(save)}
+        }!=null)hooks++
+        DozeTracker.addListener {if(DozeTracker.isDozing)main.post {reset()}}
+        HookEnv.log("$TAG: native panel lifecycle/draw hooks=$hooks")
+        return hooks
+    }
+    private fun report(s:String) {
+        if(lastLog!=s) {lastLog=s;HookEnv.log("$TAG: $s")}
+    }
+    private data class Pose(val fraction:Float,val width:Int,val height:Int,val bottom:Float,
+        val shift:Float,val radius:Float,val density:Float)
+    private fun prepare(v:View):Pose? {
+        if(!v.isAttachedToWindow || !v.isShown || v.display?.displayId!=0 ||
+            v.resources.configuration.orientation!=Configuration.ORIENTATION_PORTRAIT ||
+            !unlocked(v)) {if(session?.get()===v)reset();return null}
+        val p=controllers[v]?.get() ?: v.field("mTouchHandler").field("this\$0")
+            ?: run {report("controller not associated yet");return null}
+        if(p.field("mView")!==v)return null
+        controllers[v]=WeakReference(p)
+        val state=p.field("mBarState") as? Number
+        if((state!=null && state.toInt()!=0) || p.field("mBouncerShowing")==true ||
+            p.field("mDozing")==true || p.field("mExpandingFromHeadsUp")==true) {reset();return null}
+        val qs=p.field("mQsController")
+        val fullQs=qs.field("mExpanded")==true || qs.field("mQsExpanded")==true ||
+            p.field("mQsExpandedOnTouchDown")==true
+        if(fullQs) {reset();return null}
+        val root=v.rootView
+        val w=v.width;val h=v.height
+        if(w<=0 || h<=0 || root.height<=0)return null
+        val native=(p.field("mExpandedFraction") as? Number)?.toFloat()?.takeIf {it.isFinite()}
+        val height=(p.field("mExpandedHeight") as? Number)?.toFloat()?.takeIf {it.isFinite()}
+        val maximum=(p.call("getMaxPanelHeight") as? Number)?.toFloat()?.takeIf {it.isFinite() && it>0f}
+        val f=(native ?: if(height!=null) height/(maximum ?: h.toFloat()) else 0f).coerceIn(0f,1f)
+        if(f<=.001f) {if(session?.get()===v)reset();return null}
+        val now=SystemClock.uptimeMillis()
+        val pkg=foreground(v)
+        val origin=session?.get()===v || (now>=excludedUntil &&
+            (now<originUntil || (pkg!=null && pkg!=SystemUiModule.PACKAGE && (pkg!=HOME || notificationMode()))))
+        if(!origin)return null
+        if(session?.get()!==v) {
+            session=WeakReference(v)
+            report("real notification panel drawing; app-origin or notification mode")
         }
-        override fun setAlpha(alpha:Int)=Unit
-        override fun setColorFilter(colorFilter:ColorFilter?)=Unit
-        override fun getOpacity()=PixelFormat.TRANSLUCENT
+        val bottom=AppShadeMotion.bottom(f,h.toFloat())
+        val d=v.resources.displayMetrics.density
+        val radius=AppShadeMotion.radius(w.toFloat(),h.toFloat(),d)
+        return Pose(f,w,h,bottom,bottom-h,radius,d)
+    }
+    private fun reset() {
+        val v=session?.get()
+        session=null
+        materials.values.forEach {it.clear()}
+        materials.clear()
+        v?.postInvalidateOnAnimation()
+        if(SystemClock.uptimeMillis()>=originUntil)originUntil=0L
+    }
+    fun refresh() {main.post {
+        if(!enabled()) {originUntil=0L;excludedUntil=0L;reset()}
+        else controllers.keys.toList().forEach {if(it.isAttachedToWindow)it.invalidate()}
+    }}
+    private class Material {
+        private val shape=Path()
+        private val translated=Path()
+        private val dest=RectF()
+        private val fill=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val edge=Paint(Paint.ANTI_ALIAS_FLAG).apply {style=Paint.Style.STROKE}
+        private val radii=FloatArray(4)
+        private var bitmap:Bitmap?=null
+        private var frame:BackdropFrame?=null
+        private var lens:BackdropV2Lens?=null
+        private var gradient:LinearGradient?=null
+        private var lastW=0
+        private var lastH=0
+        private var lastRadius=-1f
+        private fun geometry(p:Pose) {
+            if(lastW!=p.width || lastH!=p.height || lastRadius!=p.radius) {
+                lastW=p.width;lastH=p.height;lastRadius=p.radius
+                shape.rewind()
+                shape.addRoundRect(0f,0f,p.width.toFloat(),p.height.toFloat(),p.radius,p.radius,Path.Direction.CW)
+                radii.fill(p.radius)
+                gradient=LinearGradient(0f,0f,p.width.toFloat(),p.height.toFloat(),
+                    intArrayOf(0x45FFFFFF,0x0AFFFFFF,0x38FFFFFF),
+                    floatArrayOf(0f,.55f,1f),Shader.TileMode.CLAMP)
+                frame=null
+            }
+            translated.rewind();translated.addPath(shape,0f,p.shift)
+        }
+        fun begin(c:Canvas,v:View,p:Pose) {
+            geometry(p)
+            // A rounded aperture reveals the OEM's actual children as they
+            // enter. No translation or visibility modification of a real row.
+            c.clipPath(translated)
+            val source=HomeLockWallpaper.preview()
+            val alpha=CoverSheetMotion.wallpaperAt(p.fraction)
+            if(source!=null && !source.isRecycled) {
+                if(bitmap!==source || frame==null) {
+                    bitmap=source
+                    val s=maxOf(p.width.toFloat()/source.width,p.height.toFloat()/source.height)
+                    val w=(source.width*s).roundToInt();val h=(source.height*s).roundToInt()
+                    val x=(p.width-w)/2;val y=(p.height-h)/2
+                    frame=BackdropFrame(source,Rect(x,y,x+w,y+h),source.width.toFloat()/w)
+                }
+                if(alpha>0f) {
+                    val rect=frame?.screenRect ?: return
+                    dest.set(rect.left.toFloat(),rect.top+p.shift,rect.right.toFloat(),rect.bottom+p.shift)
+                    fill.shader=null;fill.style=Paint.Style.FILL;fill.color=Color.WHITE
+                    fill.alpha=(alpha*255f).toInt()
+                    c.drawBitmap(source,null,dest,fill)
+                    // A light legibility scrim, behind the actual notification
+                    // text, rather than tinting or obscuring native content.
+                    fill.color=Color.argb((alpha*32f).toInt(),0,0,0)
+                    c.drawRect(0f,0f,p.width.toFloat(),p.bottom,fill)
+                }
+            } else {
+                bitmap=null;frame=null
+                // The native shade blur stays in charge when the selected
+                // wallpaper cannot be retrieved. No synthetic replacement.
+                fill.shader=null;fill.style=Paint.Style.FILL
+                fill.color=Color.argb((18f*alpha).toInt(),255,255,255)
+                c.drawRect(0f,0f,p.width.toFloat(),p.bottom,fill)
+            }
+        }
+        fun finish(c:Canvas,v:View,p:Pose) {
+            val a=AppShadeMotion.rimAlpha(p.fraction)
+            if(a<=0f)return
+            val save=c.save()
+            try {
+                c.translate(0f,p.shift)
+                val texture=frame
+                val drawn=texture!=null && CoverSheetMotion.wallpaperAt(p.fraction)>.35f &&
+                    Guard.run("$TAG.optics",false) {
+                        val shader=lens ?: BackdropV2Lens().also {lens=it}
+                        // Wallpaper-only refraction, never captured app content.
+                        shader.draw(c,shape,texture,0f,0f,p.width.toFloat(),p.height.toFloat(),radii,
+                            12f*p.density,5f*p.density,continuousEdge=true,
+                            fast=(v.display?.refreshRate ?: 60f)>90f,
+                            opacity=a*.40f,dispersionOverride=.16f,clearCover=true)
+                    }
+                if(!drawn) {
+                    edge.shader=gradient;edge.strokeWidth=.75f*p.density
+                    edge.alpha=(190f*a).toInt()
+                    c.drawPath(shape,edge)
+                }
+            } finally {c.restoreToCount(save)}
+        }
+        fun clear() {lens?.clearTexture();lens=null;frame=null;bitmap=null}
     }
 }
