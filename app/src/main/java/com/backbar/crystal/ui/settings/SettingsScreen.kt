@@ -147,7 +147,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         }
         item(key = "ios_notification_center") {
             RootedMenuRow("iOS Notification Center",
-                "Native notification cards · top swipe on Home and in apps",
+                "Reference glass cards · lock screen and native notification shade",
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.IOS_NOTIFICATION_CENTER), enabled,
                 { viewModel.onToggle(GlassToggle.IOS_NOTIFICATION_CENTER, it) })
         }

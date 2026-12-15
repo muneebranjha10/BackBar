@@ -167,9 +167,11 @@ internal object HomeCoverStatusBarRoute {
                     if(owned) send(3,0f,0f,true)
                     clear()
                     AppShadeCover.noteDown(v,e.x)
-                    // Default Home route must always show the chosen lock
-                    // clock and wallpaper, regardless of notification styling.
-                    if(receiver?.isBinderAlive==true && v.width>0 && e.x>=0f && e.x<v.width*.67f && eligible(v)) {
+                    // With notification styling enabled, the status-bar
+                    // pull-down opens real notifications even on Home.
+                    // The workspace-local gesture retains the clock cover.
+                    if(!ModulePrefs.boolean(PrefKeys.IOS_NOTIFICATION_CENTER,false) &&
+                        receiver?.isBinderAlive==true && v.width>0 && e.x>=0f && e.x<v.width*.67f && eligible(v)) {
                         candidate=true;id=e.downTime;downX=e.rawX;downY=e.rawY
                         tracker=VelocityTracker.obtain().also {it.addMovement(e)}
                     }

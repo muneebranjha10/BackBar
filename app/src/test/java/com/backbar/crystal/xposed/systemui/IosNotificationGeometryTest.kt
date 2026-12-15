@@ -8,14 +8,14 @@ import org.junit.Test
 
 class IosNotificationGeometryTest {
     @Test fun contourFitsNativeCard() {
-        assertEquals(84f,IosNotificationGeometry.radius(1080f,300f,3f),0f)
+        assertEquals(69f,IosNotificationGeometry.radius(1080f,300f,3f),0f)
         assertEquals(20f,IosNotificationGeometry.radius(1080f,40f,3f),0f)
         assertEquals(0f,IosNotificationGeometry.radius(Float.NaN,40f,3f),0f)
     }
-    @Test fun privateAndTransientRowsStayNative() {
+    @Test fun lockScreenBackgroundIsSupportedAndTransientRowsStayNative() {
         assertTrue(IosNotificationGeometry.eligible(255,false,false,false,false))
         assertFalse(IosNotificationGeometry.eligible(0,false,false,false,false))
-        assertFalse(IosNotificationGeometry.eligible(255,true,false,false,false))
+        assertTrue(IosNotificationGeometry.eligible(255,true,false,false,false))
         assertFalse(IosNotificationGeometry.eligible(255,false,true,false,false))
         assertFalse(IosNotificationGeometry.eligible(255,false,false,true,false))
         assertFalse(IosNotificationGeometry.eligible(255,false,false,false,true))
