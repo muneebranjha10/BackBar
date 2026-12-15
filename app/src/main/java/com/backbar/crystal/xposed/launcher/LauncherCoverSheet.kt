@@ -76,6 +76,7 @@ internal object LauncherCoverSheet {
     private var downX = 0f
     private var downY = 0f
     private var initial = 0f
+    private var initialWallpaperAlpha = 0f
     private var pointer = -1
     private var candidate = false
     private var dragging = false
@@ -84,6 +85,7 @@ internal object LauncherCoverSheet {
     private var workspaceClass: Class<*>? = null
     private var remoteGesture = -1L
     private var remoteStartFraction = 0f
+    private var remoteStartWallpaperAlpha = 0f
     private var remoteLast = 0L
     private val remoteTimeout = Runnable {
         if(remoteGesture>=0L) { remoteGesture=-1L; settle(0f); updateRemoteReady() }
@@ -230,6 +232,7 @@ internal object LauncherCoverSheet {
                     downX = e.rawX
                     downY = e.rawY
                     initial = cover?.fraction ?: 0f
+                    initialWallpaperAlpha = cover?.wallpaperAlpha ?: 0f
                     pointer = e.getPointerId(0)
                     dragging = ownedStream
                     candidate = ownedStream
@@ -294,7 +297,8 @@ internal object LauncherCoverSheet {
                         dragging = true
                         Log.i(TAG,"Launcher workspace downward swipe accepted")
                     }
-                    moveCover(CoverSheetMotion.progress(initial,dy,a.window.decorView.height.toFloat()))
+                    val f=CoverSheetMotion.progress(initial,dy,a.window.decorView.height.toFloat())
+                    moveCover(f,CoverSheetMotion.dragWallpaperAlpha(initial,initialWallpaperAlpha,f))
                     true
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
@@ -381,6 +385,7 @@ internal object LauncherCoverSheet {
         cancelAnimator()
         remoteGesture=id
         remoteStartFraction=cover?.fraction ?: 0f
+        remoteStartWallpaperAlpha=cover?.wallpaperAlpha ?: 0f
         HomeCoverReceiver.ready=false
         remoteMove(id,delta)
         Log.i(TAG,"Status-bar gesture opened launcher cover")
@@ -392,7 +397,8 @@ internal object LauncherCoverSheet {
         remoteLast=android.os.SystemClock.uptimeMillis()
         main.removeCallbacks(remoteTimeout)
         main.postDelayed(remoteTimeout,5000L)
-        moveCover(CoverSheetMotion.progress(remoteStartFraction,delta,a.window.decorView.height.toFloat()))
+        val f=CoverSheetMotion.progress(remoteStartFraction,delta,a.window.decorView.height.toFloat())
+        moveCover(f,CoverSheetMotion.dragWallpaperAlpha(remoteStartFraction,remoteStartWallpaperAlpha,f))
     }
     fun remoteEnd(id:Long,delta:Float,velocity:Float,cancel:Boolean) {
         if(remoteGesture!=id) return
@@ -520,7 +526,7 @@ internal object LauncherCoverSheet {
         c.drawBitmap(b,null,RectF(l,t,l+b.width*s,t+b.height*s),Paint(Paint.FILTER_BITMAP_FLAG))
     }
 
-    private fun moveCover(f: Float) {
+    private fun moveCover(f: Float, wallpaperAlpha: Float) {
         val c = cover ?: return
         // Animate the actual launcher views as the fully opened clock
         // cover rises. A partial opening that is cancelled is not an unlock.
@@ -533,19 +539,28 @@ internal object LauncherCoverSheet {
         if (revealPrepared) Guard.run("$TAG.revealFrame",Unit) {
             FluidUnlock.updateCoverReveal(f)
         }
-        c.move(f)
+        c.move(f,wallpaperAlpha)
     }
 
     private fun closeAnimated() { settle(0f) }
     private fun settle(target: Float) {
         val c = cover ?: return
         cancelAnimator()
-        val anim = ValueAnimator.ofFloat(c.fraction,target).apply {
-            duration = (180L+(180f*abs(target-c.fraction)).toLong())
+        val startFraction=c.fraction
+        val startAlpha=c.wallpaperAlpha
+        val anim = ValueAnimator.ofFloat(0f,1f).apply {
+            duration = (180L+(180f*abs(target-startFraction)).toLong())
             interpolator = DecelerateInterpolator(1.7f)
         }
         animator = anim
-        anim.addUpdateListener { if (animator === anim) moveCover(it.animatedValue as Float) }
+        Log.i(TAG,"Cover release target=$target wallpaperStart=$startAlpha")
+        anim.addUpdateListener {
+            if (animator === anim) {
+                val p=it.animatedValue as Float
+                moveCover(startFraction+(target-startFraction)*p,
+                    CoverSheetMotion.settleWallpaperAlpha(startAlpha,target,p))
+            }
+        }
         anim.addListener(object: AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: Animator) {
                 if (animator !== anim) return
@@ -555,6 +570,7 @@ internal object LauncherCoverSheet {
                     removeCover(keepReveal = reveal)
                     if (reveal) FluidUnlock.completeCoverReveal()
                 } else {
+                    c.move(1f,1f)
                     fullyOpened = true
                     if (revealPrepared) FluidUnlock.cancelCoverReveal()
                     revealPrepared = false
@@ -648,6 +664,8 @@ internal object LauncherCoverSheet {
         private var reported = false
         var fraction = 0f
             private set
+        var wallpaperAlpha = 0f
+            private set
         init {
             if(wallpaper!=null) setLockWallpaper(wallpaper)
             updateClock(root)
@@ -671,12 +689,14 @@ internal object LauncherCoverSheet {
                 owner.get()?.postInvalidateOnAnimation()
             }
         }
-        private fun drawMovingPill(canvas:Canvas) {
+        private fun drawMovingPill(canvas:Canvas,shift:Float) {
             if(!showPill) return
             val box=pillBox ?: return
             pillRect.set(box.left,box.top,box.right,box.bottom)
             val pw=pillRect.width();val ph=pillRect.height();val pr=ph*.5f
-            val texture=lockFrame
+            val useLock=wallpaperAlpha>=.98f && lockFrame!=null
+            val texture=if(useLock) lockFrame else frame
+            val textureY=if(useLock) pillRect.top else pillRect.top+shift
             val save=canvas.save()
             try {
                 canvas.translate(pillRect.left,pillRect.top)
@@ -684,7 +704,7 @@ internal object LauncherCoverSheet {
                 pillRadii.fill(pr)
                 val glass=texture!=null && Guard.run("$TAG.pill",false) {
                     val shader=pillLens ?: BackdropV2Lens().also { pillLens=it }
-                    shader.draw(canvas,pillPath,texture,pillRect.left,pillRect.top,pw,ph,
+                    shader.draw(canvas,pillPath,texture,pillRect.left,textureY,pw,ph,
                         pillRadii,pr,ph*.22f,fast=true,credentialCapsule=true,dispersionOverride=.035f)
                 }
                 pillPaint.style=Paint.Style.FILL
@@ -707,8 +727,9 @@ internal object LauncherCoverSheet {
             clockPaint.textScaleX = 1f
             clockPaint.textScaleX = minOf(1f,w*.87f/maxOf(1f,clockPaint.measureText(clock)))
         }
-        fun move(f: Float) {
+        fun move(f: Float, alpha: Float) {
             fraction = f.coerceIn(0f,1f)
+            wallpaperAlpha = alpha.coerceIn(0f,1f)
             invalidateSelf()
             owner.get()?.postInvalidateOnAnimation()
         }
@@ -723,38 +744,53 @@ internal object LauncherCoverSheet {
                 val inside = canvas.save()
                 try {
                     canvas.clipPath(shape)
-                    val node = body
-                    if (node != null && canvas.isHardwareAccelerated) {
-                        val c = canvas.save()
-                        try { canvas.scale(w.toFloat()/node.width,h.toFloat()/node.height); canvas.drawRenderNode(node) }
-                        finally { canvas.restoreToCount(c) }
-                    } else canvas.drawRect(0f,0f,w.toFloat(),h.toFloat(),fallbackBody)
-                    if (node == null) canvas.drawColor(0x12000000)
-                    val native=nativeClock?.takeIf { it.minute==System.currentTimeMillis()/60000L && !it.image.isRecycled }
-                    if (native!=null) {
-                        val r=native.rect
-                        nativeClockRect.set(r[0]*w,r[1]*h,r[2]*w,r[3]*h)
-                        paint.color=Color.WHITE;paint.style=Paint.Style.FILL;paint.isFilterBitmap=true
-                        canvas.drawBitmap(native.image,null,nativeClockRect,paint)
-                    } else {
-                        // No invented stretched clock and no stale time. Plain
-                        // current time until a native clock frame is available.
-                        canvas.drawText(date,w*.5f,84f*d,datePaint)
-                        canvas.drawText(clock,w*.5f,96f*d-clockPaint.ascent(),clockPaint)
+                    // During the finger-follow opening, no wallpaper or
+                    // opaque panel is drawn. The actual Home stays visible
+                    // through the glass. Only a committed release reveals it.
+                    val alpha=wallpaperAlpha
+                    if(alpha<1f) {
+                        paint.shader=null
+                        paint.style=Paint.Style.FILL
+                        paint.color=Color.argb((9f*(1f-alpha)).toInt(),255,255,255)
+                        canvas.drawRect(0f,0f,w.toFloat(),h.toFloat(),paint)
+                    }
+                    if(alpha>0f) {
+                        val node=body
+                        if(node!=null && canvas.isHardwareAccelerated) {
+                            node.alpha=alpha
+                            canvas.drawRenderNode(node)
+                        } else {
+                            fallbackBody.alpha=(255f*alpha).toInt()
+                            canvas.drawRect(0f,0f,w.toFloat(),h.toFloat(),fallbackBody)
+                        }
+                        val native=nativeClock?.takeIf { it.minute==System.currentTimeMillis()/60000L && !it.image.isRecycled }
+                        if(native!=null) {
+                            val r=native.rect
+                            nativeClockRect.set(r[0]*w,r[1]*h,r[2]*w,r[3]*h)
+                            paint.color=Color.WHITE;paint.style=Paint.Style.FILL;paint.isFilterBitmap=true
+                            paint.alpha=(255f*alpha).toInt()
+                            canvas.drawBitmap(native.image,null,nativeClockRect,paint)
+                            paint.alpha=255
+                        } else {
+                            datePaint.alpha=(255f*alpha).toInt()
+                            clockPaint.alpha=(223f*alpha).toInt()
+                            canvas.drawText(date,w*.5f,84f*d,datePaint)
+                            canvas.drawText(clock,w*.5f,96f*d-clockPaint.ascent(),clockPaint)
+                        }
                     }
                     // This is an unlocked home cover, not a credential UI.
                     // The original pill is drawn after the edge shader so it
                     // remains legible and moves with the same canvas translation.
                 } finally { canvas.restoreToCount(inside) }
                 val f = frame
-                val opacity = minOf(fraction/.035f,(1f-fraction)/.045f,1f).coerceIn(0f,1f)
+                val opacity = CoverSheetMotion.edgeOpacity(fraction,wallpaperAlpha)
                 val drawn = f != null && opacity > 0f && canvas.isHardwareAccelerated &&
                     Guard.run("$TAG.lens",false) {
                         val l = lens ?: BackdropV2Lens().also { lens = it }
                         // Texture uses launcher-local coordinates. Translate
                         // only the glass geometry, not the underlying icons.
                         l.draw(canvas,shape,f,0f,shift,w.toFloat(),h.toFloat(),radii,
-                            18f*d,9f*d,continuousEdge=true,
+                            24f*d,12f*d,continuousEdge=true,
                             fast=(v.display?.refreshRate ?: 60f)>90f,opacity=opacity*.78f,
                             dispersionOverride=.035f)
                     }
@@ -771,10 +807,10 @@ internal object LauncherCoverSheet {
                         canvas.drawRect(0f,h-30f*d,w.toFloat(),h.toFloat(),edgePaint)
                     } finally { canvas.restoreToCount(clip) }
                 }
-                drawMovingPill(canvas)
+                drawMovingPill(canvas,shift)
                 if (!reported || glassStatus != drawn) {
                     reported = true; glassStatus = drawn
-                    Log.i(TAG,"Cover drawn: optical=$drawn texture=${f != null} blur=${body != null}")
+                    Log.i(TAG,"Cover drawn: optical=$drawn texture=${f != null} wallpaperReady=${body != null} wallpaperAlpha=$wallpaperAlpha")
                 }
             } finally { canvas.restoreToCount(save) }
         }

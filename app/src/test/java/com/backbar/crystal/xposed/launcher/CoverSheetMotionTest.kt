@@ -22,4 +22,21 @@ class CoverSheetMotionTest {
         org.junit.Assert.assertEquals(420L,CoverSheetMotion.revealTime(0f))
         org.junit.Assert.assertEquals(0L,CoverSheetMotion.revealTime(Float.NaN))
     }
+    @Test fun openingDragNeverRevealsWallpaper() {
+        for (f in listOf(0f,.25f,.5f,.9f,1f))
+            assertEquals(0f,CoverSheetMotion.dragWallpaperAlpha(0f,0f,f),0f)
+        assertEquals(1f,CoverSheetMotion.edgeOpacity(1f,0f),0f)
+    }
+    @Test fun committedReleaseRevealsWallpaperEvenIfFullyDragged() {
+        assertEquals(0f,CoverSheetMotion.settleWallpaperAlpha(0f,1f,0f),0f)
+        assertEquals(.5f,CoverSheetMotion.settleWallpaperAlpha(0f,1f,.5f),.0001f)
+        assertEquals(1f,CoverSheetMotion.settleWallpaperAlpha(0f,1f,1f),0f)
+        assertEquals(0f,CoverSheetMotion.edgeOpacity(1f,1f),0f)
+    }
+    @Test fun canceledOpeningAndClosingRemainClear() {
+        assertEquals(0f,CoverSheetMotion.settleWallpaperAlpha(0f,0f,.5f),0f)
+        assertEquals(1f,CoverSheetMotion.dragWallpaperAlpha(1f,1f,1f),0f)
+        assertEquals(0f,CoverSheetMotion.dragWallpaperAlpha(1f,1f,.5f),0f)
+        assertEquals(0f,CoverSheetMotion.settleWallpaperAlpha(1f,0f,1f),0f)
+    }
 }
