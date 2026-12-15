@@ -12,7 +12,9 @@ internal object CoverSheetMotion {
         // Reference: the cover/handle moves out first; oversized icons
         // arrive in the final portion and settle after the sheet is gone.
         val reveal=(.38f-coveredFraction.coerceIn(0f,1f))/.38f
-        return (reveal.coerceIn(0f,1f)*420f).toLong()
+        // Keep the first large-icon pose through the end of the cover;
+        // the remaining fly-in plays at its own normal speed after removal.
+        return (reveal.coerceIn(0f,1f)*120f).toLong()
     }
     // Wallpaper opacity is independent of sheet position. Even a drag
     // all the way to the bottom is transparent until an opening release.
@@ -38,7 +40,12 @@ internal object CoverSheetMotion {
     /** Reverse fly-in during committed opening; full icon pose at start. */
     fun hideTime(wallpaperAlpha: Float, duration: Long): Long {
         if (!wallpaperAlpha.isFinite() || duration<=0L) return duration.coerceAtLeast(0L)
-        return ((1f-smoothstep(wallpaperAlpha))*duration).toLong()
+        // Compress the long, nearly static spring tail into the first
+        // quarter. The visible zoom/fade gets most of the release time.
+        val a=wallpaperAlpha.coerceIn(0f,1f)
+        val arrival=minOf(duration,560L)
+        return if(a<.25f) (duration+(arrival-duration)*smoothstep(a/.25f)).toLong()
+        else (arrival*(1f-smoothstep((a-.25f)/.75f))).toLong()
     }
     private fun smoothstep(value: Float): Float {
         val x=value.coerceIn(0f,1f)

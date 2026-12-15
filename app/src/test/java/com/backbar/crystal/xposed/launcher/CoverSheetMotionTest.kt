@@ -19,8 +19,8 @@ class CoverSheetMotionTest {
     @org.junit.Test fun coverRevealTracksFingerAndReverses() {
         org.junit.Assert.assertEquals(0L,CoverSheetMotion.revealTime(1f))
         org.junit.Assert.assertEquals(0L,CoverSheetMotion.revealTime(.5f))
-        org.junit.Assert.assertTrue(CoverSheetMotion.revealTime(.19f) in 209L..211L)
-        org.junit.Assert.assertEquals(420L,CoverSheetMotion.revealTime(0f))
+        org.junit.Assert.assertTrue(CoverSheetMotion.revealTime(.19f) in 59L..61L)
+        org.junit.Assert.assertEquals(120L,CoverSheetMotion.revealTime(0f))
         org.junit.Assert.assertEquals(0L,CoverSheetMotion.revealTime(Float.NaN))
     }
     @Test fun openingDragNeverRevealsWallpaper() {
@@ -47,7 +47,8 @@ class CoverSheetMotionTest {
     }
     @Test fun openingReversesIconTimelineOnlyAsWallpaperReveals() {
         assertEquals(1200L,CoverSheetMotion.hideTime(0f,1200L))
-        assertEquals(600L,CoverSheetMotion.hideTime(.5f,1200L))
+        assertEquals(560L,CoverSheetMotion.hideTime(.25f,1200L))
+        org.junit.Assert.assertTrue(CoverSheetMotion.hideTime(.5f,1200L) in 410L..420L)
         assertEquals(0L,CoverSheetMotion.hideTime(1f,1200L))
     }
 }

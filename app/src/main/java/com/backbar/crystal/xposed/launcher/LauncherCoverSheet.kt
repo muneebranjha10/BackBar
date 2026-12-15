@@ -92,6 +92,8 @@ internal object LauncherCoverSheet {
     }
     private var revealPrepared = false
     private var hidePrepared = false
+    private var capturingBackdrop = false
+    private var lastBackdropAt = -10000L
     private var fullyOpened = false
     private var lastDecision = ""
     private val hitRect = Rect()
@@ -494,6 +496,7 @@ internal object LauncherCoverSheet {
         val root = a.window.decorView
         startClock(a)
         val image = captureOwnWindow(root,wallpaper)
+        lastBackdropAt = android.os.SystemClock.uptimeMillis()
         val drawable = Cover(root,image,lockWallpaper)
         drawable.setBounds(0,0,root.width,root.height)
         root.overlay.add(drawable)
@@ -510,15 +513,23 @@ internal object LauncherCoverSheet {
 
     // One ephemeral copy of the launcher's OWN view tree, never the display,
     // another app, notification UI, or a secure window. No file or network I/O.
-    private fun captureOwnWindow(root: View,wallpaper: Bitmap?): Bitmap? = runCatching {
-        val scale = minOf(1f,1080f/maxOf(root.width,root.height))
+    private fun captureOwnWindow(root: View,wallpaper: Bitmap?,maxEdge: Float = 720f): Bitmap? = runCatching {
+        // Only the active unlocked launcher; never record a secure window,
+        // another app, or the system shade. Suppress our own overlay during
+        // recording to prevent recursive ghost images.
+        val a=host?.get() ?: return@runCatching null
+        if(capturingBackdrop || a.window.decorView!==root || !eligible(a) ||
+            root.width<=0 || root.height<=0) return@runCatching null
+        val scale = minOf(1f,maxEdge/maxOf(root.width,root.height))
         val bitmap = Bitmap.createBitmap((root.width*scale).roundToInt().coerceAtLeast(1),
             (root.height*scale).roundToInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
         val c = Canvas(bitmap)
-        c.drawColor(0xFF20242D.toInt())
+        c.drawColor(Color.TRANSPARENT)
         c.scale(bitmap.width.toFloat()/root.width,bitmap.height.toFloat()/root.height)
         if (wallpaper != null && !wallpaper.isRecycled) drawCrop(c,wallpaper,root.width,root.height)
-        root.draw(c)
+        capturingBackdrop=true
+        try { root.draw(c) } catch(t:Throwable) { bitmap.recycle();throw t }
+        finally { capturingBackdrop=false }
         bitmap
     }.onFailure { HookEnv.log("$TAG: own-window snapshot unavailable",it) }.getOrNull()
 
@@ -526,6 +537,18 @@ internal object LauncherCoverSheet {
         val s = maxOf(w.toFloat()/b.width,h.toFloat()/b.height)
         val l = (w-b.width*s)/2f; val t = (h-b.height*s)/2f
         c.drawBitmap(b,null,RectF(l,t,l+b.width*s,t+b.height*s),Paint(Paint.FILTER_BITMAP_FLAG))
+    }
+
+    private fun refreshMovingBackdrop(c:Cover, alpha:Float) {
+        if(alpha>=.92f || (!hidePrepared && !revealPrepared)) return
+        val now=android.os.SystemClock.uptimeMillis()
+        // Keep captures off the 120Hz geometry path. New immutable-in-use
+        // bitmap each time; do not recycle a frame still held by RenderThread.
+        if(now-lastBackdropAt<96L) return
+        lastBackdropAt=now
+        val a=host?.get() ?: return
+        if(!eligible(a)) return
+        captureOwnWindow(a.window.decorView,wallpaper,640f)?.let(c::updateBackdrop)
     }
 
     private fun moveCover(f: Float, wallpaperAlpha: Float) {
@@ -543,6 +566,7 @@ internal object LauncherCoverSheet {
         } else if (hidePrepared) Guard.run("$TAG.hideFrame",Unit) {
             FluidUnlock.updateCoverHide(wallpaperAlpha)
         }
+        refreshMovingBackdrop(c,wallpaperAlpha)
         c.move(f,wallpaperAlpha)
     }
 
@@ -702,6 +726,10 @@ internal object LauncherCoverSheet {
                 owner.get()?.postInvalidateOnAnimation()
             }
         }
+        fun updateBackdrop(bitmap:Bitmap) {
+            if(bitmap.isRecycled) return
+            frame=BackdropFrame(bitmap,Rect(0,0,w,h),bitmap.width.toFloat()/w)
+        }
         private fun drawMovingPill(canvas:Canvas,shift:Float) {
             if(!showPill) return
             val box=pillBox ?: return
@@ -748,7 +776,7 @@ internal object LauncherCoverSheet {
         }
         override fun draw(canvas: Canvas) {
             val v = owner.get() ?: return
-            if (fraction <= 0f) return
+            if (capturingBackdrop || fraction <= 0f) return
             updateClock(v)
             val shift = (fraction-1f)*h
             val save = canvas.save()
