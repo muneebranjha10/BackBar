@@ -316,7 +316,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         homeLens:Boolean=false):Boolean {
             // The shader owns the complete edge mask and feathers both its
             // depth and side ends. No second inset path or rectangular cut.
-            canvas.clipRect(0f, maxOf(0f, height - radius - 76f * density),
+            if (!homeLens) canvas.clipRect(0f, maxOf(0f, height - radius - 76f * density),
                 width.toFloat(), height.toFloat())
             var refracted = false
             if (f != null && !f.bitmap.isRecycled && opacity > 0f) {
@@ -336,13 +336,13 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 paint.strokeWidth = 1.25f * density
                 paint.strokeCap = Paint.Cap.ROUND
                 paint.color = 0x36FFFFFF
-                paint.shader = fallbackGradient ?: android.graphics.LinearGradient(0f,
+                paint.shader = if(homeLens) null else fallbackGradient ?: android.graphics.LinearGradient(0f,
                     height - radius - 48f * density, 0f, height.toFloat(),
                     intArrayOf(Color.TRANSPARENT, 0x36FFFFFF, 0x16FFFFFF),
                     floatArrayOf(0f, .65f, 1f), android.graphics.Shader.TileMode.CLAMP).also {
                         fallbackGradient = it
                     }
-                paint.alpha = (255f * appearance *
+                paint.alpha = ((if(homeLens) 54f else 255f) * appearance *
                     (if (refracted) 1f - opacity else 1f)).toInt().coerceIn(0,255)
                 canvas.drawPath(path, paint)
                 paint.shader = null

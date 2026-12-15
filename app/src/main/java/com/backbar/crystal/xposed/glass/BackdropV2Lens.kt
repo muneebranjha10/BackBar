@@ -50,9 +50,10 @@ internal class BackdropV2Lens {
         lens.setFloatUniform("offset", 0f, 0f)
         lens.setFloatUniform("cornerRadii", radii)
         lens.setFloatUniform("refractionHeight", lensHeight)
-        // The clear Home bevel magnifies the backdrop by sampling toward the rim.
-        // Preserve the original signed displacement for all other materials.
-        lens.setFloatUniform("refractionAmount", if (clearCover) minOf(amount,lensHeight*.58f) else -amount)
+        // Sample toward the interior, including at the physical screen
+        // sides: outward sampling would clamp to one edge pixel and smear.
+        // Bound the Home displacement so the smooth bevel remains monotonic.
+        lens.setFloatUniform("refractionAmount", if (clearCover) -minOf(amount,lensHeight*.58f) else -amount)
         lens.setFloatUniform("depthEffect", 0f)
         lens.setFloatUniform("chromaticAberration", dispersionOverride?.coerceIn(0f,1f) ?: if (credentialCapsule) .62f else if (continuousEdge) .50f else .20f)
         lens.setFloatUniform("credentialCapsule", if (credentialCapsule) 1f else 0f)
@@ -63,7 +64,21 @@ internal class BackdropV2Lens {
         paint.alpha = (opacity.coerceIn(0f, 1f) * 255f).toInt()
         // Bottom-strip shader already computes its signed-distance mask.
         // Avoid tessellating a full-screen rounded path on the high-Hz route.
-        if (continuousEdge) canvas.drawRect(0f, maxOf(0f,height-radii[2]-lensHeight*2.2f),width,height,paint)
+        if (continuousEdge && clearCover) {
+            // Four disjoint bands enclose the full signed-distance bevel.
+            // Corner arcs live entirely in the top/bottom bands. The side
+            // bands meet them without gaps, overlapping alpha or a second
+            // stroke. Canvas clips offscreen geometry during translation.
+            val top = minOf(height*.5f,maxOf(radii[0],radii[1])+lensHeight)
+            val bottom = maxOf(top,height-maxOf(radii[2],radii[3])-lensHeight)
+            val side = minOf(width*.5f,lensHeight)
+            canvas.drawRect(0f,0f,width,top,paint)
+            canvas.drawRect(0f,bottom,width,height,paint)
+            if(bottom>top) {
+                canvas.drawRect(0f,top,side,bottom,paint)
+                canvas.drawRect(width-side,top,width,bottom,paint)
+            }
+        } else if (continuousEdge) canvas.drawRect(0f, maxOf(0f,height-radii[2]-lensHeight*2.2f),width,height,paint)
         else canvas.drawPath(clip, paint)
         return true
     }
@@ -136,7 +151,7 @@ half4 main(float2 coord) {
         ((continuousEdge > 0.5 || credentialCapsule > 0.5) && sd > 0.5)) return half4(0.0);
     // Fade the short vertical ends using the shader, not a rectangular clip.
     float endFade = 1.0;
-    if (continuousEdge > 0.5) {
+    if (continuousEdge > 0.5 && clearCover < 0.5) {
         endFade = smoothstep(size.y-radius-refractionHeight*2.0,
                             size.y-radius+refractionHeight*0.25, coord.y);
         if (endFade <= 0.0) return half4(0.0);
