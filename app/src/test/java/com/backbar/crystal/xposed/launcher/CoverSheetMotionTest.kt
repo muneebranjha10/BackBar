@@ -16,4 +16,10 @@ class CoverSheetMotionTest {
         assertEquals(1f,CoverSheetMotion.target(.5f,0f,3f),0f)
         assertEquals(0f,CoverSheetMotion.target(.2f,0f,3f),0f)
     }
+    @org.junit.Test fun coverRevealTracksFingerAndReverses() {
+        org.junit.Assert.assertEquals(0L,CoverSheetMotion.revealTime(1f))
+        org.junit.Assert.assertEquals(210L,CoverSheetMotion.revealTime(.5f))
+        org.junit.Assert.assertEquals(420L,CoverSheetMotion.revealTime(0f))
+        org.junit.Assert.assertEquals(0L,CoverSheetMotion.revealTime(Float.NaN))
+    }
 }

@@ -23,7 +23,7 @@ import kotlin.math.roundToInt
 
 /**
  * FluidMotion's launcher callback strategy, ported to modern libxposed.
- * Only native launcher unlock callbacks trigger this visual effect. Never
+ * Native unlock and the unlocked Home clock-cover reveal share this renderer. Never
  * dismiss keyguard, alter credentials, inject touches or suppress OEM callbacks.
  */
 internal object FluidUnlock {
@@ -37,6 +37,11 @@ internal object FluidUnlock {
     private var lastStart = 0L
     private var runningRoot: View? = null
     private val matrix = Matrix()
+    private var coverReveal = false
+    private var coverTime = 0L
+    private fun coverEnabled() = ModulePrefs.boolean(PrefKeys.ENABLED,false) &&
+        ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS,false)
+    private fun sessionEnabled() = if (coverReveal) coverEnabled() else enabled()
     private data class Item(val view: View, val anchorX: Float, val anchorY: Float,
         val delay: Long, val alpha: Float, val dock: Boolean)
     private fun enabled() = ModulePrefs.boolean(PrefKeys.ENABLED, false) &&
@@ -56,7 +61,7 @@ internal object FluidUnlock {
                 result
             } != null) count++
         }
-        ModulePrefs.addListener { if (!enabled()) main.post { finish() } }
+        ModulePrefs.addListener { main.post { if (!sessionEnabled()) finish() } }
         HookEnv.log("$TAG: installed $count native unlock-controller constructor hooks")
     }
 
@@ -98,18 +103,48 @@ internal object FluidUnlock {
 
     private fun schedule(root: View, delay: Long) {
         val now = SystemClock.uptimeMillis()
-        if (now - lastStart < 300L && runningRoot === root) return
+        if (coverReveal || (now-lastStart < 300L && runningRoot === root)) return
+        if (!enabled() || !prepare(root,false)) return
         lastStart = now
-        if (!enabled() || !root.isAttachedToWindow || root.display?.displayId != 0) return
+        animateFrom(0L,delay)
+    }
+
+    /** This entry is only for a real, unlocked launcher-owned cover.
+     * It does not require a biometric event or the separate native-unlock toggle.
+     */
+    fun beginCoverReveal(root: View): Boolean {
+        if (coverReveal && runningRoot === root) return true
+        if (!coverEnabled() || !prepare(root,true)) return false
+        coverTime = 0L
+        frame(0L)
+        HookEnv.log("$TAG: clock cover reveal prepared, icons=${items.size}")
+        return true
+    }
+
+    fun updateCoverReveal(coveredFraction: Float) {
+        if (!coverReveal) return
+        coverTime = CoverSheetMotion.revealTime(coveredFraction)
+        frame(coverTime)
+    }
+
+    fun completeCoverReveal() {
+        if (coverReveal) animateFrom(coverTime,0L)
+    }
+
+    fun cancelCoverReveal() {
+        if (coverReveal) finish()
+    }
+
+    private fun prepare(root: View, forCover: Boolean): Boolean {
+        if (!root.isAttachedToWindow || root.display?.displayId != 0) return false
         finish()
         runningRoot = root
-        // Callback root can be a child of the workspace. Its root window may
-        // contain other panels, so collect only recognized workspace cells.
+        coverReveal = forCover
         val cell = HookEnv.findClass(CELL)
         if (cell == null) {
             HookEnv.log("$TAG: CellLayout not found; native animation retained")
-            runningRoot = null
-            return
+            finish()
+            return false
         }
         val targets = ArrayList<View>()
         val dock = LinkedHashSet<View>()
@@ -118,8 +153,8 @@ internal object FluidUnlock {
         targets.addAll(dock.filterNot { it in targets })
         if (targets.isEmpty()) {
             HookEnv.log("$TAG: no visible workspace icons under callback root or window")
-            runningRoot = null
-            return
+            finish()
+            return false
         }
         val rootXY = IntArray(2)
         val xy = IntArray(2)
@@ -142,23 +177,29 @@ internal object FluidUnlock {
                 if (v in dock) 0L else FluidUnlockMotion.delay(row, column), v.transitionAlpha, v in dock)
         }
         root.addOnAttachStateChangeListener(detachListener)
+        return true
+    }
+
+    private fun animateFrom(from: Long, delay: Long) {
+        val root = runningRoot ?: return
         val duration = FluidUnlockMotion.FLY_MS + FluidUnlockMotion.SETTLE_MS +
             (items.maxOfOrNull { it.delay } ?: 0L)
-        val a = ValueAnimator.ofFloat(0f, duration.toFloat()).apply {
-            this.duration = duration
+        val start = from.coerceIn(0L,duration)
+        val a = ValueAnimator.ofFloat(start.toFloat(),duration.toFloat()).apply {
+            this.duration = (duration-start).coerceAtLeast(1L)
             startDelay = delay
             interpolator = LinearInterpolator()
         }
         animator = a
         try {
-            frame(0L)
+            frame(start)
             a.addUpdateListener {
                 if (animator !== a) return@addUpdateListener
-                if (!enabled() || !root.isAttachedToWindow) {
+                if (!sessionEnabled() || !root.isAttachedToWindow || (coverReveal && !root.hasWindowFocus())) {
                     finish()
                     return@addUpdateListener
                 }
-                Guard.run("$TAG.frame", Unit) { frame((it.animatedValue as Float).toLong()) }
+                Guard.run("$TAG.frame",Unit) { frame((it.animatedValue as Float).toLong()) }
             }
             a.addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
@@ -166,10 +207,10 @@ internal object FluidUnlock {
                 }
             })
             a.start()
-            HookEnv.log("$TAG: native unlock fly-in started, icons=${items.size}, dock=${dock.size}, delay=$delay")
+            HookEnv.log("$TAG: ${if (coverReveal) "clock cover" else "native unlock"} fly-in started, icons=${items.size}, dock=${items.count { it.dock }}")
         } catch (t: Throwable) {
             finish()
-            HookEnv.log("$TAG: animation failed; restored stock views", t)
+            HookEnv.log("$TAG: animation failed; restored stock views",t)
         }
     }
 
@@ -252,5 +293,7 @@ internal object FluidUnlock {
             }
         }
         items.clear()
+        coverReveal = false
+        coverTime = 0L
     }
 }

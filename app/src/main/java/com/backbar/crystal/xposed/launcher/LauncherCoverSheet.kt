@@ -12,6 +12,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Paint
+import android.graphics.LinearGradient
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -78,6 +79,8 @@ internal object LauncherCoverSheet {
     private var dragging = false
     private var ownedStream = false
     private var receivingDown = false
+    private var revealPrepared = false
+    private var fullyOpened = false
     private var lastDecision = ""
     private val hitRect = Rect()
     private val rootXY = IntArray(2)
@@ -174,12 +177,12 @@ internal object LauncherCoverSheet {
                     val dy = e.rawY-downY
                     val slop = ViewConfiguration.get(a).scaledTouchSlop.toFloat()
                     if (!ownedStream && !dragging) {
-                        if (abs(dx)>slop && abs(dx)>abs(dy) || dy < -slop) {
+                        if ((abs(dx)>slop*2f && abs(dx)>abs(dy)*1.5f) || dy < -slop*1.5f) {
                             candidate = false
                             report("Swipe ignored: horizontal or upward direction")
                             return@intercept chain.proceed()
                         }
-                        if (dy <= slop || dy <= abs(dx)*1.25f)
+                        if (dy <= slop || dy <= abs(dx)*1.08f)
                             return@intercept chain.proceed()
                         if (workspace?.get()?.let { normalHome(it) } != true) {
                             candidate = false
@@ -198,7 +201,7 @@ internal object LauncherCoverSheet {
                         dragging = true
                         Log.i(TAG,"Launcher workspace downward swipe accepted")
                     }
-                    cover?.let { it.move(CoverSheetMotion.progress(initial,dy,a.window.decorView.height.toFloat())) }
+                    moveCover(CoverSheetMotion.progress(initial,dy,a.window.decorView.height.toFloat()))
                     true
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
@@ -332,6 +335,8 @@ internal object LauncherCoverSheet {
         drawable.setBounds(0,0,root.width,root.height)
         root.overlay.add(drawable)
         cover = drawable
+        fullyOpened = false
+        revealPrepared = false
         if (!backRegistered) {
             runCatching { a.onBackInvokedDispatcher.registerOnBackInvokedCallback(
                 OnBackInvokedDispatcher.PRIORITY_OVERLAY,back) }.onSuccess { backRegistered = true }
@@ -359,6 +364,22 @@ internal object LauncherCoverSheet {
         c.drawBitmap(b,null,RectF(l,t,l+b.width*s,t+b.height*s),Paint(Paint.FILTER_BITMAP_FLAG))
     }
 
+    private fun moveCover(f: Float) {
+        val c = cover ?: return
+        // Animate the actual launcher views as the fully opened clock
+        // cover rises. A partial opening that is cancelled is not an unlock.
+        if (fullyOpened && f < .999f && !revealPrepared) {
+            val root = host?.get()?.window?.decorView
+            if (root != null) revealPrepared = Guard.run("$TAG.reveal",false) {
+                FluidUnlock.beginCoverReveal(root)
+            }
+        }
+        if (revealPrepared) Guard.run("$TAG.revealFrame",Unit) {
+            FluidUnlock.updateCoverReveal(f)
+        }
+        c.move(f)
+    }
+
     private fun closeAnimated() { settle(0f) }
     private fun settle(target: Float) {
         val c = cover ?: return
@@ -368,12 +389,20 @@ internal object LauncherCoverSheet {
             interpolator = DecelerateInterpolator(1.7f)
         }
         animator = anim
-        anim.addUpdateListener { if (animator === anim) c.move(it.animatedValue as Float) }
+        anim.addUpdateListener { if (animator === anim) moveCover(it.animatedValue as Float) }
         anim.addListener(object: AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: Animator) {
                 if (animator !== anim) return
                 animator = null
-                if (target == 0f) removeCover()
+                if (target == 0f) {
+                    val reveal = revealPrepared
+                    removeCover(keepReveal = reveal)
+                    if (reveal) FluidUnlock.completeCoverReveal()
+                } else {
+                    fullyOpened = true
+                    if (revealPrepared) FluidUnlock.cancelCoverReveal()
+                    revealPrepared = false
+                }
             }
         })
         anim.start()
@@ -383,10 +412,13 @@ internal object LauncherCoverSheet {
         old?.removeAllUpdateListeners(); old?.removeAllListeners(); old?.cancel()
     }
     private fun recycleTracker() { tracker?.recycle(); tracker = null }
-    private fun removeCover() {
+    private fun removeCover(keepReveal: Boolean = false) {
         val a = host?.get()
         cover?.let { a?.window?.decorView?.overlay?.remove(it); it.release() }
         cover = null
+        fullyOpened = false
+        revealPrepared = false
+        if (!keepReveal) FluidUnlock.cancelCoverReveal()
         if (backRegistered) runCatching { a?.onBackInvokedDispatcher?.unregisterOnBackInvokedCallback(back) }
         backRegistered = false
     }
@@ -406,7 +438,7 @@ internal object LauncherCoverSheet {
         private val w = root.width
         private val h = root.height
         private val d = root.resources.displayMetrics.density
-        private val radius = minOf(54f*d,w*.5f,h*.5f)
+        private val radius = minOf(52f*d,w*.5f,h*.5f)
         private val shape = Path().apply { addRoundRect(0f,0f,w.toFloat(),h.toFloat(),radius,radius,Path.Direction.CW) }
         private val radii = FloatArray(4) { radius }
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -414,11 +446,18 @@ internal object LauncherCoverSheet {
         private var frame = image?.let { BackdropFrame(it,Rect(0,0,w,h),it.width.toFloat()/w) }
         private var lens: BackdropV2Lens? = null
         private var body: RenderNode? = null
+        private val wallpaperColors = runCatching { WallpaperManager.getInstance(root.context)
+            .getWallpaperColors(WallpaperManager.FLAG_SYSTEM) }.getOrNull()
+        private val fallbackBody = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f,0f,w*.8f,h.toFloat(),
+                wallpaperColors?.primaryColor?.toArgb() ?: 0xFF30384E.toInt(),
+                wallpaperColors?.secondaryColor?.toArgb() ?: 0xFF141926.toInt(),Shader.TileMode.CLAMP)
+        }
         private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xDFFFFFFF.toInt()
             typeface = Typeface.create("sans-serif-condensed",Typeface.BOLD)
             textAlign = Paint.Align.CENTER
-            textSize = w*.33f
+            textSize = w*.43f
         }
         private val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE; textAlign = Paint.Align.CENTER; textSize = 17f*d
@@ -432,7 +471,8 @@ internal object LauncherCoverSheet {
         var fraction = 0f
             private set
         init {
-            val bitmap = wallpaper ?: image
+            // A wallpaper clock cover is not a blurred screenshot of apps.
+            val bitmap = wallpaper
             if (bitmap != null && !bitmap.isRecycled) Guard.run("$TAG.blur",Unit) {
                 val node = RenderNode("LiquidBarHomeCoverBlur")
                 val bw = (w*.25f).roundToInt().coerceAtLeast(1)
@@ -443,9 +483,7 @@ internal object LauncherCoverSheet {
                     c.scale(bw.toFloat()/w,bh.toFloat()/h)
                     drawCrop(c,bitmap,w,h)
                 } finally { node.endRecording() }
-                node.setRenderEffect(RenderEffect.createBlurEffect(
-                    maxOf(1f,if (wallpaper != null) 5f*d else 12f*d),
-                    maxOf(1f,if (wallpaper != null) 5f*d else 12f*d),Shader.TileMode.CLAMP))
+                // Keep the wallpaper crisp, like the reference clock cover.
                 body = node
             }
             updateClock(root)
@@ -459,7 +497,7 @@ internal object LauncherCoverSheet {
             date = DateFormat.format("EEEE, MMMM d",instant).toString()
             // Large condensed clock fits the actual screen width.
             clockPaint.textScaleX = 1f
-            clockPaint.textScaleX = minOf(1f,w*.90f/maxOf(1f,clockPaint.measureText(clock)))
+            clockPaint.textScaleX = minOf(1f,w*.87f/maxOf(1f,clockPaint.measureText(clock)))
         }
         fun move(f: Float) {
             fraction = f.coerceIn(0f,1f)
@@ -482,10 +520,16 @@ internal object LauncherCoverSheet {
                         val c = canvas.save()
                         try { canvas.scale(w.toFloat()/node.width,h.toFloat()/node.height); canvas.drawRenderNode(node) }
                         finally { canvas.restoreToCount(c) }
-                    } else canvas.drawColor(0xFF20242D.toInt())
-                    canvas.drawColor(0x28000000)
+                    } else canvas.drawRect(0f,0f,w.toFloat(),h.toFloat(),fallbackBody)
+                    canvas.drawColor(0x12000000)
                     canvas.drawText(date,w*.5f,84f*d,datePaint)
-                    canvas.drawText(clock,w*.5f,84f*d-clockPaint.ascent()+8f*d,clockPaint)
+                    val clockTop = 96f*d
+                    val clockSave = canvas.save()
+                    try {
+                        canvas.translate(0f,clockTop)
+                        canvas.scale(1f,1.20f)
+                        canvas.drawText(clock,w*.5f,-clockPaint.ascent(),clockPaint)
+                    } finally { canvas.restoreToCount(clockSave) }
                     // This is an unlocked home cover, not a credential UI.
                     datePaint.alpha = 190
                     canvas.drawText("Swipe up to return Home",w*.5f,h-50f*d,datePaint)
@@ -501,7 +545,7 @@ internal object LauncherCoverSheet {
                         // Texture uses launcher-local coordinates. Translate
                         // only the glass geometry, not the underlying icons.
                         l.draw(canvas,shape,f,0f,shift,w.toFloat(),h.toFloat(),radii,
-                            36f*d,24f*d,continuousEdge=true,
+                            40f*d,28f*d,continuousEdge=true,
                             fast=(v.display?.refreshRate ?: 60f)>90f,opacity=opacity)
                     }
                 if (!drawn && opacity > 0f) {
