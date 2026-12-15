@@ -69,23 +69,28 @@ internal object HomeLockWallpaper {
         val wm=WallpaperManager.getInstance(ctx)
         val id=runCatching { wm.getWallpaperId(WallpaperManager.FLAG_LOCK) }.getOrDefault(-1)
         val now=SystemClock.uptimeMillis()
-        if(!justLocked && id==lastId && now-lastAt<30000L) return
+        if(!justLocked && id==lastId && now-lastAt<10000L) return
         if(now-lastAt<1500L) return
         lastAt=now
         // Prefer verified current lock-wallpaper surface. The static source
         // is wallpaper pixels only; no system window is ever drawn here.
         if(locked) {
+            WallpaperSurfaceSource.recentBitmap()?.let { bitmap -> publish(ctx,bitmap,id,who);return }
             WallpaperSurfaceSource.request(80L) { bitmap ->
                 if(enabled() && ActivityManager::class.java.callStatic("getCurrentUser")==who && !busy)
                     publish(ctx,bitmap,id,who)
             }
+            // Do not mark busy with a competing file decode before the
+            // asynchronous PixelCopy callback can deliver the lock surface.
+            val cached=if(LockWallpaperTracker.sourceUser==who) LockWallpaperTracker.source else null
+            if(cached==null) return
         }
         val cached=if(LockWallpaperTracker.sourceUser==who) LockWallpaperTracker.source else null
         if(cached!=null && !cached.isRecycled) {
             publish(ctx,cached,id,who)
             return
         }
-        if(id<=0) return
+        if(id<=0) { Log.i(TAG,"Lock wallpaper requires a valid surface frame");return }
         busy=true
         val token=epoch
         worker.execute {

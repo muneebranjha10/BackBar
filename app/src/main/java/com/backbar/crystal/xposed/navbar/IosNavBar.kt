@@ -39,6 +39,21 @@ internal object IosNavBar {
     private var config = PillConfig(null)
     private var contrastReady = false
     private var logged = false
+    private var coverDragUntil=0L
+    private val restoreCoverPill=Runnable { setHomeCoverDragging(false) }
+
+    // Hide only our drawing, not the handle view, hit region, or navigation service.
+    fun setHomeCoverDragging(dragging:Boolean) {
+        if(Looper.myLooper()!=Looper.getMainLooper()) { main.post {setHomeCoverDragging(dragging)};return }
+        val was=coverDragUntil>SystemClock.uptimeMillis()
+        coverDragUntil=if(dragging) SystemClock.uptimeMillis()+1200L else 0L
+        main.removeCallbacks(restoreCoverPill)
+        if(dragging) main.postDelayed(restoreCoverPill,1200L)
+        if(was!=dragging || !dragging) {
+            states.keys.toList().forEach {it.invalidate()}
+            visuals.values.toList().forEach {it.primary.invalidateSelf()}
+        }
+    }
 
     private class State {
         val normal = PillPainter()
@@ -327,6 +342,8 @@ internal object IosNavBar {
 
     private fun drawMaterial(v: View, c: Canvas, rect: RectF, normal: PillPainter,
         glass: GlassPainter, dark: Float, alpha: Int) {
+        if (coverDragUntil>SystemClock.uptimeMillis() && v.display?.displayId==0 &&
+            v.context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked==false) return
         if (alpha > 0 && config.glass()) {
             val frame = backdrop.request(v, rect, config)
             if (glass.draw(c, rect, config, dark, alpha, v, frame)) return

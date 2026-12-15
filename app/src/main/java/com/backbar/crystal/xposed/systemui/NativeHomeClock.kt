@@ -40,6 +40,7 @@ internal object NativeHomeClock {
     private var controller: WeakReference<Any>? = null
     private var panel: WeakReference<Any>? = null
     private var samsungSelected: WeakReference<View>? = null
+    private var styleRoot: WeakReference<View>? = null
     private var lastSamsungMinute = -1L
     private const val SAMSUNG_CLOCK = "com.samsung.android.uniform.widget.clock.DigitalVerticalClockView"
     private var selected: WeakReference<Any>? = null
@@ -84,6 +85,18 @@ internal object NativeHomeClock {
                 panel=chain.thisObject?.let { WeakReference(it) }
                 request()
             }
+        }
+        // The Samsung plugin is often attached to ClockStyle rather than the
+        // panel wrapper. Discover the exact clock through its native host.
+        val style=HookEnv.findClass("com.android.systemui.clocks.ClockStyle")
+        count += style.hookAllAfter("updateClockView") { chain,_ ->
+            (chain.thisObject.field("currentClockView") as? View)?.let { styleRoot=WeakReference(it) }
+            request()
+        }
+        val section=HookEnv.findClass("com.android.systemui.keyguard.ui.view.layout.sections.KeyguardClockStyleSection")
+        count += section.hookAllAfter("addViews") { chain,_ ->
+            (chain.thisObject.field("clockStyleView").field("currentClockView") as? View)?.let { styleRoot=WeakReference(it) }
+            request()
         }
         ModulePrefs.addListener { main.post {
             main.removeCallbacks(periodic)
@@ -175,17 +188,20 @@ internal object NativeHomeClock {
     // Only the exact Samsung clock widget reported by this firmware. Never
     // draw the surrounding FaceWidget container, notification or bouncer UI.
     private fun captureSamsungClock(minute:Long):Boolean {
-        val p=panel?.get() ?: return false
-        val wrapper=p.field("mKeyguardStatusBase") ?: return false
-        val container=(wrapper.field("mClockContainer") as? View)
-            ?: (wrapper.field("mFaceWidgetContainer") as? View) ?: return false
+        val p=panel?.get()
+        val wrapper=p.field("mKeyguardStatusBase")
+        val roots=listOfNotNull(styleRoot?.get(),
+            wrapper.field("mClockContainer") as? View,
+            wrapper.field("mFaceWidgetContainer") as? View,
+            p.field("mView") as? View).distinct()
+        if(roots.isEmpty()) return false
         fun find(v:View):View? {
             if(!v.isShown || v.alpha<.5f || v.width<=0 || v.height<=0) return null
             if(v.javaClass.name==SAMSUNG_CLOCK) return v
             if(v is ViewGroup) for(i in 0 until v.childCount) find(v.getChildAt(i))?.let { return it }
             return null
         }
-        val clock=find(container) ?: return false
+        val clock=roots.firstNotNullOfOrNull {find(it)} ?: return false
         if(!clock.isAttachedToWindow || clock.display?.displayId!=0) return false
         if(samsungSelected?.get()!==clock) {
             samsungSelected=WeakReference(clock);lastSamsungMinute=-1L
@@ -285,7 +301,7 @@ internal object NativeHomeClock {
                         ctx.contentResolver.call(PrefsContract.BASE_URI,"publish_native_clock",null,Bundle().apply {
                             putByteArray("png",png);putLong("minute",minute);putFloatArray("rect",rect)
                         })
-                    }.isSuccess
+                    }.getOrNull()?.getBoolean("ok")==true
                     main.post {
                         if(ok && generation==token) { lastMinute=minute;Log.i(TAG,"Native clock frame published") }
                     }

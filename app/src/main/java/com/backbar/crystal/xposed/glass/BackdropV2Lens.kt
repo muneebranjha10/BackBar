@@ -30,7 +30,7 @@ internal class BackdropV2Lens {
     fun draw(canvas: Canvas, clip: Path, frame: BackdropFrame, screenX: Float, screenY: Float,
         width: Float, height: Float, radii: FloatArray, lensHeight: Float, amount: Float,
         continuousEdge: Boolean = false, fast: Boolean = false, opacity: Float = 1f,
-        credentialCapsule: Boolean = false, dispersionOverride: Float? = null): Boolean {
+        credentialCapsule: Boolean = false, dispersionOverride: Float? = null, clearCover: Boolean = false): Boolean {
         if (!canvas.isHardwareAccelerated || frame.bitmap.isRecycled || frame.screenRect.isEmpty ||
             width <= 0f || height <= 0f || lensHeight <= 0f || amount <= 0f || !opacity.isFinite()) return false
         if (opacity <= 0f) return true
@@ -55,6 +55,7 @@ internal class BackdropV2Lens {
         lens.setFloatUniform("chromaticAberration", dispersionOverride?.coerceIn(0f,1f) ?: if (credentialCapsule) .62f else if (continuousEdge) .50f else .20f)
         lens.setFloatUniform("credentialCapsule", if (credentialCapsule) 1f else 0f)
         lens.setFloatUniform("continuousEdge", if (continuousEdge) 1f else 0f)
+        lens.setFloatUniform("clearCover", if (clearCover) 1f else 0f)
         lens.setFloatUniform("fastMode", if (fast) 1f else 0f)
         paint.shader = lens
         paint.alpha = (opacity.coerceIn(0f, 1f) * 255f).toInt()
@@ -93,6 +94,7 @@ uniform float chromaticAberration;
 uniform float continuousEdge;
 uniform float fastMode;
 uniform float credentialCapsule;
+uniform float clearCover;
 
 float radiusAt(float2 centeredCoord, float4 radii) {
     if (centeredCoord.x >= 0.0) {
@@ -209,7 +211,7 @@ half4 main(float2 coord) {
         float nearRim = exp(-depth * 15.0);
         float bevelDist = (depth - 0.18) * 4.5;
         float bevel = exp(-bevelDist * bevelDist);
-        float highlight = nearRim * (0.10 + (credentialCapsule > 0.5 ? 0.70 : 0.48) * glint)
+        float highlight = nearRim * (0.10 + (clearCover > 0.5 ? 0.19 : credentialCapsule > 0.5 ? 0.70 : 0.48) * glint)
                         + bevel * (0.035 + 0.15 * max(facing, 0.0));
         float shadeDist = (depth - 0.38) * 3.8;
         float shade = max(-facing, 0.0) * 0.10 * exp(-shadeDist * shadeDist);
@@ -222,6 +224,8 @@ half4 main(float2 coord) {
         color.rgb = mix(color.rgb, half3(color.a),
                         half(clamp(highlight, 0.0, 0.6)));
     }
+    // Preserve the transparent body and avoid overbright duplicate icons.
+    if (clearCover > 0.5) coverage *= 0.90;
     return color * half(coverage * endFade * edgeAA);
 }"""
     }

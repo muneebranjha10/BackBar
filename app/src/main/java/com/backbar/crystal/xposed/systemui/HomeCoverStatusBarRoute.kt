@@ -19,6 +19,7 @@ import com.backbar.crystal.xposed.hook.findMethod
 import com.backbar.crystal.xposed.hook.intercept
 import com.backbar.crystal.xposed.hook.proceedWithArgs
 import com.backbar.crystal.xposed.prefs.ModulePrefs
+import com.backbar.crystal.xposed.navbar.IosNavBar
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
@@ -75,7 +76,7 @@ internal object HomeCoverStatusBarRoute {
         } catch(t:Throwable) {receiver=null;Log.i(TAG,"Gesture receiver failed: ${t.javaClass.simpleName}");false}
         finally {data.recycle();reply?.recycle()}
     }
-    private fun clear() {candidate=false;owned=false;id=-1L;tracker?.recycle();tracker=null}
+    private fun clear() {if(owned) IosNavBar.setHomeCoverDragging(false);candidate=false;owned=false;id=-1L;tracker?.recycle();tracker=null}
     fun install():Int {
         val type=HookEnv.findClass("com.android.systemui.statusbar.phone.PhoneStatusBarView") ?: return 0
         val method=type.findMethod("dispatchTouchEvent") {
@@ -101,7 +102,7 @@ internal object HomeCoverStatusBarRoute {
                     tracker?.addMovement(e)
                     if(owned) {
                         if(!enabled() || e.pointerCount!=1) {send(3,dy,0f,true);candidate=false}
-                        else send(2,dy)
+                        else { IosNavBar.setHomeCoverDragging(true);send(2,dy) }
                         return@intercept true
                     }
                     if(e.pointerCount!=1 || dy < -8f || abs(dx)>maxOf(24f,abs(dy)*1.5f)) {
@@ -115,6 +116,7 @@ internal object HomeCoverStatusBarRoute {
                         val cancel=MotionEvent.obtain(e).apply {action=MotionEvent.ACTION_CANCEL}
                         try {chain.proceedWithArgs {it[0]=cancel}} finally {cancel.recycle()}
                         owned=true
+                        IosNavBar.setHomeCoverDragging(true)
                         Log.i(TAG,"Native status-bar swipe routed to launcher cover")
                         true
                     } else chain.proceed()

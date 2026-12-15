@@ -464,7 +464,6 @@ internal object LauncherCoverSheet {
 
     private fun loadWallpaper(a: Activity) {
         val token = ++wallpaperEpoch
-        wallpaper = null
         worker.execute {
             val result = runCatching {
                 val wm = WallpaperManager.getInstance(a)
@@ -485,7 +484,7 @@ internal object LauncherCoverSheet {
                 if (wallpaperEpoch != token || host?.get() !== a || !enabled()) {
                     result?.recycle(); return@post
                 }
-                wallpaper = result
+                if(result!=null) wallpaper = result
             }
         }
     }
@@ -578,7 +577,7 @@ internal object LauncherCoverSheet {
         val startAlpha=c.wallpaperAlpha
         // Only a committed open reverses the icon fly-in. A short drag
         // leaves the visible Home icons unchanged behind clear glass.
-        if(target==1f && !fullyOpened && !hidePrepared) {
+        if(target==1f && !fullyOpened && !hidePrepared && c.hasLockWallpaper()) {
             host?.get()?.window?.decorView?.let { root ->
                 hidePrepared=Guard.run("$TAG.hide",false) { FluidUnlock.beginCoverHide(root) }
             }
@@ -641,13 +640,19 @@ internal object LauncherCoverSheet {
         workspace = null
         candidate = false; dragging = false; ownedStream = false; receivingDown = false
         wallpaperEpoch++
-        wallpaper = null
+        // Launcher lifecycle/focus changes are not wallpaper changes.
+        // Keep same-user in-memory assets across focus loss, but discard
+        // them if the user switches the feature off.
         main.removeCallbacks(refreshClock)
         clockGeneration++
-        nativeClock = null
-        lockWallpaper = null
-        lockWallpaperStamp = -1L
+        if (!enabled()) {
+            wallpaper=null
+            nativeClock=null
+            lockWallpaper=null
+            lockWallpaperStamp=-1L
+        }
         lockWallpaperAttempt = -10000L
+        clockAttempt = -10000L
         host = null
     }
 
@@ -671,7 +676,6 @@ internal object LauncherCoverSheet {
         private val pillRect = RectF()
         private val nativeClockRect = RectF()
         private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val edgeGradient = LinearGradient(0f,h-30f*d,0f,h.toFloat(),intArrayOf(0x00FFFFFF,0x08FFFFFF,0x50FFFFFF),floatArrayOf(0f,.72f,1f),Shader.TileMode.CLAMP)
         private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val pillBox = PillGeometry.calculateKeyguard(w,w,h)
         private val showPill = ModulePrefs.boolean(PrefKeys.IOS_NAV_BAR,false) && runCatching {
@@ -726,6 +730,7 @@ internal object LauncherCoverSheet {
                 owner.get()?.postInvalidateOnAnimation()
             }
         }
+        fun hasLockWallpaper(): Boolean = body!=null
         fun updateBackdrop(bitmap:Bitmap) {
             if(bitmap.isRecycled) return
             frame=BackdropFrame(bitmap,Rect(0,0,w,h),bitmap.width.toFloat()/w)
@@ -788,11 +793,12 @@ internal object LauncherCoverSheet {
                     // During the finger-follow opening, no wallpaper or
                     // opaque panel is drawn. The actual Home stays visible
                     // through the glass. Only a committed release reveals it.
-                    val alpha=wallpaperAlpha
+                    // Never replace an unavailable lock wallpaper with a fake dark gradient.
+                    val alpha=if(body!=null) wallpaperAlpha else 0f
                     if(alpha<1f) {
                         paint.shader=null
                         paint.style=Paint.Style.FILL
-                        paint.color=Color.argb((9f*(1f-alpha)).toInt(),255,255,255)
+                        paint.color=Color.argb((2f*(1f-alpha)).toInt(),255,255,255)
                         canvas.drawRect(0f,0f,w.toFloat(),h.toFloat(),paint)
                     }
                     if(alpha>0f) {
@@ -800,9 +806,6 @@ internal object LauncherCoverSheet {
                         if(node!=null && canvas.isHardwareAccelerated) {
                             node.alpha=alpha
                             canvas.drawRenderNode(node)
-                        } else {
-                            fallbackBody.alpha=(255f*alpha).toInt()
-                            canvas.drawRect(0f,0f,w.toFloat(),h.toFloat(),fallbackBody)
                         }
                     }
                     // Clock is attached to the moving sheet from the start,
@@ -827,29 +830,28 @@ internal object LauncherCoverSheet {
                     // remains legible and moves with the same canvas translation.
                 } finally { canvas.restoreToCount(inside) }
                 val f = frame
-                val opacity = CoverSheetMotion.edgeOpacity(fraction,wallpaperAlpha)
+                val opacity = CoverSheetMotion.edgeOpacity(fraction,if(body!=null)wallpaperAlpha else 0f)
                 val drawn = f != null && opacity > 0f && canvas.isHardwareAccelerated &&
                     Guard.run("$TAG.lens",false) {
                         val l = lens ?: BackdropV2Lens().also { lens = it }
                         // Texture uses launcher-local coordinates. Translate
                         // only the glass geometry, not the underlying icons.
                         l.draw(canvas,shape,f,0f,shift,w.toFloat(),h.toFloat(),radii,
-                            24f*d,12f*d,continuousEdge=true,
-                            fast=(v.display?.refreshRate ?: 60f)>90f,opacity=opacity*.78f,
-                            dispersionOverride=.035f)
+                            32f*d,7f*d,continuousEdge=true,
+                            fast=(v.display?.refreshRate ?: 60f)>90f,opacity=opacity,
+                            dispersionOverride=.012f,clearCover=true)
                     }
-                // A narrow, feathered reflection over the optical edge.
-                // Keep the entire bevel within the cover silhouette, never
-                // paint an oversized rainbow strip or a detached outline.
-                if (opacity > 0f) {
-                    val clip = canvas.save()
+                // No separate opaque white stripe. The shader supplies
+                // the optical rim. A subtle outline is only the no-texture fallback.
+                if (!drawn && opacity>0f) {
+                    val clip=canvas.save()
                     try {
-                        canvas.clipPath(shape)
-                        canvas.clipRect(0f,h-30f*d,w.toFloat(),h.toFloat())
-                        edgePaint.shader=edgeGradient
-                        edgePaint.alpha=(255f*opacity).toInt()
-                        canvas.drawRect(0f,h-30f*d,w.toFloat(),h.toFloat(),edgePaint)
-                    } finally { canvas.restoreToCount(clip) }
+                        canvas.clipRect(0f,h-radius-12f*d,w.toFloat(),h.toFloat())
+                        edgePaint.style=Paint.Style.STROKE
+                        edgePaint.strokeWidth=.7f*d
+                        edgePaint.color=Color.argb((45f*opacity).toInt(),255,255,255)
+                        canvas.drawPath(shape,edgePaint)
+                    } finally {canvas.restoreToCount(clip)}
                 }
                 drawMovingPill(canvas,shift)
                 if (!reported || glassStatus != drawn) {
