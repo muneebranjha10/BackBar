@@ -48,6 +48,11 @@ object GlassConfig {
         private set
     var shadeBackground = false
         private set
+    // Read these once per preference update, never via remote preferences in onDraw.
+    var iosNotificationCenter = false
+        private set
+    var homeCoverGlass = false
+        private set
     var notifications = false
         private set
     var notificationTint = PrefKeys.DEFAULT_NOTIFICATION_TINT / 100f
@@ -325,6 +330,8 @@ object GlassConfig {
         brightness = ModulePrefs.boolean(PrefKeys.BRIGHTNESS, PrefKeys.DEFAULT_MODULE)
         media = ModulePrefs.boolean(PrefKeys.MEDIA, PrefKeys.DEFAULT_MODULE)
         shadeBackground = false
+        iosNotificationCenter = ModulePrefs.boolean(PrefKeys.IOS_NOTIFICATION_CENTER, false)
+        homeCoverGlass = ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS, false)
         notifications = ModulePrefs.boolean(PrefKeys.NOTIFICATIONS, false)
         notificationTint = percent(PrefKeys.NOTIFICATION_TINT, PrefKeys.DEFAULT_NOTIFICATION_TINT)
         notificationFooterTint =

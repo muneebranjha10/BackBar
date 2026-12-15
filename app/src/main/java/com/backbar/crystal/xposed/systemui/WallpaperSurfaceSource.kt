@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.PixelCopy
 import android.view.SurfaceHolder
+import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.callStatic
@@ -113,7 +114,7 @@ internal object WallpaperSurfaceSource {
                     recentHomeAt = SystemClock.uptimeMillis()
                     recentHomeEngine = WeakReference(e)
                     reportHome("Home wallpaper PixelCopy SUCCESS")
-                    onFrame(bitmap)
+                    Guard.run("$TAG.homeFrame", Unit) { onFrame(bitmap) }
                 } else {
                     reportHome("Home wallpaper copy unavailable: result=$result")
                     bitmap.recycle()
@@ -137,7 +138,7 @@ internal object WallpaperSurfaceSource {
     }
 
     /** Independent texture cadence: up to ~21Hz, one in flight, bounded dimensions. */
-    fun request(intervalMs: Long = 80L, onFrame: (Bitmap) -> Unit) {
+    fun request(intervalMs: Long = 80L, cover: Boolean = false, onFrame: (Bitmap) -> Unit) {
         if (Looper.myLooper() != Looper.getMainLooper() || busy) return
         val now = SystemClock.uptimeMillis()
         if (now < nextRequest) return
@@ -149,8 +150,9 @@ internal object WallpaperSurfaceSource {
         if (!surface.isValid) return
         val rect = holder.surfaceFrame
         if (rect.width() <= 0 || rect.height() <= 0) return
-        val maxEdge = if (intervalMs < 80L) 640f else 2160f
-        val scale = minOf(1f, maxEdge / maxOf(rect.width(), rect.height()))
+        // Gesture callers may request a frame every 80 ms. Only the
+        // infrequent launcher snapshot opts in to a high resolution.
+        val scale = WallpaperPolicy.scale(rect.width(), rect.height(), cover)
         val w = (rect.width() * scale).roundToInt().coerceAtLeast(1)
         val h = (rect.height() * scale).roundToInt().coerceAtLeast(1)
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -163,7 +165,7 @@ internal object WallpaperSurfaceSource {
                     recentAt = SystemClock.uptimeMillis()
                     recentEngine = WeakReference(e)
                     report("Live lock wallpaper PixelCopy SUCCESS")
-                    onFrame(bitmap)
+                    Guard.run("$TAG.lockFrame", Unit) { onFrame(bitmap) }
                 } else {
                     report("Wallpaper copy unavailable: result=$result")
                     bitmap.recycle()

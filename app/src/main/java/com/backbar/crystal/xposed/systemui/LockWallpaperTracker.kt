@@ -32,7 +32,7 @@ internal object LockWallpaperTracker {
     private const val SAMPLE_SIZE = 720
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var engine: WeakReference<Any>? = null
+    @Volatile private var engine: WeakReference<Any>? = null
     private var listener: (() -> Unit)? = null
     private var lastBitmap: WeakReference<Bitmap>? = null
     private var lastPlacement: RectF? = null
@@ -70,8 +70,18 @@ internal object LockWallpaperTracker {
             // AOSP variants may put the Bitmap first; discover by type, not index.
             val bitmap = chain.args.filterIsInstance<Bitmap>().singleOrNull() ?: return@hookAllAfter
             if (bitmap.isRecycled || !isLock(current)) return@hookAllAfter
-            engine = WeakReference(current)
             capture(current, bitmap)
+        }
+        hooks += HookEnv.findClass(CANVAS_ENGINE).hookAllAfter("onDestroy") { chain, _ ->
+            val current = chain.thisObject ?: return@hookAllAfter
+            if (engine?.get() !== current) return@hookAllAfter
+            engine = null
+            sourceUser = -1
+            source = null
+            placement = null
+            sourceWallpaperId = Int.MIN_VALUE
+            generation++
+            mainHandler.post { Guard.run(TAG_CHANGED, Unit) { listener?.invoke() } }
         }
         hooks += HookEnv.findClass(BASE_ENGINE).hookAllAfter("setZoom") { chain, _ ->
             val current = chain.thisObject ?: return@hookAllAfter
@@ -83,11 +93,13 @@ internal object LockWallpaperTracker {
 
     private fun capture(engine: Any, bitmap: Bitmap) {
         val context = engine.call("getDisplayContext") as? Context ?: return
+        if (runCatching { context.display.displayId }.getOrNull() != 0) return
         val user = context.call("getUserId") as? Int ?: return
         if (ActivityManager::class.java.callStatic("getCurrentUser") != user) return
         val display = context.getSystemService(WindowManager::class.java)?.currentWindowMetrics?.bounds ?: return
         if (display.isEmpty) return
         val next = placementOf(engine, context, display, bitmap.width, bitmap.height) ?: return
+        if (this.engine?.get() !== engine) this.engine = WeakReference(engine)
         val wallpaperId=runCatching {WallpaperManager.getInstance(context).getWallpaperId(WallpaperManager.FLAG_LOCK)}.getOrDefault(-1)
         if (lastBitmap?.get() === bitmap && lastPlacement == next && lastUser == user && sourceWallpaperId==wallpaperId && source != null) {
             updateScale(engine)

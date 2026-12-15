@@ -23,7 +23,12 @@ object SystemUiModule {
         "DozeTracker" to DozeTracker::install,
         "BackGestureGlass" to BackGestureGlass::install,
         "IosNavBar" to IosNavBar::install,
-        "LockWallpaperTracker" to { LockWallpaperTracker.install { LockscreenHomeIndicator.refresh() } },
+        "LockWallpaperTracker" to {
+            LockWallpaperTracker.install {
+                LockscreenHomeIndicator.refresh()
+                if (GlassConfig.iosNotificationCenter) IosNotificationCards.onWallpaperChanged()
+            }
+        },
         "WallpaperSurfaceSource" to WallpaperSurfaceSource::install,
         "HomeCoverStatusBarRoute" to HomeCoverStatusBarRoute::install,
         "AppShadeCover" to AppShadeCover::install,
@@ -41,6 +46,7 @@ object SystemUiModule {
         CapturePacing::refresh,
         BackGestureGlass::refresh,
         IosNavBar::refresh,
+        HomeLockWallpaper::updateEnabled,
         AppShadeCover::refresh,
         IosNotificationCards::refresh,
         LockscreenHomeIndicator::refresh,
