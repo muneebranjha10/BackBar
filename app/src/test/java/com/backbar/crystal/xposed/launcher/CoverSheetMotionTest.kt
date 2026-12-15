@@ -18,9 +18,9 @@ class CoverSheetMotionTest {
     }
     @org.junit.Test fun coverRevealTracksFingerAndReverses() {
         org.junit.Assert.assertEquals(0L,CoverSheetMotion.revealTime(1f))
-        org.junit.Assert.assertEquals(0L,CoverSheetMotion.revealTime(.5f))
-        org.junit.Assert.assertTrue(CoverSheetMotion.revealTime(.19f) in 59L..61L)
-        org.junit.Assert.assertEquals(120L,CoverSheetMotion.revealTime(0f))
+        org.junit.Assert.assertTrue(CoverSheetMotion.revealTime(.5f) in 180L..200L)
+        org.junit.Assert.assertTrue(CoverSheetMotion.revealTime(.19f) in 480L..490L)
+        org.junit.Assert.assertEquals(560L,CoverSheetMotion.revealTime(0f))
         org.junit.Assert.assertEquals(0L,CoverSheetMotion.revealTime(Float.NaN))
     }
     @Test fun openingDragNeverRevealsWallpaper() {
@@ -57,5 +57,10 @@ class CoverSheetMotionTest {
         assertEquals(.12f,CoverSheetMotion.outsideDim(.5f,.5f),.0001f)
         assertEquals(0f,CoverSheetMotion.outsideDim(1f,1f),0f)
         assertEquals(0f,CoverSheetMotion.outsideDim(Float.NaN,0f),0f)
+    }
+    @Test fun closingExposesClearGlassBeforeSheetLeaves() {
+        assertEquals(0f,CoverSheetMotion.dragWallpaperAlpha(1f,1f,.88f),.0001f)
+        assertEquals(0f,CoverSheetMotion.settleWallpaperAlpha(1f,0f,.65f),.0001f)
+        assertEquals(1f,CoverSheetMotion.edgeOpacity(.5f,0f),.0001f)
     }
 }

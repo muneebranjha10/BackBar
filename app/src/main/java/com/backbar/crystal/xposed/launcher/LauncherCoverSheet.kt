@@ -542,11 +542,11 @@ internal object LauncherCoverSheet {
     }
 
     private fun refreshMovingBackdrop(c:Cover, alpha:Float) {
-        if(alpha>=.92f || (!hidePrepared && !revealPrepared)) return
+        if(alpha>=.92f) return
         val now=android.os.SystemClock.uptimeMillis()
         // Keep captures off the 120Hz geometry path. New immutable-in-use
         // bitmap each time; do not recycle a frame still held by RenderThread.
-        if(now-lastBackdropAt<96L) return
+        if(now-lastBackdropAt<80L) return
         lastBackdropAt=now
         val a=host?.get() ?: return
         if(!eligible(a)) return
@@ -586,7 +586,8 @@ internal object LauncherCoverSheet {
             }
         }
         val anim = ValueAnimator.ofFloat(0f,1f).apply {
-            duration = (180L+(180f*abs(target-startFraction)).toLong())
+            duration = if(target==0f) (210L+240f*abs(target-startFraction)).toLong()
+                else (180L+(180f*abs(target-startFraction)).toLong())
             interpolator = DecelerateInterpolator(1.7f)
         }
         animator = anim

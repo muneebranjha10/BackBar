@@ -326,7 +326,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                         width.toFloat(), height.toFloat(), radii,
                         (if(homeLens) 48f else 34f)*density,(if(homeLens) 26f else 23f)*density,
                         continuousEdge = true, fast = fast, opacity = opacity,
-                        dispersionOverride=if(homeLens) .045f else null,clearCover=homeLens)
+                        dispersionOverride=if(homeLens) .24f else null,clearCover=homeLens)
                 }
             }
             if (!refracted || opacity < 1f) {

@@ -11,23 +11,26 @@ internal object CoverSheetMotion {
         if (!coveredFraction.isFinite()) return 0L
         // Reference: the cover/handle moves out first; oversized icons
         // arrive in the final portion and settle after the sheet is gone.
-        val reveal=(.38f-coveredFraction.coerceIn(0f,1f))/.38f
+        val reveal=(.82f-coveredFraction.coerceIn(0f,1f))/.82f
         // Keep the first large-icon pose through the end of the cover;
         // the remaining fly-in plays at its own normal speed after removal.
-        return (reveal.coerceIn(0f,1f)*120f).toLong()
+        return (smoothstep(reveal)*560f).toLong()
     }
     // Wallpaper opacity is independent of sheet position. Even a drag
     // all the way to the bottom is transparent until an opening release.
     fun dragWallpaperAlpha(startFraction: Float, startAlpha: Float, fraction: Float): Float {
         if (!startFraction.isFinite() || !startAlpha.isFinite() || !fraction.isFinite()) return 0f
         val travel = kotlin.math.abs(fraction.coerceIn(0f,1f)-startFraction.coerceIn(0f,1f))
-        return startAlpha.coerceIn(0f,1f) * (1f-smoothstep(travel/.28f))
+        return startAlpha.coerceIn(0f,1f) * (1f-smoothstep(travel/.12f))
     }
     fun settleWallpaperAlpha(startAlpha: Float, target: Float, time: Float): Float {
         if (!startAlpha.isFinite() || !target.isFinite() || !time.isFinite()) return 0f
         val start = startAlpha.coerceIn(0f,1f)
         val end = if (target>=1f) 1f else 0f
-        return start+(end-start)*smoothstep(time)
+        // On closing, expose the clear moving lens early, rather than
+        // carrying an opaque wallpaper nearly all the way offscreen.
+        val p=if(end==0f) smoothstep(time/.65f) else smoothstep(time)
+        return start+(end-start)*p
     }
     fun edgeOpacity(fraction: Float, wallpaperAlpha: Float): Float {
         if (!fraction.isFinite() || !wallpaperAlpha.isFinite()) return 0f

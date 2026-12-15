@@ -116,7 +116,8 @@ internal object FluidUnlock {
         if (coverReveal && runningRoot === root) return true
         if (!coverEnabled() || !prepare(root,true)) return false
         coverTime = 0L
-        frame(0L)
+        // No frame-zero flash: the first pose is set by the gesture
+        // before the same traversal draws the moving glass.
         HookEnv.log("$TAG: clock cover reveal prepared, icons=${items.size}")
         return true
     }
