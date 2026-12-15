@@ -114,9 +114,14 @@ internal object AppShadeCover {
             val save=canvas.save()
             try {
                 // Fail open on a renderer error; never skip the native draw.
-                Guard.run("$TAG.material",Unit) {material.begin(canvas,v,pose)}
+                val backdropSave=canvas.save()
+                try {
+                    Guard.run("$TAG.material",Unit) {material.begin(canvas,v,pose)}
+                    Guard.run("$TAG.rim",Unit) {material.finish(canvas,v,pose)}
+                } finally {canvas.restoreToCount(backdropSave)}
+                // Native child geometry and notification visibility are owned
+                // entirely by Samsung. Never clip them to an estimated fraction.
                 val result=chain.proceed()
-                Guard.run("$TAG.rim",Unit) {material.finish(canvas,v,pose)}
                 result
             } finally {canvas.restoreToCount(save)}
         }!=null)hooks++
@@ -149,7 +154,7 @@ internal object AppShadeCover {
         if(w<=0 || h<=0 || root.height<=0)return null
         val native=(p.field("mExpandedFraction") as? Number)?.toFloat()?.takeIf {it.isFinite()}
         val height=(p.field("mExpandedHeight") as? Number)?.toFloat()?.takeIf {it.isFinite()}
-        val maximum=(p.call("getMaxPanelHeight") as? Number)?.toFloat()?.takeIf {it.isFinite() && it>0f}
+        val maximum=if(native==null) (p.call("getMaxPanelHeight") as? Number)?.toFloat()?.takeIf {it.isFinite() && it>0f} else null
         val f=(native ?: if(height!=null) height/(maximum ?: h.toFloat()) else 0f).coerceIn(0f,1f)
         if(f<=.001f) {if(session?.get()===v)reset();return null}
         val now=SystemClock.uptimeMillis()

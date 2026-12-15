@@ -160,7 +160,10 @@ internal object HomeLockWallpaper {
         }
         val canvas=Canvas(copy)
         canvas.scale(outW/target.width(),outH/target.height())
-        canvas.drawBitmap(bitmap,null,dest,Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        val software=if(bitmap.config==Bitmap.Config.HARDWARE)
+            bitmap.copy(Bitmap.Config.ARGB_8888,false) ?: return else bitmap
+        try {canvas.drawBitmap(software,null,dest,Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))}
+        finally {if(software!==bitmap)software.recycle()}
         previewFrame=copy;previewUser=who
         busy=true
         val token=epoch

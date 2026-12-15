@@ -46,10 +46,11 @@ internal object HomeCoverStatusBarRoute {
         }
         if(epoch<lastEpoch)return
         lastEpoch=epoch
-        val changed=desired!=lastDesired
-        lastDesired=desired
-        IosNavBar.setHomeCoverDragging(desired)
-        if(!desired)return
+        val accepted=desired && IosNavBar.canHandoffCoverPill()
+        val changed=accepted!=lastDesired
+        lastDesired=accepted
+        IosNavBar.setHomeCoverDragging(accepted)
+        if(!accepted)return
         // Delay the first grant until the native hidden handle has had a
         // traversal to submit its frame. Subsequent grants renew the lease.
         val ack=Runnable {

@@ -39,8 +39,26 @@ internal object IosNavBar {
     private var config = PillConfig(null)
     private var contrastReady = false
     private var logged = false
+    private var nativeCanvasHook=false
     private var coverDragUntil=0L
     private val restoreCoverPill=Runnable { setHomeCoverDragging(false) }
+
+    /** Refuse a moving-pill handoff on an unrecognized OEM handle. */
+    fun canHandoffCoverPill():Boolean {
+        if(!enabled())return false
+        fun visible(v:View)=v.isAttachedToWindow && v.isShown &&
+            v.windowVisibility==View.VISIBLE && v.display?.displayId==0 &&
+            v.width>0 && v.height>0
+        if(visuals.entries.any { (layer,visual) ->
+            val owner=visual.owner.get()
+            owner!=null && visible(owner) && layer.numberOfLayers==2 &&
+                layer.getDrawable(0)===visual.primary && layer.getDrawable(1)===visual.secondary
+        })return true
+        return nativeCanvasHook && states.keys.any {
+            it.javaClass.name==HOME && visible(it) && it.background !is LayerDrawable &&
+                it.field("mPaint") is Paint
+        }
+    }
 
     // Hide only our drawing, not the handle view, hit region, or navigation service.
     fun setHomeCoverDragging(dragging:Boolean) {
@@ -109,7 +127,7 @@ internal object IosNavBar {
                             0.0722f * Color.blue(paint.color)) / 255f)
                     if (Guard.run("IosNavBar.canvas", false) { drawCanvas(v, c, dark, paint.alpha) })
                         null else chain.proceed()
-                } != null) hooks++
+                } != null) {hooks++;nativeCanvasHook=true}
         }
         // Install discovery independently from drawing/contrast hook availability.
         for (type in listOf(home, hint)) {
