@@ -1,0 +1,3 @@
+# In-app slide
+
+The old Home cover status-bar router only accepts One UI Home. AppShadeCover adds a distinct SystemUI-native shade path under the same setting. Left/center pull-downs follow the native expansion fraction and draw a thin moving rounded contour, retaining the native notifications, blur where available, and the original navigation handle. It does not screenshot apps or pretend to unlock the phone. Right-side QS, lockscreen, bouncer, doze and unsupported layouts remain stock. Unlike the Home cover, this is not a full custom clock/wallpaper sheet; true shared app refraction is not implemented. Test on physical hardware before release.

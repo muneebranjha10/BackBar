@@ -165,6 +165,7 @@ internal object HomeCoverStatusBarRoute {
                 MotionEvent.ACTION_DOWN -> {
                     if(owned) send(3,0f,0f,true)
                     clear()
+                    AppShadeCover.noteDown(v,e.x)
                     if(receiver?.isBinderAlive==true && v.width>0 && e.x>=0f && e.x<v.width*.67f && eligible(v)) {
                         candidate=true;id=e.downTime;downX=e.rawX;downY=e.rawY
                         tracker=VelocityTracker.obtain().also {it.addMovement(e)}

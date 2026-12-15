@@ -138,7 +138,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 { viewModel.onToggle(GlassToggle.FACE_UNLOCK_MOTION, it) })
         }
         item(key = "home_cover_glass") {
-            RootedMenuRow("Home swipe Liquid Glass", "Experimental · swipe down on Home, swipe up to return · One UI Home scope required",
+            RootedMenuRow("Liquid Glass slide", "Home cover + in-app native shade transition · swipe down from the left or center",
                 R.drawable.ic_section_navigation, state.settings.isOn(GlassToggle.HOME_COVER_GLASS), enabled,
                 { viewModel.onToggle(GlassToggle.HOME_COVER_GLASS, it) })
         }
