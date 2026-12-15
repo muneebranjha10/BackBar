@@ -8,6 +8,9 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Rect
+import android.view.View
+import com.backbar.crystal.xposed.glass.BackdropFrame
 import android.view.WindowManager
 import android.os.Bundle
 import android.os.Handler
@@ -48,7 +51,17 @@ internal object HomeLockWallpaper {
         val current=ActivityManager::class.java.callStatic("getCurrentUser") as? Int ?: return null
         return previewFrame?.takeIf { enabled() && previewUser==current && !it.isRecycled }
     }
-    private fun enabled() = GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS,false)
+    // Wallpaper-only texture, including when notifications are enabled
+    // independently of the Home slide.
+    fun opticalFrame(v:View):BackdropFrame? {
+        val bitmap=preview() ?: return null
+        if(v.display?.displayId!=0)return null
+        val bounds=v.context.getSystemService(WindowManager::class.java)?.maximumWindowMetrics?.bounds ?: return null
+        if(bounds.isEmpty || bounds.width()>=bounds.height())return null
+        return BackdropFrame(bitmap,Rect(bounds),bitmap.width.toFloat()/bounds.width())
+    }
+    private fun enabled() = GlassConfig.enabled && (ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS,false) ||
+        ModulePrefs.boolean(PrefKeys.IOS_NOTIFICATION_CENTER,false))
     private val tick = object : Runnable {
         override fun run() {
             if (!enabled()) return
@@ -133,7 +146,7 @@ internal object HomeLockWallpaper {
                     BitmapFactory.decodeFileDescriptor(fd.fileDescriptor,null,opts)
                     if(opts.outWidth<=0 || opts.outHeight<=0) return@use null
                     opts.inSampleSize=1
-                    while(maxOf(opts.outWidth,opts.outHeight)/opts.inSampleSize>1440) opts.inSampleSize*=2
+                    while(maxOf(opts.outWidth,opts.outHeight)/opts.inSampleSize>2400) opts.inSampleSize*=2
                     opts.inJustDecodeBounds=false
                     opts.inPreferredConfig=Bitmap.Config.ARGB_8888
                     BitmapFactory.decodeFileDescriptor(fd.fileDescriptor,null,opts)
@@ -156,7 +169,7 @@ internal object HomeLockWallpaper {
         if(bounds.width()<=0 || bounds.height()<=0) return
         // Compose the wallpaper at the physical display aspect ratio first.
         // The launcher and the app shade then share this exact same crop.
-        val ratio=minOf(1f,1440f/maxOf(bounds.width(),bounds.height()))
+        val ratio=minOf(1f,2400f/maxOf(bounds.width(),bounds.height()))
         val outW=(bounds.width()*ratio).toInt().coerceAtLeast(1)
         val outH=(bounds.height()*ratio).toInt().coerceAtLeast(1)
         val copy=Bitmap.createBitmap(outW,outH,Bitmap.Config.ARGB_8888)
@@ -185,18 +198,18 @@ internal object HomeLockWallpaper {
         worker.execute {
             val bytes=try {
                 ByteArrayOutputStream().use { out ->
-                    copy.compress(Bitmap.CompressFormat.JPEG,93,out)
-                    if(out.size()>320000) {
+                    copy.compress(Bitmap.CompressFormat.JPEG,96,out)
+                    if(out.size()>720000) {
                         // Prefer retaining color detail over a hard low-quality
                         // compression pass; lower resolution only as necessary.
                         val small=Bitmap.createScaledBitmap(copy,(copy.width*.78f).toInt().coerceAtLeast(1),
                             (copy.height*.78f).toInt().coerceAtLeast(1),true)
                         try {
                             out.reset();small.compress(Bitmap.CompressFormat.JPEG,90,out)
-                            if(out.size()>320000) {out.reset();small.compress(Bitmap.CompressFormat.JPEG,80,out)}
+                            if(out.size()>720000) {out.reset();small.compress(Bitmap.CompressFormat.JPEG,86,out)}
                         } finally {if(small!==copy)small.recycle()}
                     }
-                    out.toByteArray().takeIf { it.size in 1..320000 }
+                    out.toByteArray().takeIf { it.size in 1..720000 }
                 }
             } catch (_:Throwable) { null } // borrowed by the in-app renderer; never recycle during display
             main.post {

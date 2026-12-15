@@ -50,9 +50,14 @@ internal object AppShadeCover {
     private var originUntil=0L
     private var excludedUntil=0L
     private var lastLog=""
+    private var visibleFrame:BackdropFrame?=null
     private var lastForegroundCheck=-10000L
     private var foregroundPackage:String?=null
     private fun enabled()=GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS,false)
+    // Only expose the wallpaper texture when the app shade is displaying
+    // the matching opaque wallpaper. No app-window capture.
+    fun visibleWallpaperFrame(v:View):BackdropFrame? =
+        visibleFrame?.takeIf {session?.get()?.rootView===v.rootView && !it.bitmap.isRecycled}
     private fun notificationMode()=ModulePrefs.boolean(PrefKeys.IOS_NOTIFICATION_CENTER,false)
     private fun unlocked(v:View):Boolean {
         val km=v.context.getSystemService(KeyguardManager::class.java) ?: return false
@@ -173,7 +178,7 @@ internal object AppShadeCover {
     }
     private fun reset() {
         val v=session?.get()
-        session=null
+        session=null;visibleFrame=null
         materials.values.forEach {it.clear()}
         materials.clear()
         v?.postInvalidateOnAnimation()
@@ -217,6 +222,7 @@ internal object AppShadeCover {
             c.clipPath(translated)
             val source=HomeLockWallpaper.preview()
             val alpha=CoverSheetMotion.wallpaperAt(p.fraction)
+            visibleFrame=null
             if(source!=null && !source.isRecycled) {
                 if(bitmap!==source || frame==null) {
                     bitmap=source
@@ -228,6 +234,11 @@ internal object AppShadeCover {
                 if(alpha>0f) {
                     val rect=frame?.screenRect ?: return
                     dest.set(rect.left.toFloat(),rect.top+p.shift,rect.right.toFloat(),rect.bottom+p.shift)
+                    if(alpha>=.985f) {
+                        val xy=IntArray(2);v.getLocationOnScreen(xy)
+                        val mapped=Rect(rect).apply {offset(xy[0],xy[1]+p.shift.roundToInt())}
+                        visibleFrame=BackdropFrame(source,mapped,source.width.toFloat()/mapped.width())
+                    }
                     fill.shader=null;fill.style=Paint.Style.FILL;fill.color=Color.WHITE
                     fill.alpha=(alpha*255f).toInt()
                     c.drawBitmap(source,null,dest,fill)

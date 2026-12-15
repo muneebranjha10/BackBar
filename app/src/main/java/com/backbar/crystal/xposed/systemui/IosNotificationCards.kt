@@ -7,6 +7,11 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Rect
+import android.view.animation.Interpolator
+import com.backbar.crystal.xposed.glass.BackdropFrame
+import com.backbar.crystal.xposed.glass.BackdropV2Lens
+import com.backbar.crystal.xposed.hook.proceedWithArgs
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.os.Handler
@@ -33,11 +38,17 @@ import java.util.WeakHashMap
 internal object IosNotificationCards {
     private const val TAG="IosNotificationCards"
     private const val BG="com.android.systemui.statusbar.notification.row.NotificationBackgroundView"
+    private const val ACTIVATABLE="com.android.systemui.statusbar.notification.row.ActivatableNotificationView"
     private const val ROW="com.android.systemui.statusbar.notification.row.ExpandableNotificationRow"
     private val main=Handler(Looper.getMainLooper())
     private val cards=WeakHashMap<View,Card>()
     private var firstLock=false
     private var firstShade=false
+    private val spring=Interpolator {NotificationSpring.progress(it)}
+    private val xy=IntArray(2)
+    private var sharedLens:BackdropV2Lens?=null
+    private val localPath=Path()
+    private val radii=FloatArray(4)
     private class Card {
         val bounds=RectF()
         val path=Path()
@@ -66,6 +77,7 @@ internal object IosNotificationCards {
             edge.alpha=(a*.86f).toInt()
             c.drawPath(path,edge)
         }
+        fun opticalRadius()=r
     }
     private fun active()=GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.IOS_NOTIFICATION_CENTER,false)
     fun install():Int {
@@ -96,9 +108,69 @@ internal object IosNotificationCards {
                 result
             } finally {c.restoreToCount(save)}
         } ?: return 0
+        var count=1
+        val activatable=HookEnv.findClass(ACTIVATABLE)
+        // The uploaded Samsung DEX declares this exact signature.
+        val interpolation=activatable?.findMethod("setCurrentAppearInterpolator") {
+            it.declaringClass==activatable &&
+                it.parameterTypes.contentEquals(arrayOf(Interpolator::class.java))
+        }
+        if(interpolation?.intercept {chain ->
+            val row=chain.thisObject as? View
+            if(row==null || !active() || DozeTracker.isDozing || !rowType.isInstance(row) ||
+                row.call("isPinned")==true || row.call("isHeadsUp")==true ||
+                row.call("isChildInGroup")==true || row.call("isGroupExpanded")==true ||
+                chain.args.firstOrNull()==null) chain.proceed()
+            else chain.proceedWithArgs {it[0]=spring}
+        }!=null)count++
+        // Samsung may render its native blur using mBackgroundNormalEffect,
+        // over the background View. Draw the optical bevel at the outer
+        // row perimeter after native dispatchDraw, not over its center/text.
+        val dispatch=activatable?.findMethod("dispatchDraw") {
+            it.declaringClass==activatable &&
+                it.parameterTypes.contentEquals(arrayOf(Canvas::class.java))
+        }
+        if(dispatch?.intercept {chain ->
+            val result=chain.proceed()
+            val row=chain.thisObject as? View ?: return@intercept result
+            val c=chain.args.firstOrNull() as? Canvas ?: return@intercept result
+            if(!active() || !c.isHardwareAccelerated || !rowType.isInstance(row) ||
+                row.field("mDrawingAppearAnimation")==true ||
+                Looper.myLooper()!=Looper.getMainLooper())return@intercept result
+            Guard.run("$TAG.optical",Unit) {
+                val bg=row.field("mBackgroundNormal") as? View ?: return@run
+                val pose=prepare(bg,rowType) ?: return@run
+                val frame=if(pose.locked) HomeLockWallpaper.opticalFrame(row)
+                    else AppShadeCover.visibleWallpaperFrame(row)
+                if(frame!=null)drawOptics(c,row,bg,pose,frame)
+            }
+            result
+        }!=null)count++
         DozeTracker.addListener(::refresh)
-        HookEnv.log("$TAG: ControlCenter reference background hook installed")
-        return 1
+        HookEnv.log("$TAG: reference material, spring and optical hooks=$count")
+        return count
+    }
+    private fun drawOptics(c:Canvas,row:View,bg:View,pose:Pose,frame:BackdropFrame) {
+        val b=pose.card.bounds
+        val w=b.width();val h=b.height()
+        if(w<=0f || h<=0f)return
+        val d=row.resources.displayMetrics.density
+        val radius=pose.card.opticalRadius()
+        radii.fill(radius)
+        localPath.rewind();localPath.addRoundRect(0f,0f,w,h,radius,radius,Path.Direction.CW)
+        bg.getLocationOnScreen(xy)
+        val save=c.save()
+        try {
+            c.translate(bg.left+bg.translationX+b.left,bg.top+bg.translationY+b.top)
+            c.clipPath(localPath)
+            val lens=sharedLens ?: BackdropV2Lens().also {sharedLens=it}
+            // True displacement of the same wallpaper shown behind the
+            // native card. Narrow edge, no full-screen blur or screenshot.
+            lens.draw(c,localPath,frame,xy[0]+b.left,xy[1]+b.top,w,h,radii,
+                minOf(8f*d,h*.2f),4f*d,continuousEdge=true,
+                fast=(row.display?.refreshRate ?: 60f)>90f,
+                opacity=.82f*pose.alpha/255f,dispersionOverride=.32f,clearCover=true)
+        } finally {c.restoreToCount(save)}
     }
     private data class Pose(val card:Card,val alpha:Int,val locked:Boolean,val night:Boolean,val stockOpacity:Int)
     private fun prepare(v:View,rowType:Class<*>):Pose? {
@@ -144,5 +216,8 @@ internal object IosNotificationCards {
         val opacity=if(locked || !night) 212 else 174
         return Pose(card,alpha,locked,night,opacity)
     }
-    fun refresh() {main.post {cards.keys.toList().forEach {if(it.isAttachedToWindow)it.invalidate()}}}
+    fun refresh() {main.post {
+        if(!active() || DozeTracker.isDozing) {sharedLens?.clearTexture();sharedLens=null}
+        cards.keys.toList().forEach {if(it.isAttachedToWindow)it.invalidate()}
+    }}
 }

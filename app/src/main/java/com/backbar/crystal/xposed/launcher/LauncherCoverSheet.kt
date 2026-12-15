@@ -177,7 +177,7 @@ internal object LauncherCoverSheet {
                 val stamp=frame.getLong("stamp",-1L)
                 if(stamp==previous || stamp<0L) return@runCatching null
                 val jpeg=frame.getByteArray("jpeg") ?: return@runCatching null
-                if(jpeg.size !in 1..320000) return@runCatching null
+                if(jpeg.size !in 1..720000) return@runCatching null
                 BitmapFactory.decodeByteArray(jpeg,0,jpeg.size)?.let { it to stamp }
             }.getOrNull()
             main.post {
@@ -764,6 +764,7 @@ internal object LauncherCoverSheet {
         private val pillRect = RectF()
         private val nativeClockRect = RectF()
         private val customClock=CoverClockRenderer()
+        private val clockGlass=com.backbar.crystal.xposed.glass.ClockGlassMaterial()
         private var design=CoverClockDesign.of(0f,19f,19f,0f)
         private fun refreshDesign() {
             design=CoverClockDesign.of(ModulePrefs.float(PrefKeys.COVER_CLOCK_STYLE,0f),
@@ -943,21 +944,32 @@ internal object LauncherCoverSheet {
                     // wallpaper and the real lock wallpaper without a duplicate.
                     val clockAlpha=CoverSheetMotion.clockOpacity(fraction)
                     val native=nativeClock?.takeIf { it.minute==System.currentTimeMillis()/60000L && !it.image.isRecycled }
-                    if(design.custom) {
-                        customClock.draw(canvas,v.context,w.toFloat(),h.toFloat(),design,clockAlpha,pack=importedClock)
-                    } else if(native!=null) {
-                        val r=native.rect
-                        nativeClockRect.set(r[0]*w,r[1]*h,r[2]*w,r[3]*h)
-                        paint.color=Color.WHITE;paint.style=Paint.Style.FILL;paint.isFilterBitmap=true
-                        paint.alpha=(255f*clockAlpha).toInt()
-                        canvas.drawBitmap(native.image,null,nativeClockRect,paint)
-                        paint.alpha=255
-                    } else {
-                        datePaint.alpha=(255f*clockAlpha).toInt()
-                        clockPaint.alpha=(223f*clockAlpha).toInt()
-                        canvas.drawText(date,w*.5f,84f*d,datePaint)
-                        canvas.drawText(clock,w*.5f,96f*d-clockPaint.ascent(),clockPaint)
+                    fun drawClock(target:Canvas,opacity:Float) {
+                        if(design.custom) {
+                            customClock.draw(target,v.context,w.toFloat(),h.toFloat(),design,opacity,pack=importedClock)
+                        } else if(native!=null) {
+                            val r=native.rect
+                            nativeClockRect.set(r[0]*w,r[1]*h,r[2]*w,r[3]*h)
+                            paint.color=Color.WHITE;paint.style=Paint.Style.FILL;paint.shader=null;paint.isFilterBitmap=true
+                            paint.alpha=(255f*opacity).toInt()
+                            target.drawBitmap(native.image,null,nativeClockRect,paint)
+                            paint.alpha=255
+                        } else {
+                            datePaint.alpha=(255f*opacity).toInt()
+                            clockPaint.alpha=(223f*opacity).toInt()
+                            target.drawText(date,w*.5f,84f*d,datePaint)
+                            target.drawText(clock,w*.5f,96f*d-clockPaint.ascent(),clockPaint)
+                        }
                     }
+                    val clockKey=listOf(design,importedClock,native?.revision,
+                        System.currentTimeMillis()/60000L,w,h,DateFormat.is24HourFormat(v.context),
+                        java.util.Locale.getDefault(),java.util.TimeZone.getDefault().id)
+                    val glassClock=Guard.run("$TAG.clockGlass",false) {
+                        clockGlass.draw(canvas,w,h,d,shift,alpha,clockAlpha,frame,lockFrame,clockKey) {
+                            drawClock(it,1f)
+                        }
+                    }
+                    if(!glassClock)drawClock(canvas,clockAlpha)
                     // This is an unlocked home cover, not a credential UI.
                     // The original pill is drawn after the edge shader so it
                     // remains legible and moves with the same canvas translation.
@@ -976,6 +988,7 @@ internal object LauncherCoverSheet {
             body?.discardDisplayList(); body = null
             swipeGlass.release()
             coverNav.clear()
+            clockGlass.clear()
             frame=null;lockFrame=null
         }
         override fun setAlpha(alpha: Int) = Unit

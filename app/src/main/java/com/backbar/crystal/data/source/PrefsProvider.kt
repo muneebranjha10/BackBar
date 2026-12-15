@@ -68,7 +68,7 @@ class PrefsProvider : ContentProvider() {
                 if (extras == null) { coverWallpaper = null; return null }
                 val bytes = extras.getByteArray("jpeg") ?: return null
                 val id = extras.getInt("wallpaperId",-1)
-                if (bytes.size !in 1..320000) return null
+                if (bytes.size !in 1..720000) return null
                 coverWallpaper = Bundle().apply {
                     putByteArray("jpeg",bytes)
                     putInt("wallpaperId",id)
