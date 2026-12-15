@@ -97,6 +97,7 @@ internal object IosNavBar {
             it.parameterTypes.contentEquals(arrayOf(Canvas::class.java)) }?.let { method ->
             if (method.intercept { chain ->
                     val v = chain.thisObject as? View ?: return@intercept chain.proceed()
+                    if (enabled() && coverPillHidden(v) && v.background !is LayerDrawable) return@intercept null
                     if (!enabled() || !v.isAttachedToWindow || !v.isShown || v.background is LayerDrawable)
                         return@intercept chain.proceed()
                     val c = chain.args.firstOrNull() as? Canvas ?: return@intercept chain.proceed()
@@ -340,10 +341,12 @@ internal object IosNavBar {
         return true
     }
 
+    private fun coverPillHidden(v:View)=coverDragUntil>SystemClock.uptimeMillis() && v.display?.displayId==0 &&
+        v.context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked==false
+
     private fun drawMaterial(v: View, c: Canvas, rect: RectF, normal: PillPainter,
         glass: GlassPainter, dark: Float, alpha: Int) {
-        if (coverDragUntil>SystemClock.uptimeMillis() && v.display?.displayId==0 &&
-            v.context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked==false) return
+        if (coverPillHidden(v)) return
         if (alpha > 0 && config.glass()) {
             val frame = backdrop.request(v, rect, config)
             if (glass.draw(c, rect, config, dark, alpha, v, frame)) return

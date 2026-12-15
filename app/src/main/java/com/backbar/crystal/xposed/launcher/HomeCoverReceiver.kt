@@ -22,7 +22,28 @@ internal object HomeCoverReceiver {
     const val MOVE=2
     const val END=3
     const val STATUS=4
-    @Volatile var coverVisible=false
+    const val WATCH=5
+    const val ACK=6
+    @Volatile private var coverVisible=false
+    @Volatile private var pillEpoch=0L
+    @Volatile private var grantUntil=0L
+    @Volatile private var listener:android.os.IBinder?=null
+    private val grantExpiry=Runnable { LauncherCoverSheet.invalidateCoverPill() }
+    fun pillGranted()=coverVisible && SystemClock.uptimeMillis()<grantUntil
+    fun publishPill(visible:Boolean) {
+        if(coverVisible==visible)return
+        coverVisible=visible
+        pillEpoch=SystemClock.elapsedRealtimeNanos()
+        grantUntil=0L
+        LauncherCoverSheet.invalidateCoverPill()
+        val target=listener ?: return
+        val data=Parcel.obtain()
+        try {
+            data.writeInterfaceToken(DESCRIPTOR);data.writeLong(pillEpoch);data.writeInt(if(visible)1 else 0)
+            target.transact(1,data,null,android.os.IBinder.FLAG_ONEWAY)
+        } catch(_:Throwable) { listener=null }
+        finally {data.recycle()}
+    }
     private val main=Handler(Looper.getMainLooper())
     private val worker=Executors.newSingleThreadExecutor()
     @Volatile var ready=false
@@ -31,12 +52,31 @@ internal object HomeCoverReceiver {
     private val accepted=AtomicLong(-1L)
     private val receiver=object:Binder() {
         override fun onTransact(code:Int,data:Parcel,reply:Parcel?,flags:Int):Boolean {
-            if(code !in START..STATUS) return super.onTransact(code,data,reply,flags)
+            if(code !in START..ACK) return super.onTransact(code,data,reply,flags)
             if(Binder.getCallingUid()!=systemUid || systemUid<0) throw SecurityException("Not SystemUI")
             data.enforceInterface(DESCRIPTOR)
             if(code==STATUS) {
                 reply?.writeNoException()
                 reply?.writeInt(if(coverVisible) 1 else 0)
+                reply?.writeLong(pillEpoch)
+                return true
+            }
+            if(code==WATCH) {
+                listener=data.readStrongBinder()
+                reply?.writeNoException()
+                return true
+            }
+            if(code==ACK) {
+                val epoch=data.readLong()
+                main.post {
+                    if(coverVisible && epoch==pillEpoch) {
+                        val was=pillGranted()
+                        grantUntil=SystemClock.uptimeMillis()+800L
+                        main.removeCallbacks(grantExpiry)
+                        main.postDelayed(grantExpiry,810L)
+                        if(!was) LauncherCoverSheet.invalidateCoverPill()
+                    }
+                }
                 return true
             }
             val id=data.readLong()

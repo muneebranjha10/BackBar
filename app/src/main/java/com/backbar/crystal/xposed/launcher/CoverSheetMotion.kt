@@ -21,7 +21,7 @@ internal object CoverSheetMotion {
     fun dragWallpaperAlpha(startFraction: Float, startAlpha: Float, fraction: Float): Float {
         if (!startFraction.isFinite() || !startAlpha.isFinite() || !fraction.isFinite()) return 0f
         val travel = kotlin.math.abs(fraction.coerceIn(0f,1f)-startFraction.coerceIn(0f,1f))
-        return startAlpha.coerceIn(0f,1f) * (1f-smoothstep(travel/.12f))
+        return startAlpha.coerceIn(0f,1f) * (1f-smoothstep(travel/.36f))
     }
     fun settleWallpaperAlpha(startAlpha: Float, target: Float, time: Float): Float {
         if (!startAlpha.isFinite() || !target.isFinite() || !time.isFinite()) return 0f
@@ -29,7 +29,7 @@ internal object CoverSheetMotion {
         val end = if (target>=1f) 1f else 0f
         // On closing, expose the clear moving lens early, rather than
         // carrying an opaque wallpaper nearly all the way offscreen.
-        val p=if(end==0f) smoothstep(time/.65f) else smoothstep(time)
+        val p=if(end==0f) smoothstep(time/.82f) else smoothstep(time)
         return start+(end-start)*p
     }
     fun edgeOpacity(fraction: Float, wallpaperAlpha: Float): Float {
@@ -40,7 +40,7 @@ internal object CoverSheetMotion {
     // full-screen overlay. No shadow when the cover is closed or settled.
     fun outsideDim(fraction:Float,wallpaperAlpha:Float):Float =
         if(!fraction.isFinite() || !wallpaperAlpha.isFinite()) 0f
-        else .24f*smoothstep(fraction/.16f)*(1f-smoothstep(wallpaperAlpha))
+        else .16f*smoothstep(fraction/.24f)*(1f-smoothstep(wallpaperAlpha))
     /** Clock belongs to the glass, not the wallpaper crossfade. */
     fun clockOpacity(fraction: Float): Float =
         if (!fraction.isFinite()) 0f else smoothstep(fraction/.10f)
@@ -55,6 +55,24 @@ internal object CoverSheetMotion {
         return if(a<.25f) (duration+(arrival-duration)*smoothstep(a/.25f)).toLong()
         else (arrival*(1f-smoothstep((a-.25f)/.75f))).toLong()
     }
+    /** Monotone critically-damped-style settle, with bounded velocity
+     * continuity at release. A slow drag stays exactly under the finger;
+     * only the remaining distance is animated after release. */
+    fun releaseDuration(distance:Float):Long =
+        (480f+340f*kotlin.math.abs(distance).coerceIn(0f,1f)).toLong()
+    fun releaseProgress(time:Float,distance:Float,velocity:Float,height:Float,duration:Long):Float {
+        if(!time.isFinite())return 0f
+        val t=time.coerceIn(0f,1f)
+        if(t==0f || t==1f)return t
+        val slope=if(distance.isFinite() && kotlin.math.abs(distance)>.001f &&
+            velocity.isFinite() && height.isFinite() && height>0f)
+            (velocity*duration/1000f/height/distance).coerceIn(0f,1.6f) else 0f
+        return (t*t*(3f-2f*t)+slope*t*(1f-t)*(1f-t)).coerceIn(0f,1f)
+    }
+    // No oversized icons or independently timed fly-in on a transparent
+    // cover. Home never becomes blank as the glass follows the finger.
+    fun iconScale(wallpaperAlpha:Float):Float = 1f+.055f*smoothstep(wallpaperAlpha)
+    fun dockOffset(wallpaperAlpha:Float):Float = .12f*smoothstep(wallpaperAlpha)
     private fun smoothstep(value: Float): Float {
         val x=value.coerceIn(0f,1f)
         return x*x*(3f-2f*x)

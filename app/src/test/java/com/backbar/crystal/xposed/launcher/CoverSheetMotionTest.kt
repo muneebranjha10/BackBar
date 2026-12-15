@@ -53,14 +53,14 @@ class CoverSheetMotionTest {
     }
     @Test fun outsideShadowOnlyDuringGlassTransition() {
         assertEquals(0f,CoverSheetMotion.outsideDim(0f,0f),0f)
-        assertEquals(.24f,CoverSheetMotion.outsideDim(.5f,0f),.0001f)
-        assertEquals(.12f,CoverSheetMotion.outsideDim(.5f,.5f),.0001f)
+        assertEquals(.16f,CoverSheetMotion.outsideDim(.5f,0f),.0001f)
+        assertEquals(.08f,CoverSheetMotion.outsideDim(.5f,.5f),.0001f)
         assertEquals(0f,CoverSheetMotion.outsideDim(1f,1f),0f)
         assertEquals(0f,CoverSheetMotion.outsideDim(Float.NaN,0f),0f)
     }
     @Test fun closingExposesClearGlassBeforeSheetLeaves() {
-        assertEquals(0f,CoverSheetMotion.dragWallpaperAlpha(1f,1f,.88f),.0001f)
-        assertEquals(0f,CoverSheetMotion.settleWallpaperAlpha(1f,0f,.65f),.0001f)
+        assertEquals(0f,CoverSheetMotion.dragWallpaperAlpha(1f,1f,.64f),.0001f)
+        assertEquals(0f,CoverSheetMotion.settleWallpaperAlpha(1f,0f,.82f),.0001f)
         assertEquals(1f,CoverSheetMotion.edgeOpacity(.5f,0f),.0001f)
     }
     @Test fun coverHandleAvoidsReservedNavigationRegion() {
@@ -73,5 +73,19 @@ class CoverSheetMotionTest {
     @Test fun interruptedSwipeReturnsToStartingEndpoint() {
         assertEquals(1f,CoverSheetMotion.cancelTarget(1f),0f)
         assertEquals(0f,CoverSheetMotion.cancelTarget(0f),0f)
+    }
+    @Test fun releaseIsSlowContinuousAndMonotone() {
+        org.junit.Assert.assertEquals(820L,CoverSheetMotion.releaseDuration(1f))
+        for(velocity in listOf(-5000f,0f,5000f)) {
+            var previous=0f
+            for(i in 0..100) {
+                val p=CoverSheetMotion.releaseProgress(i/100f,-1f,velocity,2400f,820L)
+                org.junit.Assert.assertTrue(p>=previous-.00001f)
+                previous=p
+            }
+            assertEquals(1f,previous,0f)
+        }
+        assertEquals(1f,CoverSheetMotion.iconScale(0f),0f)
+        assertEquals(1.055f,CoverSheetMotion.iconScale(1f),.00001f)
     }
 }

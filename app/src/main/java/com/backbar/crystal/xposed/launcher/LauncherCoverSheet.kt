@@ -33,7 +33,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import com.backbar.crystal.data.source.PrefKeys
@@ -382,7 +382,7 @@ internal object LauncherCoverSheet {
                     candidate = false
                     ownedStream = false
                     recycleTracker()
-                    settle(target)
+                    settle(target,if(e.actionMasked==MotionEvent.ACTION_UP) velocity else 0f)
                     true
                 }
                 else -> if (ownedStream) true else chain.proceed()
@@ -472,7 +472,7 @@ internal object LauncherCoverSheet {
         main.removeCallbacks(remoteTimeout)
         val a=host?.get() ?: return
         val target=if(cancel) 0f else CoverSheetMotion.target(cover?.fraction ?: 0f,velocity,a.resources.displayMetrics.density)
-        settle(target)
+        settle(target,if(cancel) 0f else velocity)
         updateRemoteReady()
         Log.i(TAG,"Status-bar cover settled target=$target")
     }
@@ -612,48 +612,42 @@ internal object LauncherCoverSheet {
     }
 
     private fun moveCover(f: Float, wallpaperAlpha: Float) {
-        val c = cover ?: return
-        // Animate the actual launcher views as the fully opened clock
-        // cover rises. A partial opening that is cancelled is not an unlock.
-        if (fullyOpened && f < .999f && !revealPrepared) {
-            val root = host?.get()?.window?.decorView
-            if (root != null) revealPrepared = Guard.run("$TAG.reveal",false) {
-                FluidUnlock.beginCoverReveal(root)
+        val c=cover ?: return
+        // One spatial phase for the wallpaper, icons, and moving sheet.
+        // No frame-zero icon fade or separate zoom/settle timeline.
+        if(c.hasLockWallpaper() && !hidePrepared && !revealPrepared) {
+            host?.get()?.window?.decorView?.let { root ->
+                hidePrepared=Guard.run("$TAG.coverPose",false) { FluidUnlock.beginCoverHide(root) }
             }
         }
-        if (revealPrepared) Guard.run("$TAG.revealFrame",Unit) {
-            FluidUnlock.updateCoverReveal(f)
-        } else if (hidePrepared) Guard.run("$TAG.hideFrame",Unit) {
-            FluidUnlock.updateCoverHide(wallpaperAlpha)
+        if(hidePrepared || revealPrepared) Guard.run("$TAG.coverPoseFrame",Unit) {
+            FluidUnlock.updateCoverPose(if(c.hasLockWallpaper()) wallpaperAlpha else 0f)
         }
         refreshMovingBackdrop(c,wallpaperAlpha)
         c.move(f,wallpaperAlpha)
-        HomeCoverReceiver.coverVisible=f>.005f && c.hasMovingPill()
+        HomeCoverReceiver.publishPill(f>.005f && c.hasMovingPill())
     }
 
+    fun invalidateCoverPill() { cover?.invalidateSelf();host?.get()?.window?.decorView?.postInvalidateOnAnimation() }
+
     private fun closeAnimated() { settle(0f) }
-    private fun settle(target: Float) {
+    private fun settle(target: Float,velocity:Float=0f) {
         val c = cover ?: return
         cancelAnimator()
         val startFraction=c.fraction
         val startAlpha=c.wallpaperAlpha
-        // Only a committed open reverses the icon fly-in. A short drag
-        // leaves the visible Home icons unchanged behind clear glass.
-        if(target==1f && !fullyOpened && !hidePrepared && c.hasLockWallpaper()) {
-            host?.get()?.window?.decorView?.let { root ->
-                hidePrepared=Guard.run("$TAG.hide",false) { FluidUnlock.beginCoverHide(root) }
-            }
-        }
-        val anim = ValueAnimator.ofFloat(0f,1f).apply {
-            duration = if(target==0f) (210L+240f*abs(target-startFraction)).toLong()
-                else (180L+(180f*abs(target-startFraction)).toLong())
-            interpolator = DecelerateInterpolator(1.7f)
+        val distance=target-startFraction
+        val settleDuration=CoverSheetMotion.releaseDuration(distance)
+        val height=host?.get()?.window?.decorView?.height?.toFloat() ?: 1f
+        val anim=ValueAnimator.ofFloat(0f,1f).apply {
+            duration=settleDuration
+            interpolator=LinearInterpolator()
         }
         animator = anim
         Log.i(TAG,"Cover release target=$target wallpaperStart=$startAlpha")
         anim.addUpdateListener {
             if (animator === anim) {
-                val p=it.animatedValue as Float
+                val p=CoverSheetMotion.releaseProgress(it.animatedValue as Float,distance,velocity,height,settleDuration)
                 moveCover(startFraction+(target-startFraction)*p,
                     CoverSheetMotion.settleWallpaperAlpha(startAlpha,target,p))
             }
@@ -663,12 +657,10 @@ internal object LauncherCoverSheet {
                 if (animator !== anim) return
                 animator = null
                 if (target == 0f) {
-                    val reveal = revealPrepared
-                    removeCover(keepReveal = reveal)
-                    if (reveal) FluidUnlock.completeCoverReveal()
+                    removeCover()
                 } else {
                     c.move(1f,1f)
-                    HomeCoverReceiver.coverVisible=c.hasMovingPill()
+                    HomeCoverReceiver.publishPill(c.hasMovingPill())
                     fullyOpened = true
                     if (revealPrepared || hidePrepared) FluidUnlock.cancelCoverReveal()
                     revealPrepared = false
@@ -687,7 +679,7 @@ internal object LauncherCoverSheet {
         val a = host?.get()
         cover?.let { a?.window?.decorView?.overlay?.remove(it); it.release() }
         cover = null
-        HomeCoverReceiver.coverVisible=false
+        HomeCoverReceiver.publishPill(false)
         fullyOpened = false
         revealPrepared = false
         hidePrepared = false
@@ -832,7 +824,7 @@ internal object LauncherCoverSheet {
             frame=BackdropFrame(bitmap,Rect(0,0,w,h),bitmap.width.toFloat()/w)
         }
         private fun drawMovingPill(canvas:Canvas,shift:Float) {
-            if(!showPill) return
+            if(!showPill || !HomeCoverReceiver.pillGranted()) return
             val box=coverPillBox() ?: return
             pillRect.set(box.left,box.top,box.right,box.bottom)
             val useLock=wallpaperAlpha>=.98f && lockFrame!=null

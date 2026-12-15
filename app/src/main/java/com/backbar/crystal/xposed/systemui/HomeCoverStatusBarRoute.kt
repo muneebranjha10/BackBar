@@ -2,6 +2,7 @@ package com.backbar.crystal.xposed.systemui
 
 import android.app.ActivityManager
 import android.app.KeyguardManager
+import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -34,6 +35,45 @@ internal object HomeCoverStatusBarRoute {
     @Volatile private var receiver:IBinder?=null
     private var loading=false
     private var lastLookup=-10000L
+    @Volatile private var launcherUid=-1
+    private var watched:IBinder?=null
+    private var lastEpoch=-1L
+    private var lastDesired=false
+    private fun applyPillState(target:IBinder?,epoch:Long,desired:Boolean) {
+        if(target==null || target!=receiver || !enabled()) {
+            if(!enabled() || receiver==null) IosNavBar.setHomeCoverDragging(false)
+            return
+        }
+        if(epoch<lastEpoch)return
+        lastEpoch=epoch
+        val changed=desired!=lastDesired
+        lastDesired=desired
+        IosNavBar.setHomeCoverDragging(desired)
+        if(!desired)return
+        // Delay the first grant until the native hidden handle has had a
+        // traversal to submit its frame. Subsequent grants renew the lease.
+        val ack=Runnable {
+            if(receiver!=target || lastEpoch!=epoch || !lastDesired || !enabled())return@Runnable
+            val data=Parcel.obtain()
+            try {
+                data.writeInterfaceToken(DESCRIPTOR);data.writeLong(epoch)
+                target.transact(6,data,null,IBinder.FLAG_ONEWAY)
+            } catch(_:Throwable) {} finally {data.recycle()}
+        }
+        if(changed) android.view.Choreographer.getInstance().postFrameCallback {
+            android.view.Choreographer.getInstance().postFrameCallback {ack.run()}
+        } else ack.run()
+    }
+    private val pillListener=object:Binder() {
+        override fun onTransact(code:Int,data:Parcel,reply:Parcel?,flags:Int):Boolean {
+            if(code!=1)return super.onTransact(code,data,reply,flags)
+            if(launcherUid<0 || Binder.getCallingUid()!=launcherUid)throw SecurityException("Not One UI Home")
+            data.enforceInterface(DESCRIPTOR)
+            val epoch=data.readLong();val desired=data.readInt()!=0
+            main.post {applyPillState(receiver,epoch,desired)}
+            return true
+        }
+    }
     private var candidate=false
     private var owned=false
     private var downX=0f
@@ -54,18 +94,37 @@ internal object HomeCoverStatusBarRoute {
                         lastLookup=now
                         runCatching {ctx.contentResolver.call(PrefsContract.BASE_URI,"get_cover_receiver",null,null)?.getBinder("receiver")}.getOrNull()
                     } else existing
-                    val visible=runCatching {
-                        if(found==null) false else {
+                    if(found!=null && found!=watched) {
+                        launcherUid=runCatching {ctx.packageManager.getApplicationInfo("com.sec.android.app.launcher",0).uid}.getOrDefault(-1)
+                        val data=Parcel.obtain();val reply=Parcel.obtain()
+                        try {
+                            data.writeInterfaceToken(DESCRIPTOR);data.writeStrongBinder(pillListener)
+                            if(found.transact(5,data,reply,0)) {reply.readException();watched=found}
+                        } catch(_:Throwable) {} finally {data.recycle();reply.recycle()}
+                    }
+                    val status=runCatching {
+                        if(found==null) null else {
                             val data=Parcel.obtain();val reply=Parcel.obtain()
                             try {
                                 data.writeInterfaceToken(DESCRIPTOR)
-                                if(!found.transact(4,data,reply,0)) false else {reply.readException();reply.readInt()==1}
+                                if(!found.transact(4,data,reply,0)) null else {
+                                    reply.readException()
+                                    val desired=reply.readInt()==1
+                                    reply.readLong() to desired
+                                }
                             } finally {data.recycle();reply.recycle()}
                         }
-                    }.getOrDefault(false)
+                    }.getOrNull()
                     main.post {
-                        loading=false;receiver=if(enabled())found else null
-                        IosNavBar.setHomeCoverDragging(enabled() && (owned || visible))
+                        loading=false
+                        val next=if(enabled())found else null
+                        if(receiver!=next) {lastEpoch=-1L;lastDesired=false}
+                        receiver=next
+                        if(next==null || status==null) {
+                            // Let the native lease expire after the launcher
+                            // grant expires, rather than restoring it early.
+                            if(next==null) {lastDesired=false;lastEpoch=-1L}
+                        } else applyPillState(next,status.first,status.second)
                     }
                 }
             }
@@ -118,7 +177,7 @@ internal object HomeCoverStatusBarRoute {
                     tracker?.addMovement(e)
                     if(owned) {
                         if(!enabled() || e.pointerCount!=1) {send(3,dy,0f,true);candidate=false}
-                        else { IosNavBar.setHomeCoverDragging(true);send(2,dy) }
+                        else { send(2,dy) }
                         return@intercept true
                     }
                     if(e.pointerCount!=1 || dy < -8f || abs(dx)>maxOf(24f,abs(dy)*1.5f)) {
@@ -132,7 +191,6 @@ internal object HomeCoverStatusBarRoute {
                         val cancel=MotionEvent.obtain(e).apply {action=MotionEvent.ACTION_CANCEL}
                         try {chain.proceedWithArgs {it[0]=cancel}} finally {cancel.recycle()}
                         owned=true
-                        IosNavBar.setHomeCoverDragging(true)
                         Log.i(TAG,"Native status-bar swipe routed to launcher cover")
                         true
                     } else chain.proceed()

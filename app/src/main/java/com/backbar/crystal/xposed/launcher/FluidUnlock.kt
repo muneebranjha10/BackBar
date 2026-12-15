@@ -127,12 +127,27 @@ internal object FluidUnlock {
     fun beginCoverHide(root: View): Boolean {
         if (!coverEnabled() || !prepare(root,true)) return false
         coverTime = coverDuration()
-        frame(coverTime)
+        updateCoverPose(0f)
         return true
     }
 
     private fun coverDuration(): Long = FluidUnlockMotion.FLY_MS + FluidUnlockMotion.SETTLE_MS +
         (items.maxOfOrNull { it.delay } ?: 0L)
+
+    /** Home cover keeps icons readable at their native size. Both directions
+     * use the same reversible wallpaper phase, not the unlock timeline. */
+    fun updateCoverPose(wallpaperAlpha:Float) {
+        if(!coverReveal)return
+        for(item in items) {
+            if(item.dock) matrix.setTranslate(0f,item.view.height*CoverSheetMotion.dockOffset(wallpaperAlpha))
+            else {
+                val scale=CoverSheetMotion.iconScale(wallpaperAlpha)
+                matrix.setScale(scale,scale,item.anchorX,item.anchorY)
+            }
+            item.view.transitionAlpha=item.alpha
+            item.view.setAnimationMatrix(matrix)
+        }
+    }
 
     fun updateCoverHide(wallpaperAlpha: Float) {
         if (!coverReveal) return
