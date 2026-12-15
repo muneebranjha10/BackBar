@@ -61,6 +61,12 @@ internal object HomeCoverGlass {
     private var user = -1
     private var lastRequest = -1000L
     private var live = false
+    private var staticBitmap: Bitmap? = null
+    private var staticUser = -1
+    private var staticAt = 0L
+    private var staticLoading = false
+    private var staticGeneration = 0
+    private var lastWarm = -10000L
 
     private fun enabled() = GlassConfig.enabled &&
         ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS,false)
@@ -143,13 +149,31 @@ internal object HomeCoverGlass {
             p.field("mBouncerShowing") == false && p.field("mDozing") == false &&
             !DozeTracker.isDozing && !km.isKeyguardLocked
         val who = currentUser()
-        if (!enabled() || !unlocked || who == null || v.context.call("getUserId") != who ||
-            p.field("mExpandingFromHeadsUp") == true ||
-            p.field("mQsController").call("getExpanded") == true) {
-            report("Skipped: disabled, locked, user mismatch, heads-up or QS expansion")
+        // QS expansion is a normal part of Samsung's split shade gesture.
+        // Do not tear down a Home-originated edge just because QS expands.
+        // Keep all lock, user, doze and heads-up restrictions.
+        val blocked = when {
+            !enabled() -> "disabled"
+            !unlocked -> "not unlocked"
+            who == null || v.context.call("getUserId") != who -> "user mismatch"
+            p.field("mExpandingFromHeadsUp") == true -> "heads-up"
+            else -> null
+        }
+        if (blocked != null) {
+            report("Skipped: $blocked")
             reset(); return
         }
-        if (f <= .001f) { reset(); return }
+        val current = who ?: return
+        if (f <= .001f) {
+            reset()
+            val now = SystemClock.uptimeMillis()
+            if (now-lastWarm >= 1500L && isHome(v)) {
+                lastWarm = now
+                warmStatic(v,current)
+                WallpaperSurfaceSource.requestHome { _ -> }
+            }
+            return
+        }
         if (!active) {
             val now = SystemClock.uptimeMillis()
             if (now-lastAttempt < 120L) return
@@ -161,14 +185,20 @@ internal object HomeCoverGlass {
             if (!root.isAttachedToWindow || root.display?.displayId != 0 ||
                 root.width <= 0 || root.height <= 0) { report("Shade root not ready"); return }
             active = true
-            user = who
+            user = current
             controller = WeakReference(p)
             rootRef = WeakReference(root)
             edge = Edge(root).also { root.overlay.add(it) }
-            loadStatic(root,epoch,who)
+            WallpaperSurfaceSource.recentHomeBitmap()?.let { bitmap ->
+                live = true
+                edge?.setTexture(bitmap,true)
+            }
+            if (!live && staticUser == current && SystemClock.uptimeMillis()-staticAt < 10000L)
+                staticBitmap?.let { edge?.setTexture(it,false) }
+            warmStatic(root,current)
             report("Home shade transition started")
         }
-        if (controller?.get() !== p || user != who) { reset(); return }
+        if (controller?.get() !== p || user != current) { reset(); return }
         val root = rootRef?.get() ?: run { reset(); return }
         if (!root.isAttachedToWindow) { reset(); return }
         // Retain the session when fully open, so the closing swipe uses
@@ -180,9 +210,9 @@ internal object HomeCoverGlass {
             lastRequest = now
             val token = epoch
             WallpaperSurfaceSource.requestHome { bitmap ->
-                if (token != epoch || !active || currentUser() != who ||
+                if (token != epoch || !active || currentUser() != current ||
                     rootRef?.get() !== root || km.isKeyguardLocked) {
-                    bitmap.recycle()
+                    // WallpaperSurfaceSource retains the borrowed frame.
                     return@requestHome
                 }
                 live = true
@@ -191,7 +221,15 @@ internal object HomeCoverGlass {
         }
     }
 
-    private fun loadStatic(root: View, token: Int, who: Int) {
+    // Warm a bounded, same-user static wallpaper cache outside the swipe's
+    // render path. Never substitute the lock wallpaper or capture the display.
+    private fun warmStatic(root: View, who: Int) {
+        val now = SystemClock.uptimeMillis()
+        if (staticLoading || (staticUser == who && now-staticAt < 10000L)) return
+        if (staticUser != who) { staticBitmap = null; staticUser = who }
+        staticAt = now
+        staticLoading = true
+        val generation = ++staticGeneration
         val context = root.context
         worker.execute {
             val bitmap = runCatching {
@@ -202,22 +240,29 @@ internal object HomeCoverGlass {
                     BitmapFactory.decodeFileDescriptor(fd.fileDescriptor,null,opts)
                     if (opts.outWidth <= 0 || opts.outHeight <= 0) return@use null
                     opts.inSampleSize = 1
-                    while (maxOf(opts.outWidth,opts.outHeight)/opts.inSampleSize > 1440)
+                    while (maxOf(opts.outWidth,opts.outHeight)/opts.inSampleSize > 1080)
                         opts.inSampleSize *= 2
                     opts.inJustDecodeBounds = false
                     opts.inPreferredConfig = Bitmap.Config.ARGB_8888
                     BitmapFactory.decodeFileDescriptor(fd.fileDescriptor,null,opts)
                 }
-            }.getOrNull()
+            }.onFailure { Log.i(TAG,"Home wallpaper load unavailable: ${it.javaClass.simpleName}") }.getOrNull()
             main.post {
-                if (bitmap == null) { if (active && token == epoch && !live) report("Home wallpaper unavailable; optical fallback only"); return@post }
-                if (token != epoch || !active || live || currentUser() != who ||
-                    rootRef?.get() !== root ||
+                if (generation != staticGeneration) { bitmap?.recycle(); return@post }
+                staticLoading = false
+                if (!enabled() || currentUser() != who ||
                     context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false) {
-                    bitmap.recycle()
+                    bitmap?.recycle()
                     return@post
                 }
-                edge?.setTexture(bitmap,false)
+                staticBitmap = bitmap
+                staticAt = SystemClock.uptimeMillis()
+                if (bitmap == null) {
+                    Log.i(TAG,"Static home wallpaper unavailable; waiting for wallpaper surface")
+                } else {
+                    Log.i(TAG,"Static home wallpaper preloaded")
+                    if (active && user == who && !live) edge?.setTexture(bitmap,false)
+                }
             }
         }
     }
@@ -241,7 +286,16 @@ internal object HomeCoverGlass {
         user = -1
     }
 
-    fun refresh() { main.post { if (!enabled()) reset() } }
+    fun refresh() { main.post {
+        if (!enabled()) {
+            reset()
+            staticGeneration++
+            staticLoading = false
+            staticBitmap = null
+            staticUser = -1
+            staticAt = 0L
+        }
+    } }
 
     private class Edge(root: View): Drawable() {
         private val owner = WeakReference(root)

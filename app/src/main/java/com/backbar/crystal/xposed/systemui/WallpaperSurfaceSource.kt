@@ -27,6 +27,13 @@ internal object WallpaperSurfaceSource {
     @Volatile private var engine: WeakReference<Any>? = null
     private var homeEngine: WeakReference<Any>? = null
     private var homeBusy = false
+    private var recentHome: Bitmap? = null
+    private var recentHomeAt = 0L
+    private var recentHomeEngine: WeakReference<Any>? = null
+    private var homeStatus = ""
+    private fun reportHome(status: String) {
+        if (homeStatus != status) { homeStatus = status; Log.i(TAG,status) }
+    }
     private var lastHomeRequest = -1000L
     private var busy = false
     private var nextRequest = 0L
@@ -50,7 +57,9 @@ internal object WallpaperSurfaceSource {
             }
             count += type.hookAllAfter("onDestroy") { chain, _ ->
                 if (engine?.get() === chain.thisObject) { engine = null; recent = null; recentEngine = null }
-                if (homeEngine?.get() === chain.thisObject) homeEngine = null
+                if (homeEngine?.get() === chain.thisObject) {
+                    homeEngine = null; recentHome = null; recentHomeEngine = null
+                }
             }
         }
         Log.i(TAG, "Wallpaper-only source hooks=$count")
@@ -72,6 +81,13 @@ internal object WallpaperSurfaceSource {
         return which and WallpaperManager.FLAG_SYSTEM != 0 && user == current && display == 0
     }
 
+    fun recentHomeBitmap(): Bitmap? {
+        val e = homeEngine?.get() ?: return null
+        if (!eligibleHome(e) || recentHomeEngine?.get() !== e ||
+            SystemClock.uptimeMillis()-recentHomeAt > 1500L) return null
+        return recentHome?.takeUnless { it.isRecycled }
+    }
+
     /** Only the wallpaper service's own home surface, never the launcher
      * contents, display, notification shade or a protected surface. */
     fun requestHome(onFrame: (Bitmap) -> Unit) {
@@ -79,12 +95,12 @@ internal object WallpaperSurfaceSource {
         val now = SystemClock.uptimeMillis()
         if (now-lastHomeRequest < 80L) return
         lastHomeRequest = now
-        val e = homeEngine?.get() ?: return
-        if (!eligibleHome(e)) return
+        val e = homeEngine?.get()
+        if (e == null || !eligibleHome(e)) { reportHome("No eligible local home wallpaper surface"); return }
         val holder = e.call("getSurfaceHolder") as? SurfaceHolder ?: return
         val surface = holder.surface ?: return
         val rect = holder.surfaceFrame
-        if (!surface.isValid || rect.isEmpty) return
+        if (!surface.isValid || rect.isEmpty) { reportHome("Home wallpaper surface not ready"); return }
         val scale = minOf(1f,720f/maxOf(rect.width(),rect.height()))
         val bitmap = Bitmap.createBitmap((rect.width()*scale).roundToInt().coerceAtLeast(1),
             (rect.height()*scale).roundToInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
@@ -92,9 +108,16 @@ internal object WallpaperSurfaceSource {
         try {
             PixelCopy.request(surface,bitmap,{ result ->
                 homeBusy = false
-                if (result == PixelCopy.SUCCESS && homeEngine?.get() === e && eligibleHome(e))
+                if (result == PixelCopy.SUCCESS && homeEngine?.get() === e && eligibleHome(e)) {
+                    recentHome = bitmap
+                    recentHomeAt = SystemClock.uptimeMillis()
+                    recentHomeEngine = WeakReference(e)
+                    reportHome("Home wallpaper PixelCopy SUCCESS")
                     onFrame(bitmap)
-                else bitmap.recycle()
+                } else {
+                    reportHome("Home wallpaper copy unavailable: result=$result")
+                    bitmap.recycle()
+                }
             },main)
         } catch (t: Throwable) {
             homeBusy = false
