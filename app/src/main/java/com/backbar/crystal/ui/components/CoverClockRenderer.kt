@@ -27,6 +27,16 @@ internal class CoverClockRenderer {
         Typeface.create("serif",Typeface.NORMAL),
         Typeface.create("sans-serif-condensed",Typeface.BOLD),
         Typeface.create("monospace",Typeface.NORMAL))
+    private val samplePaint=Paint(Paint.ANTI_ALIAS_FLAG).apply {textAlign=Paint.Align.CENTER}
+    fun drawSample(canvas:Canvas,w:Float,h:Float,style:Int,font:Typeface?=null) {
+        samplePaint.typeface=font ?: fonts[style.coerceIn(0,5)]
+        samplePaint.color=Color.WHITE
+        samplePaint.textSize=h*.62f
+        val sample="12:48"
+        val measured=samplePaint.measureText(sample)
+        if(measured>w*.90f)samplePaint.textSize*=w*.90f/measured
+        canvas.drawText(sample,w*.5f,(h-samplePaint.ascent()-samplePaint.descent())*.5f,samplePaint)
+    }
     private var minute=Long.MIN_VALUE
     private var format24=false
     private var zone=""
@@ -60,6 +70,8 @@ internal class CoverClockRenderer {
         val imported=pack.takeIf { design.style==6 }
         val stacked=if(imported!=null) imported.stacked else design.style==4
         val showDate=imported?.showDate ?: true
+        // Digit-only imported fonts cannot render arbitrary localized date
+        // letters. Keep the readable date in the system family.
         timePaint.typeface=imported?.font ?: fonts[if(design.style==6) 1 else design.style.coerceIn(0,5)]
         timePaint.color=color;timePaint.alpha=opacity;timePaint.textScaleX=1f
         timePaint.textSize=minOf(w*design.size/100f,if(stacked) h*.23f else h*.24f)

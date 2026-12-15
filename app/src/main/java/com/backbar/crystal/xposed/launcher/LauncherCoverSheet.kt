@@ -118,6 +118,7 @@ internal object LauncherCoverSheet {
     private var nativeClock: NativeClock? = null
     private var importedClock:CoverClockPack.Design?=null
     private var importedClockBusy=false
+    private var importedClockRevision:Pair<Long,Long>?=null
     private var importedClockAttempt=-10000L
     private var clockBusy = false
     private var clockGeneration = 0
@@ -194,20 +195,36 @@ internal object LauncherCoverSheet {
         }
     }
     private fun requestImportedClock(a:Activity,force:Boolean=false) {
-        if(ModulePrefs.float(PrefKeys.COVER_CLOCK_STYLE,0f).toInt()!=6) {importedClock=null;return}
+        if(ModulePrefs.float(PrefKeys.COVER_CLOCK_STYLE,0f).toInt()!=6) {
+            importedClock=null;importedClockRevision=null;return
+        }
         val now=android.os.SystemClock.uptimeMillis()
-        if(importedClockBusy || (!force && (importedClock!=null || now-importedClockAttempt<5000L)))return
+        if(importedClockBusy || (!force && now-importedClockAttempt<2000L))return
         importedClockAttempt=now;importedClockBusy=true
         val token=clockGeneration
+        val previous=importedClockRevision
         clockWorker.execute {
             val result=runCatching {
-                a.contentResolver.openInputStream(PrefsContract.COVER_CLOCK_PACK_URI)?.use { CoverClockPack.read(it) }
-            }.getOrNull()
+                val info=a.contentResolver.call(PrefsContract.BASE_URI,"cover_clock_pack_info",null,null)
+                    ?: error("Clock pack metadata unavailable")
+                if(!info.getBoolean("present")) return@runCatching Pair<Pair<Long,Long>?,CoverClockPack.Design?>(null,null)
+                val revision=info.getLong("modified") to info.getLong("length")
+                if(revision==previous && !force)return@runCatching null
+                val design=a.contentResolver.openInputStream(PrefsContract.COVER_CLOCK_PACK_URI)
+                    ?.use {CoverClockPack.read(it)} ?: error("Cannot open clock font")
+                revision to design
+            }
             main.post {
                 importedClockBusy=false
-                if(token!=clockGeneration || host?.get()!==a || !enabled())return@post
-                if(result!=null)importedClock=result
-                cover?.invalidateSelf();a.window.decorView.postInvalidateOnAnimation()
+                if(token!=clockGeneration || host?.get()!==a || !enabled() ||
+                    ModulePrefs.float(PrefKeys.COVER_CLOCK_STYLE,0f).toInt()!=6)return@post
+                result.onSuccess {next ->
+                    if(next!=null) {
+                        importedClockRevision=next.first;importedClock=next.second
+                        Log.i(TAG,"Imported clock font applied: "+(next.second?.name ?: "none"))
+                        cover?.invalidateSelf();a.window.decorView.postInvalidateOnAnimation()
+                    }
+                }.onFailure { Log.w(TAG,"Imported clock font unavailable: "+it.javaClass.simpleName) }
             }
         }
     }
@@ -714,6 +731,7 @@ internal object LauncherCoverSheet {
             wallpaper=null
             nativeClock=null
             importedClock=null
+            importedClockRevision=null
             lockWallpaper=null
             lockWallpaperStamp=-1L
         }

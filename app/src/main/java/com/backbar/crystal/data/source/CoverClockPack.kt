@@ -18,6 +18,7 @@ internal object CoverClockPack {
     private const val MAX_FONT=2*1024*1024
     private const val MAX_JSON=8192
     private const val MAGIC=0x4c424331
+    data class FontChoice(val entry:String,val font:Typeface?)
     data class Design(val name:String,val stacked:Boolean,val showDate:Boolean,
         val size:Float,val position:Float,val hue:Float,val font:Typeface?)
     private data class Raw(val json:ByteArray,val font:ByteArray)
@@ -48,13 +49,32 @@ internal object CoverClockPack {
         val hue=j.optDouble("hue",0.0).toFloat()
         require(size.isFinite() && size in 8f..38f && position.isFinite() &&
             position in 8f..65f && hue.isFinite() && hue in 0f..360f)
-        val typeface=if(raw.font.isEmpty()) null else {
-            val bytes=ByteBuffer.allocateDirect(raw.font.size).apply {put(raw.font);flip()}
-            val font=Font.Builder(bytes).build()
-            Typeface.CustomFallbackBuilder(FontFamily.Builder(font).build()).setSystemFallback("sans-serif").build()
-        }
+        val typeface=if(raw.font.isEmpty()) null else buildFont(raw.font)
         return Design(name,layout=="stacked",j.optBoolean("showDate",true),size,position,hue,typeface)
     }
+    private fun buildFont(data:ByteArray):Typeface {
+        val bytes=ByteBuffer.allocateDirect(data.size).apply {put(data);flip()}
+        val font=Font.Builder(bytes).build()
+        return Typeface.CustomFallbackBuilder(FontFamily.Builder(font).build())
+            .setSystemFallback("sans-serif").build()
+    }
+    /** Bounded real previews, not a filename styled in the system font.
+     * Additional candidates remain selectable without a preview. */
+    fun previews(ctx:Context,uri:Uri,names:List<String>):List<FontChoice> =
+        withSelectedFile(ctx,uri) {file ->
+            ZipFile(file).use {zip ->
+                var budget=12*1024*1024L
+                val all=fontEntries(entries(zip)).associateBy {it.name}
+                names.mapIndexed {i,name ->
+                    val entry=all[name]
+                    val font=if(i<16 && entry!=null && entry.size<=budget) {
+                        budget-=entry.size
+                        runCatching {buildFont(zip.getInputStream(entry).use {it.bounded(MAX_FONT)})}.getOrNull()
+                    } else null
+                    FontChoice(name,font)
+                }
+            }
+        }
     /** Copy the selected archive to bounded private temporary storage; read
      * only explicitly named entries, not all of its uncompressed contents. */
     private fun <T> withSelectedFile(ctx:Context,uri:Uri,action:(File)->T):T {

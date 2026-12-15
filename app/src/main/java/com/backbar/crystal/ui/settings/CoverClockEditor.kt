@@ -46,7 +46,7 @@ internal fun CoverClockEditor(settings:GlassSettings,viewModel:SettingsViewModel
     var importing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { pack=withContext(Dispatchers.IO) { CoverClockPack.local(context) } }
     var pendingUri by remember { mutableStateOf<Uri?>(null) }
-    var choices by remember { mutableStateOf<List<String>>(emptyList()) }
+    var choices by remember { mutableStateOf<List<CoverClockPack.FontChoice>>(emptyList()) }
     fun applyPack(uri:Uri,selected:String?=null) {
         importing=true
         scope.launch {
@@ -73,7 +73,14 @@ internal fun CoverClockEditor(settings:GlassSettings,viewModel:SettingsViewModel
                 try {
                     val result=withContext(Dispatchers.IO) { runCatching { CoverClockPack.choices(context,uri) } }
                     result.onSuccess { found ->
-                        if(found.size>1) {pendingUri=uri;choices=found}
+                        if(found.size>1) {
+                            choices=withContext(Dispatchers.IO) {
+                                runCatching {CoverClockPack.previews(context,uri,found)}.getOrElse {
+                                    found.map {CoverClockPack.FontChoice(it,null)}
+                                }
+                            }
+                            pendingUri=uri
+                        }
                         else { handedOff=true;applyPack(uri,found.singleOrNull()) }
                     }.onFailure {
                         Toast.makeText(context,"Import failed: "+(it.message ?: "Unsupported file").take(140),Toast.LENGTH_LONG).show()
@@ -86,12 +93,20 @@ internal fun CoverClockEditor(settings:GlassSettings,viewModel:SettingsViewModel
         onDismissRequest={pendingUri=null;choices=emptyList();importing=false},
         title={Text("Choose clock font")},
         text={Column(Modifier.heightIn(max=340.dp).verticalScroll(rememberScrollState())) {
-            choices.forEach { entry ->
-                TextButton(onClick={
+            choices.forEach { choice ->
+                TextButton(modifier=Modifier.fillMaxWidth(),onClick={
                     val uri=pendingUri
                     pendingUri=null;choices=emptyList()
-                    if(uri!=null)applyPack(uri,entry)
-                }) {Text(entry.substringAfterLast('/'))}
+                    if(uri!=null)applyPack(uri,choice.entry)
+                }) {
+                    Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally) {
+                        if(choice.font!=null) Canvas(Modifier.fillMaxWidth().height(54.dp)) {
+                            renderer.drawSample(drawContext.canvas.nativeCanvas,this.size.width,this.size.height,1,choice.font)
+                        }
+                        Text(choice.entry.substringAfterLast('/'))
+                        if(choice.font==null) Text("Preview unavailable · tap to import",fontSize=11.sp)
+                    }
+                }
             }
         }},
         confirmButton={TextButton(onClick={pendingUri=null;choices=emptyList();importing=false}) {Text("Cancel")}}
@@ -102,7 +117,7 @@ internal fun CoverClockEditor(settings:GlassSettings,viewModel:SettingsViewModel
         Column(Modifier.fillMaxWidth().padding(13.dp),horizontalAlignment=Alignment.CenterHorizontally) {
             Text("Home cover clock",color=Color.White,fontSize=17.sp)
             Text("Default: your Samsung lock-screen clock. Custom clocks are optional.",color=Color(0xFFA6A8B1),fontSize=12.sp)
-            if(design.custom) {
+            if(design.custom && (design.style!=6 || pack!=null)) {
                 Canvas(Modifier.padding(vertical=12.dp).width(150.dp).aspectRatio(.46f)
                     .background(Color(0xFF182538),RoundedCornerShape(18.dp))) {
                     renderer.draw(drawContext.canvas.nativeCanvas,context,this.size.width,this.size.height,design,1f,now,pack)
@@ -115,14 +130,21 @@ internal fun CoverClockEditor(settings:GlassSettings,viewModel:SettingsViewModel
                     enabled=index!=6 || pack!=null,
                     onClick={viewModel.onLevelChange(GlassLevel.COVER_CLOCK_STYLE,index.toFloat())},
                     modifier=Modifier.weight(1f)) {
-                    Text(if(design.style==index) "✓ $label" else label,
-                        color=if(design.style==index) Color(0xFF77B7FF) else Color.White)
+                    Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally) {
+                        if(index in 1..5 || (index==6 && pack?.font!=null)) {
+                            Canvas(Modifier.fillMaxWidth().height(42.dp)) {
+                                renderer.drawSample(drawContext.canvas.nativeCanvas,this.size.width,this.size.height,index,if(index==6)pack?.font else null)
+                            }
+                        }
+                        Text(if(design.style==index) "✓ $label" else label,
+                            color=if(design.style==index) Color(0xFF77B7FF) else Color.White,fontSize=12.sp)
+                    }
                 }
             }
             TextButton(enabled=!importing,onClick={picker.launch(arrayOf("*/*"))}) {
                 Text(if(importing) "Importing…" else "Import clock ZIP / APK / font")
             }
-            Text(pack?.name ?: "Choose a TTF/OTF font, ZIP archive or compatible APK",
+            Text(pack?.name?.let {"Imported font family: $it"} ?: "Choose a TTF/OTF font, ZIP archive or compatible APK",
                 color=Color(0xFFA6A8B1),fontSize=12.sp)
             if(pack!=null) TextButton(enabled=!importing,onClick={
                 importing=true

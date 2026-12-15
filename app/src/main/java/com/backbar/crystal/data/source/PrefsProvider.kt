@@ -19,6 +19,16 @@ class PrefsProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if(method=="cover_clock_pack_info") {
+            val ctx=context ?: return null
+            enforceClockPackCaller(ctx)
+            val file=CoverClockPack.file(ctx)
+            return Bundle().apply {
+                putBoolean("present",file.isFile)
+                putLong("modified",file.lastModified())
+                putLong("length",file.length())
+            }
+        }
         if (method == "register_cover_receiver" || method == "get_cover_receiver") {
             val ctx = context ?: return null
             val uid = Binder.getCallingUid()
@@ -124,9 +134,7 @@ class PrefsProvider : ContentProvider() {
 
     // The optional image is intentionally not available to the general
     // preferences allowlist. Only same-user SystemUI and this app may read it.
-    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-        if(uri==PrefsContract.COVER_CLOCK_PACK_URI && mode=="r") {
-            val ctx=context ?: throw FileNotFoundException("No context")
+    private fun enforceClockPackCaller(ctx:android.content.Context) {
             val uid=Binder.getCallingUid()
             if(uid!=Process.myUid()) {
                 val expected="com.sec.android.app.launcher"
@@ -137,6 +145,11 @@ class PrefsProvider : ContentProvider() {
                 if(!prefs.getBoolean(PrefKeys.ENABLED,false) || !prefs.getBoolean(PrefKeys.HOME_COVER_GLASS,false))
                     throw FileNotFoundException("Home cover disabled")
             }
+    }
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        if(uri==PrefsContract.COVER_CLOCK_PACK_URI && mode=="r") {
+            val ctx=context ?: throw FileNotFoundException("No context")
+            enforceClockPackCaller(ctx)
             return ParcelFileDescriptor.open(CoverClockPack.file(ctx),ParcelFileDescriptor.MODE_READ_ONLY)
         }
         if(uri != PrefsContract.PIN_WALLPAPER_URI || mode != "r")
