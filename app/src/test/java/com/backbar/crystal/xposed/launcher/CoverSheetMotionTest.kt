@@ -18,7 +18,8 @@ class CoverSheetMotionTest {
     }
     @org.junit.Test fun coverRevealTracksFingerAndReverses() {
         org.junit.Assert.assertEquals(0L,CoverSheetMotion.revealTime(1f))
-        org.junit.Assert.assertEquals(210L,CoverSheetMotion.revealTime(.5f))
+        org.junit.Assert.assertEquals(0L,CoverSheetMotion.revealTime(.5f))
+        org.junit.Assert.assertTrue(CoverSheetMotion.revealTime(.19f) in 209L..211L)
         org.junit.Assert.assertEquals(420L,CoverSheetMotion.revealTime(0f))
         org.junit.Assert.assertEquals(0L,CoverSheetMotion.revealTime(Float.NaN))
     }
@@ -38,5 +39,15 @@ class CoverSheetMotionTest {
         assertEquals(1f,CoverSheetMotion.dragWallpaperAlpha(1f,1f,1f),0f)
         assertEquals(0f,CoverSheetMotion.dragWallpaperAlpha(1f,1f,.5f),0f)
         assertEquals(0f,CoverSheetMotion.settleWallpaperAlpha(1f,0f,1f),0f)
+    }
+    @Test fun clockVisibleOnClearMovingSheet() {
+        assertEquals(0f,CoverSheetMotion.clockOpacity(0f),0f)
+        assertEquals(1f,CoverSheetMotion.clockOpacity(.25f),0f)
+        assertEquals(0f,CoverSheetMotion.dragWallpaperAlpha(0f,0f,.25f),0f)
+    }
+    @Test fun openingReversesIconTimelineOnlyAsWallpaperReveals() {
+        assertEquals(1200L,CoverSheetMotion.hideTime(0f,1200L))
+        assertEquals(600L,CoverSheetMotion.hideTime(.5f,1200L))
+        assertEquals(0L,CoverSheetMotion.hideTime(1f,1200L))
     }
 }

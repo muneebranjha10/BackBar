@@ -91,6 +91,7 @@ internal object LauncherCoverSheet {
         if(remoteGesture>=0L) { remoteGesture=-1L; settle(0f); updateRemoteReady() }
     }
     private var revealPrepared = false
+    private var hidePrepared = false
     private var fullyOpened = false
     private var lastDecision = ""
     private val hitRect = Rect()
@@ -499,6 +500,7 @@ internal object LauncherCoverSheet {
         cover = drawable
         fullyOpened = false
         revealPrepared = false
+        hidePrepared = false
         if (!backRegistered) {
             runCatching { a.onBackInvokedDispatcher.registerOnBackInvokedCallback(
                 OnBackInvokedDispatcher.PRIORITY_OVERLAY,back) }.onSuccess { backRegistered = true }
@@ -538,6 +540,8 @@ internal object LauncherCoverSheet {
         }
         if (revealPrepared) Guard.run("$TAG.revealFrame",Unit) {
             FluidUnlock.updateCoverReveal(f)
+        } else if (hidePrepared) Guard.run("$TAG.hideFrame",Unit) {
+            FluidUnlock.updateCoverHide(wallpaperAlpha)
         }
         c.move(f,wallpaperAlpha)
     }
@@ -548,6 +552,13 @@ internal object LauncherCoverSheet {
         cancelAnimator()
         val startFraction=c.fraction
         val startAlpha=c.wallpaperAlpha
+        // Only a committed open reverses the icon fly-in. A short drag
+        // leaves the visible Home icons unchanged behind clear glass.
+        if(target==1f && !fullyOpened && !hidePrepared) {
+            host?.get()?.window?.decorView?.let { root ->
+                hidePrepared=Guard.run("$TAG.hide",false) { FluidUnlock.beginCoverHide(root) }
+            }
+        }
         val anim = ValueAnimator.ofFloat(0f,1f).apply {
             duration = (180L+(180f*abs(target-startFraction)).toLong())
             interpolator = DecelerateInterpolator(1.7f)
@@ -572,8 +583,9 @@ internal object LauncherCoverSheet {
                 } else {
                     c.move(1f,1f)
                     fullyOpened = true
-                    if (revealPrepared) FluidUnlock.cancelCoverReveal()
+                    if (revealPrepared || hidePrepared) FluidUnlock.cancelCoverReveal()
                     revealPrepared = false
+                    hidePrepared = false
                 }
             }
         })
@@ -590,6 +602,7 @@ internal object LauncherCoverSheet {
         cover = null
         fullyOpened = false
         revealPrepared = false
+        hidePrepared = false
         if (!keepReveal) FluidUnlock.cancelCoverReveal()
         if (backRegistered) runCatching { a?.onBackInvokedDispatcher?.unregisterOnBackInvokedCallback(back) }
         backRegistered = false
@@ -763,20 +776,23 @@ internal object LauncherCoverSheet {
                             fallbackBody.alpha=(255f*alpha).toInt()
                             canvas.drawRect(0f,0f,w.toFloat(),h.toFloat(),fallbackBody)
                         }
-                        val native=nativeClock?.takeIf { it.minute==System.currentTimeMillis()/60000L && !it.image.isRecycled }
-                        if(native!=null) {
-                            val r=native.rect
-                            nativeClockRect.set(r[0]*w,r[1]*h,r[2]*w,r[3]*h)
-                            paint.color=Color.WHITE;paint.style=Paint.Style.FILL;paint.isFilterBitmap=true
-                            paint.alpha=(255f*alpha).toInt()
-                            canvas.drawBitmap(native.image,null,nativeClockRect,paint)
-                            paint.alpha=255
-                        } else {
-                            datePaint.alpha=(255f*alpha).toInt()
-                            clockPaint.alpha=(223f*alpha).toInt()
-                            canvas.drawText(date,w*.5f,84f*d,datePaint)
-                            canvas.drawText(clock,w*.5f,96f*d-clockPaint.ascent(),clockPaint)
-                        }
+                    }
+                    // Clock is attached to the moving sheet from the start,
+                    // even when wallpaper opacity is exactly zero.
+                    val clockAlpha=CoverSheetMotion.clockOpacity(fraction)
+                    val native=nativeClock?.takeIf { it.minute==System.currentTimeMillis()/60000L && !it.image.isRecycled }
+                    if(native!=null) {
+                        val r=native.rect
+                        nativeClockRect.set(r[0]*w,r[1]*h,r[2]*w,r[3]*h)
+                        paint.color=Color.WHITE;paint.style=Paint.Style.FILL;paint.isFilterBitmap=true
+                        paint.alpha=(255f*clockAlpha).toInt()
+                        canvas.drawBitmap(native.image,null,nativeClockRect,paint)
+                        paint.alpha=255
+                    } else {
+                        datePaint.alpha=(255f*clockAlpha).toInt()
+                        clockPaint.alpha=(223f*clockAlpha).toInt()
+                        canvas.drawText(date,w*.5f,84f*d,datePaint)
+                        canvas.drawText(clock,w*.5f,96f*d-clockPaint.ascent(),clockPaint)
                     }
                     // This is an unlocked home cover, not a credential UI.
                     // The original pill is drawn after the edge shader so it

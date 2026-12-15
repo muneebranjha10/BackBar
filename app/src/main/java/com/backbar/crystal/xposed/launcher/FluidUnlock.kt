@@ -121,6 +121,24 @@ internal object FluidUnlock {
         return true
     }
 
+    // Opening the cover uses the exact same icon/dock renderer in reverse.
+    // Start with settled icons, not frame zero, to avoid a visible jump.
+    fun beginCoverHide(root: View): Boolean {
+        if (!coverEnabled() || !prepare(root,true)) return false
+        coverTime = coverDuration()
+        frame(coverTime)
+        return true
+    }
+
+    private fun coverDuration(): Long = FluidUnlockMotion.FLY_MS + FluidUnlockMotion.SETTLE_MS +
+        (items.maxOfOrNull { it.delay } ?: 0L)
+
+    fun updateCoverHide(wallpaperAlpha: Float) {
+        if (!coverReveal) return
+        coverTime = CoverSheetMotion.hideTime(wallpaperAlpha,coverDuration())
+        frame(coverTime)
+    }
+
     fun updateCoverReveal(coveredFraction: Float) {
         if (!coverReveal) return
         coverTime = CoverSheetMotion.revealTime(coveredFraction)

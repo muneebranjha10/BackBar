@@ -9,7 +9,10 @@ internal object CoverSheetMotion {
     /** A gesture advances the same fly-in timeline as the release animator. */
     fun revealTime(coveredFraction: Float): Long {
         if (!coveredFraction.isFinite()) return 0L
-        return ((1f-coveredFraction.coerceIn(0f,1f))*420f).toLong()
+        // Reference: the cover/handle moves out first; oversized icons
+        // arrive in the final portion and settle after the sheet is gone.
+        val reveal=(.38f-coveredFraction.coerceIn(0f,1f))/.38f
+        return (reveal.coerceIn(0f,1f)*420f).toLong()
     }
     // Wallpaper opacity is independent of sheet position. Even a drag
     // all the way to the bottom is transparent until an opening release.
@@ -27,6 +30,15 @@ internal object CoverSheetMotion {
     fun edgeOpacity(fraction: Float, wallpaperAlpha: Float): Float {
         if (!fraction.isFinite() || !wallpaperAlpha.isFinite()) return 0f
         return smoothstep(fraction/.035f)*(1f-smoothstep(wallpaperAlpha))
+    }
+    /** Clock belongs to the glass, not the wallpaper crossfade. */
+    fun clockOpacity(fraction: Float): Float =
+        if (!fraction.isFinite()) 0f else smoothstep(fraction/.10f)
+
+    /** Reverse fly-in during committed opening; full icon pose at start. */
+    fun hideTime(wallpaperAlpha: Float, duration: Long): Long {
+        if (!wallpaperAlpha.isFinite() || duration<=0L) return duration.coerceAtLeast(0L)
+        return ((1f-smoothstep(wallpaperAlpha))*duration).toLong()
     }
     private fun smoothstep(value: Float): Float {
         val x=value.coerceIn(0f,1f)
