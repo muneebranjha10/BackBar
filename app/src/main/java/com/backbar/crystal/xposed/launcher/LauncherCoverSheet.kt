@@ -40,6 +40,7 @@ import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.data.source.PrefsContract
 import com.backbar.crystal.xposed.glass.BackdropFrame
 import com.backbar.crystal.xposed.glass.BackdropV2Lens
+import com.backbar.crystal.xposed.navbar.PillGeometry
 import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.call
@@ -90,6 +91,10 @@ internal object LauncherCoverSheet {
     }
     private var wallpaper: Bitmap? = null
     private var wallpaperEpoch = 0
+    private var lockWallpaper: Bitmap? = null
+    private var lockWallpaperStamp = -1L
+    private var lockWallpaperBusy = false
+    private var lockWallpaperAttempt = -10000L
     private data class NativeClock(val image: Bitmap,val rect: FloatArray,val minute: Long)
     private var nativeClock: NativeClock? = null
     private var clockBusy = false
@@ -101,6 +106,7 @@ internal object LauncherCoverSheet {
             val a = host?.get() ?: return
             if (!enabled()) return
             requestClock(a)
+            requestLockWallpaper(a)
             main.postDelayed(this,1000L)
         }
     }
@@ -126,9 +132,40 @@ internal object LauncherCoverSheet {
             }
         }
     }
+    private fun requestLockWallpaper(a: Activity) {
+        val now=android.os.SystemClock.uptimeMillis()
+        if(lockWallpaperBusy || now-lockWallpaperAttempt<2000L) return
+        lockWallpaperAttempt=now
+        lockWallpaperBusy=true
+        val token=clockGeneration
+        val previous=lockWallpaperStamp
+        clockWorker.execute {
+            val result=runCatching {
+                val frame=a.contentResolver.call(PrefsContract.BASE_URI,"read_cover_wallpaper",null,null) ?: return@runCatching null
+                val stamp=frame.getLong("stamp",-1L)
+                if(stamp==previous || stamp<0L) return@runCatching null
+                val jpeg=frame.getByteArray("jpeg") ?: return@runCatching null
+                if(jpeg.size !in 1..320000) return@runCatching null
+                BitmapFactory.decodeByteArray(jpeg,0,jpeg.size)?.let { it to stamp }
+            }.getOrNull()
+            main.post {
+                lockWallpaperBusy=false
+                if(token!=clockGeneration || host?.get()!==a || !enabled()) {
+                    result?.first?.recycle();return@post
+                }
+                if(result!=null) {
+                    lockWallpaper=result.first
+                    lockWallpaperStamp=result.second
+                    cover?.setLockWallpaper(result.first)
+                    Log.i(TAG,"Native lock wallpaper received")
+                }
+            }
+        }
+    }
     private fun startClock(a: Activity) {
         main.removeCallbacks(refreshClock)
         requestClock(a)
+        requestLockWallpaper(a)
         main.postDelayed(refreshClock,1000L)
     }
     private val back = OnBackInvokedCallback { closeAnimated() }
@@ -375,7 +412,7 @@ internal object LauncherCoverSheet {
         val root = a.window.decorView
         startClock(a)
         val image = captureOwnWindow(root,wallpaper)
-        val drawable = Cover(root,image,wallpaper)
+        val drawable = Cover(root,image,lockWallpaper)
         drawable.setBounds(0,0,root.width,root.height)
         root.overlay.add(drawable)
         cover = drawable
@@ -477,6 +514,9 @@ internal object LauncherCoverSheet {
         main.removeCallbacks(refreshClock)
         clockGeneration++
         nativeClock = null
+        lockWallpaper = null
+        lockWallpaperStamp = -1L
+        lockWallpaperAttempt = -10000L
         host = null
     }
 
@@ -493,6 +533,16 @@ internal object LauncherCoverSheet {
         private var frame = image?.let { BackdropFrame(it,Rect(0,0,w,h),it.width.toFloat()/w) }
         private var lens: BackdropV2Lens? = null
         private var body: RenderNode? = null
+        private var lockFrame: BackdropFrame? = null
+        private var pillLens: BackdropV2Lens? = null
+        private val pillPath = Path()
+        private val pillRadii = FloatArray(4)
+        private val pillRect = RectF()
+        private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val pillBox = PillGeometry.calculateKeyguard(w,w,h)
+        private val showPill = ModulePrefs.boolean(PrefKeys.IOS_NAV_BAR,false) && runCatching {
+            android.provider.Settings.Secure.getInt(root.context.contentResolver,"navigation_mode",-1)!=0
+        }.getOrDefault(true)
         private val wallpaperColors = runCatching { WallpaperManager.getInstance(root.context)
             .getWallpaperColors(WallpaperManager.FLAG_SYSTEM) }.getOrNull()
         private val fallbackBody = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -518,22 +568,52 @@ internal object LauncherCoverSheet {
         var fraction = 0f
             private set
         init {
-            // A wallpaper clock cover is not a blurred screenshot of apps.
-            val bitmap = wallpaper
-            if (bitmap != null && !bitmap.isRecycled) Guard.run("$TAG.blur",Unit) {
-                val node = RenderNode("LiquidBarHomeCoverBlur")
-                val bw = (w*.25f).roundToInt().coerceAtLeast(1)
-                val bh = (h*.25f).roundToInt().coerceAtLeast(1)
-                node.setPosition(0,0,bw,bh)
-                val c = node.beginRecording()
-                try {
-                    c.scale(bw.toFloat()/w,bh.toFloat()/h)
-                    drawCrop(c,bitmap,w,h)
-                } finally { node.endRecording() }
-                // Keep the wallpaper crisp, like the reference clock cover.
-                body = node
-            }
+            if(wallpaper!=null) setLockWallpaper(wallpaper)
             updateClock(root)
+        }
+        fun setLockWallpaper(bitmap: Bitmap) {
+            if(bitmap.isRecycled) return
+            Guard.run("$TAG.lockWallpaper",Unit) {
+                val scale=maxOf(w.toFloat()/bitmap.width,h.toFloat()/bitmap.height)
+                val bw=(bitmap.width*scale).roundToInt()
+                val bh=(bitmap.height*scale).roundToInt()
+                val left=(w-bw)/2
+                val top=(h-bh)/2
+                val node=RenderNode("LiquidBarLockCoverWallpaper")
+                node.setPosition(0,0,w,h)
+                val c=node.beginRecording()
+                try { drawCrop(c,bitmap,w,h) } finally { node.endRecording() }
+                body?.discardDisplayList()
+                body=node
+                lockFrame=BackdropFrame(bitmap,Rect(left,top,left+bw,top+bh),bitmap.width.toFloat()/bw)
+                invalidateSelf()
+                owner.get()?.postInvalidateOnAnimation()
+            }
+        }
+        private fun drawMovingPill(canvas:Canvas) {
+            if(!showPill) return
+            val box=pillBox ?: return
+            pillRect.set(box.left,box.top,box.right,box.bottom)
+            val pw=pillRect.width();val ph=pillRect.height();val pr=ph*.5f
+            val texture=lockFrame
+            val save=canvas.save()
+            try {
+                canvas.translate(pillRect.left,pillRect.top)
+                pillPath.rewind();pillPath.addRoundRect(0f,0f,pw,ph,pr,pr,Path.Direction.CW)
+                pillRadii.fill(pr)
+                val glass=texture!=null && Guard.run("$TAG.pill",false) {
+                    val shader=pillLens ?: BackdropV2Lens().also { pillLens=it }
+                    shader.draw(canvas,pillPath,texture,pillRect.left,pillRect.top,pw,ph,
+                        pillRadii,pr,ph*.36f,fast=true,credentialCapsule=true)
+                }
+                pillPaint.style=Paint.Style.FILL
+                pillPaint.color=if(glass) 0x38FFFFFF else Color.WHITE
+                canvas.drawPath(pillPath,pillPaint)
+                if(glass) {
+                    pillPaint.style=Paint.Style.STROKE; pillPaint.strokeWidth=maxOf(1f,ph*.08f)
+                    pillPaint.color=0xA0FFFFFF.toInt(); canvas.drawPath(pillPath,pillPaint)
+                }
+            } finally { canvas.restoreToCount(save) }
         }
         private fun updateClock(v: View) {
             val now = System.currentTimeMillis()
@@ -568,7 +648,7 @@ internal object LauncherCoverSheet {
                         try { canvas.scale(w.toFloat()/node.width,h.toFloat()/node.height); canvas.drawRenderNode(node) }
                         finally { canvas.restoreToCount(c) }
                     } else canvas.drawRect(0f,0f,w.toFloat(),h.toFloat(),fallbackBody)
-                    canvas.drawColor(0x12000000)
+                    if (node == null) canvas.drawColor(0x12000000)
                     val native=nativeClock?.takeIf { it.minute==System.currentTimeMillis()/60000L && !it.image.isRecycled }
                     if (native!=null) {
                         val r=native.rect
@@ -582,21 +662,18 @@ internal object LauncherCoverSheet {
                         canvas.drawText(clock,w*.5f,96f*d-clockPaint.ascent(),clockPaint)
                     }
                     // This is an unlocked home cover, not a credential UI.
-                    datePaint.alpha = 190
-                    canvas.drawText("Swipe up to return Home",w*.5f,h-50f*d,datePaint)
-                    datePaint.alpha = 255
-                    paint.color = Color.WHITE; paint.style = Paint.Style.FILL
-                    canvas.drawRoundRect(w*.325f,h-17f*d,w*.675f,h-12f*d,3f*d,3f*d,paint)
+                    // The original pill is drawn after the edge shader so it
+                    // remains legible and moves with the same canvas translation.
                 } finally { canvas.restoreToCount(inside) }
                 val f = frame
-                val opacity = minOf(fraction/.08f,(1f-fraction)/.08f,1f).coerceIn(0f,1f)
+                val opacity = minOf(fraction/.035f,(1f-fraction)/.045f,1f).coerceIn(0f,1f)
                 val drawn = f != null && opacity > 0f && canvas.isHardwareAccelerated &&
                     Guard.run("$TAG.lens",false) {
                         val l = lens ?: BackdropV2Lens().also { lens = it }
                         // Texture uses launcher-local coordinates. Translate
                         // only the glass geometry, not the underlying icons.
                         l.draw(canvas,shape,f,0f,shift,w.toFloat(),h.toFloat(),radii,
-                            40f*d,28f*d,continuousEdge=true,
+                            44f*d,31f*d,continuousEdge=true,
                             fast=(v.display?.refreshRate ?: 60f)>90f,opacity=opacity)
                     }
                 if (!drawn && opacity > 0f) {
@@ -608,6 +685,7 @@ internal object LauncherCoverSheet {
                         canvas.drawPath(shape,paint)
                     } finally { paint.style = Paint.Style.FILL; canvas.restoreToCount(clip) }
                 }
+                drawMovingPill(canvas)
                 if (!reported || glassStatus != drawn) {
                     reported = true; glassStatus = drawn
                     Log.i(TAG,"Cover drawn: optical=$drawn texture=${f != null} blur=${body != null}")
@@ -618,6 +696,8 @@ internal object LauncherCoverSheet {
             body?.discardDisplayList(); body = null
             Guard.run("$TAG.release",Unit) { lens?.clearTexture() }
             lens = null; frame = null
+            Guard.run("$TAG.pillRelease",Unit) { pillLens?.clearTexture() }
+            pillLens=null;lockFrame=null
         }
         override fun setAlpha(alpha: Int) = Unit
         override fun setColorFilter(colorFilter: ColorFilter?) = Unit

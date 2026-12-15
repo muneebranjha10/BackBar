@@ -27,6 +27,7 @@ object SystemUiModule {
         "WallpaperSurfaceSource" to WallpaperSurfaceSource::install,
         "HomeCoverGlass" to HomeCoverGlass::install,
         "NativeHomeClock" to NativeHomeClock::install,
+        "HomeLockWallpaper" to HomeLockWallpaper::install,
         "LockscreenHomeIndicator" to LockscreenHomeIndicator::install,
         "NativeFaceSwipe" to NativeFaceSwipe::install,
         "LockscreenGestureRouter" to LockscreenGestureRouter::install,

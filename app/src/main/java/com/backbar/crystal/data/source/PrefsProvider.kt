@@ -13,10 +13,40 @@ import java.io.FileNotFoundException
 
 class PrefsProvider : ContentProvider() {
     @Volatile private var clockFrame: Bundle? = null
+    @Volatile private var coverWallpaper: Bundle? = null
 
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (method == "publish_cover_wallpaper" || method == "read_cover_wallpaper") {
+            val ctx = context ?: return null
+            val uid = Binder.getCallingUid()
+            val expected = if (method == "publish_cover_wallpaper") "com.android.systemui" else "com.sec.android.app.launcher"
+            if (UserHandle.getUserHandleForUid(uid) != Process.myUserHandle() ||
+                callingPackage != expected ||
+                ctx.packageManager.getPackagesForUid(uid)?.contains(expected) != true)
+                throw SecurityException("Cover wallpaper caller not permitted")
+            val prefs = PrefsStorage.of(ctx)
+            if (!prefs.getBoolean(PrefKeys.ENABLED,PrefKeys.DEFAULT_ENABLED) ||
+                !prefs.getBoolean(PrefKeys.HOME_COVER_GLASS,false)) {
+                coverWallpaper = null
+                return null
+            }
+            if (method == "publish_cover_wallpaper") {
+                if (extras == null) { coverWallpaper = null; return null }
+                val bytes = extras.getByteArray("jpeg") ?: return null
+                val id = extras.getInt("wallpaperId",-1)
+                if (bytes.size !in 1..320000) return null
+                coverWallpaper = Bundle().apply {
+                    putByteArray("jpeg",bytes)
+                    putInt("wallpaperId",id)
+                    putLong("stamp",android.os.SystemClock.elapsedRealtime())
+                }
+                return Bundle().apply { putBoolean("ok",true) }
+            }
+            val frame = coverWallpaper ?: return null
+            return Bundle(frame)
+        }
         if (method == "publish_native_clock" || method == "read_native_clock") {
             val ctx = context ?: return null
             val uid = Binder.getCallingUid()
