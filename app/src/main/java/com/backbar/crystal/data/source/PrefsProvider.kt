@@ -94,7 +94,7 @@ class PrefsProvider : ContentProvider() {
                     putLong("minute",minute)
                     putFloatArray("rect",rect)
                 }
-                return null
+                return Bundle().apply { putBoolean("ok",true) }
             }
             return clockFrame?.takeIf { it.getLong("minute",-1L) == System.currentTimeMillis()/60000L }?.let { Bundle(it) }
         }

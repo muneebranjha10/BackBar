@@ -20,6 +20,7 @@ import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.HostApplication
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.callStatic
+import com.backbar.crystal.xposed.hook.field
 import com.backbar.crystal.xposed.hook.hookAllAfter
 import com.backbar.crystal.xposed.prefs.ModulePrefs
 import java.io.ByteArrayOutputStream
@@ -37,6 +38,10 @@ internal object NativeHomeClock {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private var controller: WeakReference<Any>? = null
+    private var panel: WeakReference<Any>? = null
+    private var samsungSelected: WeakReference<View>? = null
+    private var lastSamsungMinute = -1L
+    private const val SAMSUNG_CLOCK = "com.samsung.android.uniform.widget.clock.DigitalVerticalClockView"
     private var selected: WeakReference<Any>? = null
     private var placement: List<Glyph> = emptyList()
     private var screenW = 0
@@ -71,6 +76,15 @@ internal object NativeHomeClock {
             request()
         }
         count += digitClass.hookAllAfter("onDraw") { _,_ -> request() }
+        // Verified fields and method signatures in the user's SystemUI DEX;
+        // Samsung's actual clock is loaded from a separate plugin classloader.
+        val panelType=HookEnv.findClass("com.android.systemui.shade.NotificationPanelViewController")
+        for (name in listOf("onBarStateChanged","updateExpansionAndVisibility","onTrackingStarted")) {
+            count += panelType.hookAllAfter(name) { chain,_ ->
+                panel=chain.thisObject?.let { WeakReference(it) }
+                request()
+            }
+        }
         ModulePrefs.addListener { main.post {
             main.removeCallbacks(periodic)
             if (enabled()) main.post(periodic) else {
@@ -78,6 +92,7 @@ internal object NativeHomeClock {
                 placement = emptyList()
                 selected = null
                 lastMinute = -1L
+                samsungSelected=null;lastSamsungMinute=-1L
             }
         } }
         if (enabled()) main.post(periodic)
@@ -114,7 +129,7 @@ internal object NativeHomeClock {
         val who=activeUser() ?: return
         if (ctx.call("getUserId")!=who) return
         if (user!=who) {
-            user=who; placement=emptyList(); selected=null; lastMinute=-1L; generation++
+            user=who; placement=emptyList(); selected=null; lastMinute=-1L; samsungSelected=null;lastSamsungMinute=-1L;generation++
         }
         val km=ctx.getSystemService(KeyguardManager::class.java) ?: return
         if (DozeTracker.isDozing) return
@@ -122,6 +137,7 @@ internal object NativeHomeClock {
         if (SystemClock.uptimeMillis()-lastAttempt<350L) return
         lastAttempt=SystemClock.uptimeMillis()
         if (km.isKeyguardLocked) {
+            if (captureSamsungClock(now)) return
             val clock=controller?.get() ?: return
             val candidates=listOfNotNull(clock.call("getLargeClock"),clock.call("getSmallClock"))
             val face=candidates.map { it to glyphs(it).filter { v ->
@@ -155,6 +171,72 @@ internal object NativeHomeClock {
                     Guard.run(TAG,Unit) { publish(System.currentTimeMillis()/60000L) }
             },400L)
         }
+    }
+    // Only the exact Samsung clock widget reported by this firmware. Never
+    // draw the surrounding FaceWidget container, notification or bouncer UI.
+    private fun captureSamsungClock(minute:Long):Boolean {
+        val p=panel?.get() ?: return false
+        val wrapper=p.field("mKeyguardStatusBase") ?: return false
+        val container=(wrapper.field("mClockContainer") as? View)
+            ?: (wrapper.field("mFaceWidgetContainer") as? View) ?: return false
+        fun find(v:View):View? {
+            if(!v.isShown || v.alpha<.5f || v.width<=0 || v.height<=0) return null
+            if(v.javaClass.name==SAMSUNG_CLOCK) return v
+            if(v is ViewGroup) for(i in 0 until v.childCount) find(v.getChildAt(i))?.let { return it }
+            return null
+        }
+        val clock=find(container) ?: return false
+        if(!clock.isAttachedToWindow || clock.display?.displayId!=0) return false
+        if(samsungSelected?.get()!==clock) {
+            samsungSelected=WeakReference(clock);lastSamsungMinute=-1L
+            Log.i(TAG,"Samsung DigitalVerticalClockView discovered")
+        }
+        if(lastSamsungMinute==minute) return true
+        val root=clock.rootView
+        if(root.width<=0 || root.height<=0 || root.width>=root.height) return false
+        val origin=IntArray(2);val xy=IntArray(2)
+        root.getLocationOnScreen(origin);clock.getLocationOnScreen(xy)
+        val box=Rect(xy[0]-origin[0],xy[1]-origin[1],
+            xy[0]-origin[0]+clock.width,xy[1]-origin[1]+clock.height)
+        if(box.left<0 || box.top<0 || box.right>root.width || box.bottom>root.height ||
+            box.width()>root.width || box.height()>root.height*.5f) return false
+        val ctx=HostApplication.get() ?: return false
+        val factor=minOf(1f,850f/maxOf(box.width(),box.height()))
+        val bitmap=Bitmap.createBitmap((box.width()*factor).toInt().coerceAtLeast(1),
+            (box.height()*factor).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
+        try {
+            val c=Canvas(bitmap);c.scale(factor,factor);clock.draw(c)
+        } catch(t:Throwable) {
+            bitmap.recycle();Log.i(TAG,"Samsung clock draw unavailable: ${t.javaClass.simpleName}");return false
+        }
+        // Current-minute frame only. The normal fallback supplies live time
+        // if the plugin clock is suspended after leaving keyguard.
+        val rect=floatArrayOf(box.left.toFloat()/root.width,box.top.toFloat()/root.height,
+            box.right.toFloat()/root.width,box.bottom.toFloat()/root.height)
+        busy=true
+        val token=generation
+        val who=user
+        worker.execute {
+            val png=try { ByteArrayOutputStream().use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG,100,out);out.toByteArray()
+            } } catch(_:Throwable) { null } finally { bitmap.recycle() }
+            main.post {
+                busy=false
+                if(png==null || png.size !in 1..450000 || token!=generation || activeUser()!=who ||
+                    !enabled() || minute!=System.currentTimeMillis()/60000L) return@post
+                worker.execute {
+                    val ok=runCatching {
+                        ctx.contentResolver.call(PrefsContract.BASE_URI,"publish_native_clock",null,Bundle().apply {
+                            putByteArray("png",png);putLong("minute",minute);putFloatArray("rect",rect)
+                        })?.getBoolean("ok")==true
+                    }.getOrDefault(false)
+                    main.post {
+                        if(ok && generation==token) { lastSamsungMinute=minute;lastMinute=minute;Log.i(TAG,"Samsung clock frame published") }
+                    }
+                }
+            }
+        }
+        return true
     }
     private fun publish(minute: Long) {
         if (busy || placement.isEmpty() || screenW<=0 || screenH<=0) return
