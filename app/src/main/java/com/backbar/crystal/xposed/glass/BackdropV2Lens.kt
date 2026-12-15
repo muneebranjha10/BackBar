@@ -30,7 +30,7 @@ internal class BackdropV2Lens {
     fun draw(canvas: Canvas, clip: Path, frame: BackdropFrame, screenX: Float, screenY: Float,
         width: Float, height: Float, radii: FloatArray, lensHeight: Float, amount: Float,
         continuousEdge: Boolean = false, fast: Boolean = false, opacity: Float = 1f,
-        credentialCapsule: Boolean = false): Boolean {
+        credentialCapsule: Boolean = false, dispersionOverride: Float? = null): Boolean {
         if (!canvas.isHardwareAccelerated || frame.bitmap.isRecycled || frame.screenRect.isEmpty ||
             width <= 0f || height <= 0f || lensHeight <= 0f || amount <= 0f || !opacity.isFinite()) return false
         if (opacity <= 0f) return true
@@ -52,7 +52,7 @@ internal class BackdropV2Lens {
         lens.setFloatUniform("refractionHeight", lensHeight)
         lens.setFloatUniform("refractionAmount", -amount)
         lens.setFloatUniform("depthEffect", 0f)
-        lens.setFloatUniform("chromaticAberration", if (credentialCapsule) .62f else if (continuousEdge) .50f else .20f)
+        lens.setFloatUniform("chromaticAberration", dispersionOverride?.coerceIn(0f,1f) ?: if (credentialCapsule) .62f else if (continuousEdge) .50f else .20f)
         lens.setFloatUniform("credentialCapsule", if (credentialCapsule) 1f else 0f)
         lens.setFloatUniform("continuousEdge", if (continuousEdge) 1f else 0f)
         lens.setFloatUniform("fastMode", if (fast) 1f else 0f)

@@ -603,9 +603,9 @@ internal object LauncherCoverSheet {
         private val w = root.width
         private val h = root.height
         private val d = root.resources.displayMetrics.density
-        private val radius = minOf(52f*d,w*.5f,h*.5f)
-        private val shape = Path().apply { addRoundRect(0f,0f,w.toFloat(),h.toFloat(),radius,radius,Path.Direction.CW) }
-        private val radii = FloatArray(4) { radius }
+        private val radius = minOf(42f*d,w*.5f,h*.5f)
+        private val shape = Path().apply { addRoundRect(RectF(0f,0f,w.toFloat(),h.toFloat()),floatArrayOf(0f,0f,0f,0f,radius,radius,radius,radius),Path.Direction.CW) }
+        private val radii = floatArrayOf(0f,0f,radius,radius)
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val xy = IntArray(2)
         private var frame = image?.let { BackdropFrame(it,Rect(0,0,w,h),it.width.toFloat()/w) }
@@ -616,6 +616,9 @@ internal object LauncherCoverSheet {
         private val pillPath = Path()
         private val pillRadii = FloatArray(4)
         private val pillRect = RectF()
+        private val nativeClockRect = RectF()
+        private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val edgeGradient = LinearGradient(0f,h-30f*d,0f,h.toFloat(),intArrayOf(0x00FFFFFF,0x08FFFFFF,0x50FFFFFF),floatArrayOf(0f,.72f,1f),Shader.TileMode.CLAMP)
         private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val pillBox = PillGeometry.calculateKeyguard(w,w,h)
         private val showPill = ModulePrefs.boolean(PrefKeys.IOS_NAV_BAR,false) && runCatching {
@@ -682,7 +685,7 @@ internal object LauncherCoverSheet {
                 val glass=texture!=null && Guard.run("$TAG.pill",false) {
                     val shader=pillLens ?: BackdropV2Lens().also { pillLens=it }
                     shader.draw(canvas,pillPath,texture,pillRect.left,pillRect.top,pw,ph,
-                        pillRadii,pr,ph*.36f,fast=true,credentialCapsule=true)
+                        pillRadii,pr,ph*.22f,fast=true,credentialCapsule=true,dispersionOverride=.035f)
                 }
                 pillPaint.style=Paint.Style.FILL
                 pillPaint.color=if(glass) 0x38FFFFFF else Color.WHITE
@@ -730,9 +733,9 @@ internal object LauncherCoverSheet {
                     val native=nativeClock?.takeIf { it.minute==System.currentTimeMillis()/60000L && !it.image.isRecycled }
                     if (native!=null) {
                         val r=native.rect
-                        val dest=RectF(r[0]*w,r[1]*h,r[2]*w,r[3]*h)
+                        nativeClockRect.set(r[0]*w,r[1]*h,r[2]*w,r[3]*h)
                         paint.color=Color.WHITE;paint.style=Paint.Style.FILL;paint.isFilterBitmap=true
-                        canvas.drawBitmap(native.image,null,dest,paint)
+                        canvas.drawBitmap(native.image,null,nativeClockRect,paint)
                     } else {
                         // No invented stretched clock and no stale time. Plain
                         // current time until a native clock frame is available.
@@ -751,17 +754,22 @@ internal object LauncherCoverSheet {
                         // Texture uses launcher-local coordinates. Translate
                         // only the glass geometry, not the underlying icons.
                         l.draw(canvas,shape,f,0f,shift,w.toFloat(),h.toFloat(),radii,
-                            44f*d,31f*d,continuousEdge=true,
-                            fast=(v.display?.refreshRate ?: 60f)>90f,opacity=opacity)
+                            18f*d,9f*d,continuousEdge=true,
+                            fast=(v.display?.refreshRate ?: 60f)>90f,opacity=opacity*.78f,
+                            dispersionOverride=.035f)
                     }
-                if (!drawn && opacity > 0f) {
+                // A narrow, feathered reflection over the optical edge.
+                // Keep the entire bevel within the cover silhouette, never
+                // paint an oversized rainbow strip or a detached outline.
+                if (opacity > 0f) {
                     val clip = canvas.save()
                     try {
-                        canvas.clipRect(0f,h-radius-20f*d,w.toFloat(),h.toFloat())
-                        paint.style = Paint.Style.STROKE; paint.strokeWidth = d
-                        paint.color = Color.argb((90f*opacity).toInt(),255,255,255)
-                        canvas.drawPath(shape,paint)
-                    } finally { paint.style = Paint.Style.FILL; canvas.restoreToCount(clip) }
+                        canvas.clipPath(shape)
+                        canvas.clipRect(0f,h-30f*d,w.toFloat(),h.toFloat())
+                        edgePaint.shader=edgeGradient
+                        edgePaint.alpha=(255f*opacity).toInt()
+                        canvas.drawRect(0f,h-30f*d,w.toFloat(),h.toFloat(),edgePaint)
+                    } finally { canvas.restoreToCount(clip) }
                 }
                 drawMovingPill(canvas)
                 if (!reported || glassStatus != drawn) {
