@@ -20,6 +20,13 @@ import com.backbar.crystal.domain.model.GlassSettings
 import com.backbar.crystal.ui.components.CoverClockRenderer
 import com.backbar.crystal.ui.components.GlassContainer
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.widget.Toast
+import com.backbar.crystal.data.source.CoverClockPack
 
 @Composable
 internal fun CoverClockEditor(settings:GlassSettings,viewModel:SettingsViewModel) {
@@ -30,6 +37,28 @@ internal fun CoverClockEditor(settings:GlassSettings,viewModel:SettingsViewModel
     val design=CoverClockDesign.of(style,size,position,hue)
     val renderer=remember { CoverClockRenderer() }
     val context=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var pack by remember { mutableStateOf<CoverClockPack.Design?>(null) }
+    var importing by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { pack=withContext(Dispatchers.IO) { CoverClockPack.local(context) } }
+    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if(uri!=null && !importing) {
+            importing=true
+            scope.launch {
+                try {
+                    val result=withContext(Dispatchers.IO) { runCatching { CoverClockPack.import(context,uri) } }
+                    result.onSuccess { imported ->
+                        pack=imported
+                        viewModel.onLevelChange(GlassLevel.COVER_CLOCK_SIZE,imported.size)
+                        viewModel.onLevelChange(GlassLevel.COVER_CLOCK_POSITION,imported.position)
+                        viewModel.onLevelChange(GlassLevel.COVER_CLOCK_COLOR,imported.hue)
+                        viewModel.onLevelChange(GlassLevel.COVER_CLOCK_STYLE,6f)
+                        Toast.makeText(context,"Imported: "+imported.name,Toast.LENGTH_SHORT).show()
+                    }.onFailure { Toast.makeText(context,"Invalid or unsupported clock pack",Toast.LENGTH_LONG).show() }
+                } finally { importing=false }
+            }
+        }
+    }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while(true) { now=System.currentTimeMillis();delay(1000L) } }
     GlassContainer(RoundedCornerShape(20.dp),Modifier.fillMaxWidth(),exportForControls=false) {
@@ -39,19 +68,35 @@ internal fun CoverClockEditor(settings:GlassSettings,viewModel:SettingsViewModel
             if(design.custom) {
                 Canvas(Modifier.padding(vertical=12.dp).width(150.dp).aspectRatio(.46f)
                     .background(Color(0xFF182538),RoundedCornerShape(18.dp))) {
-                    renderer.draw(drawContext.canvas.nativeCanvas,context,this.size.width,this.size.height,design,1f,now)
+                    renderer.draw(drawContext.canvas.nativeCanvas,context,this.size.width,this.size.height,design,1f,now,pack)
                 }
                 Text("Live preview",color=Color(0xFFA6A8B1),fontSize=12.sp)
             }
-            val styles=listOf("Native","Thin","Bold","Serif","Stacked","Mono")
+            val styles=listOf("Native","Thin","Bold","Serif","Stacked","Mono","Imported")
             for(pair in styles.withIndex().chunked(2)) Row(Modifier.fillMaxWidth()) {
                 for((index,label) in pair) TextButton(
+                    enabled=index!=6 || pack!=null,
                     onClick={viewModel.onLevelChange(GlassLevel.COVER_CLOCK_STYLE,index.toFloat())},
                     modifier=Modifier.weight(1f)) {
                     Text(if(design.style==index) "✓ $label" else label,
                         color=if(design.style==index) Color(0xFF77B7FF) else Color.White)
                 }
             }
+            TextButton(enabled=!importing,onClick={picker.launch(arrayOf("*/*"))}) {
+                Text(if(importing) "Importing…" else "Import clock ZIP / APK")
+            }
+            Text(pack?.name ?: "Compatible packs: clock.json + optional TTF/OTF font",
+                color=Color(0xFFA6A8B1),fontSize=12.sp)
+            if(pack!=null) TextButton(enabled=!importing,onClick={
+                importing=true
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { CoverClockPack.remove(context) }
+                        pack=null
+                        if(design.style==6) viewModel.onLevelChange(GlassLevel.COVER_CLOCK_STYLE,1f)
+                    } finally { importing=false }
+                }
+            }) {Text("Remove imported clock")}
             if(design.custom) {
                 LevelSlider("Size",settings.level(GlassLevel.COVER_CLOCK_SIZE),38f,false,true,
                     {viewModel.onLevelChange(GlassLevel.COVER_CLOCK_SIZE,it)}, {viewModel.onLevelReset(GlassLevel.COVER_CLOCK_SIZE)},

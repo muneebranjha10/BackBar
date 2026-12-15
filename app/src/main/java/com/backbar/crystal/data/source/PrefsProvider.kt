@@ -124,6 +124,20 @@ class PrefsProvider : ContentProvider() {
     // The optional image is intentionally not available to the general
     // preferences allowlist. Only same-user SystemUI and this app may read it.
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        if(uri==PrefsContract.COVER_CLOCK_PACK_URI && mode=="r") {
+            val ctx=context ?: throw FileNotFoundException("No context")
+            val uid=Binder.getCallingUid()
+            if(uid!=Process.myUid()) {
+                val expected="com.sec.android.app.launcher"
+                if(UserHandle.getUserHandleForUid(uid)!=Process.myUserHandle() ||
+                    callingPackage!=expected || ctx.packageManager.getPackagesForUid(uid)?.contains(expected)!=true)
+                    throw SecurityException("Clock pack caller not permitted")
+                val prefs=PrefsStorage.of(ctx)
+                if(!prefs.getBoolean(PrefKeys.ENABLED,false) || !prefs.getBoolean(PrefKeys.HOME_COVER_GLASS,false))
+                    throw FileNotFoundException("Home cover disabled")
+            }
+            return ParcelFileDescriptor.open(CoverClockPack.file(ctx),ParcelFileDescriptor.MODE_READ_ONLY)
+        }
         if(uri != PrefsContract.PIN_WALLPAPER_URI || mode != "r")
             throw FileNotFoundException("Unsupported path or mode")
         val ctx=context ?: throw FileNotFoundException("No context")
@@ -133,7 +147,11 @@ class PrefsProvider : ContentProvider() {
         return ParcelFileDescriptor.open(PinWallpaperAsset.file(ctx),ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
-    override fun getType(uri: Uri): String? = if(uri==PrefsContract.PIN_WALLPAPER_URI) "image/jpeg" else null
+    override fun getType(uri: Uri): String? = when(uri) {
+        PrefsContract.COVER_CLOCK_PACK_URI -> "application/octet-stream"
+        PrefsContract.PIN_WALLPAPER_URI -> "image/jpeg"
+        else -> null
+    }
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
 

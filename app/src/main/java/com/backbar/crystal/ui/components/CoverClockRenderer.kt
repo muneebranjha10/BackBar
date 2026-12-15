@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.format.DateFormat
 import com.backbar.crystal.domain.model.CoverClockDesign
+import com.backbar.crystal.data.source.CoverClockPack
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -36,7 +37,7 @@ internal class CoverClockRenderer {
     private var date=""
     private var lastHue=Float.NaN
     private var color=Color.WHITE
-    fun draw(canvas:Canvas,context:Context,w:Float,h:Float,design:CoverClockDesign,alpha:Float,now:Long=System.currentTimeMillis()) {
+    fun draw(canvas:Canvas,context:Context,w:Float,h:Float,design:CoverClockDesign,alpha:Float,now:Long=System.currentTimeMillis(),pack:CoverClockPack.Design?=null) {
         if(w<=0f || h<=0f || !alpha.isFinite() || alpha<=0f) return
         val cal=Calendar.getInstance()
         val is24=DateFormat.is24HourFormat(context)
@@ -56,8 +57,10 @@ internal class CoverClockRenderer {
             color=if(design.hue==0f) Color.WHITE else Color.HSVToColor(floatArrayOf(design.hue%360f,.60f,1f))
         }
         val opacity=(255f*alpha.coerceIn(0f,1f)).toInt()
-        val stacked=design.style==4
-        timePaint.typeface=fonts[design.style.coerceIn(0,5)]
+        val imported=pack.takeIf { design.style==6 }
+        val stacked=if(imported!=null) imported.stacked else design.style==4
+        val showDate=imported?.showDate ?: true
+        timePaint.typeface=imported?.font ?: fonts[if(design.style==6) 1 else design.style.coerceIn(0,5)]
         timePaint.color=color;timePaint.alpha=opacity;timePaint.textScaleX=1f
         timePaint.textSize=minOf(w*design.size/100f,if(stacked) h*.23f else h*.24f)
         val maxWidth=w*.86f
@@ -67,11 +70,11 @@ internal class CoverClockRenderer {
         datePaint.color=color;datePaint.alpha=opacity
         datePaint.textSize=minOf(w*.038f,h*.035f)
         datePaint.textScaleX=minOf(1f,maxWidth/maxOf(1f,datePaint.measureText(date)))
-        val dateHeight=datePaint.descent()-datePaint.ascent()
-        val total=dateHeight+w*.018f+line*(if(stacked) 2f else 1f)
+        val dateHeight=if(showDate) datePaint.descent()-datePaint.ascent()+w*.018f else 0f
+        val total=dateHeight+line*(if(stacked) 2f else 1f)
         val top=(h*design.position/100f).coerceIn(0f,maxOf(0f,h-total-w*.06f))
-        canvas.drawText(date,w*.5f,top-datePaint.ascent(),datePaint)
-        val baseline=top+dateHeight+w*.018f-timePaint.ascent()
+        if(showDate) canvas.drawText(date,w*.5f,top-datePaint.ascent(),datePaint)
+        val baseline=top+dateHeight-timePaint.ascent()
         if(stacked) {
             canvas.drawText(hours,w*.5f,baseline,timePaint)
             canvas.drawText(minutes,w*.5f,baseline+line,timePaint)

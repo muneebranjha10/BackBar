@@ -38,6 +38,7 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.domain.model.CoverClockDesign
+import com.backbar.crystal.data.source.CoverClockPack
 import com.backbar.crystal.ui.components.CoverClockRenderer
 import com.backbar.crystal.data.source.PrefsContract
 import com.backbar.crystal.xposed.glass.BackdropFrame
@@ -115,6 +116,9 @@ internal object LauncherCoverSheet {
     private var lockWallpaperAttempt = -10000L
     private data class NativeClock(val image: Bitmap,val rect: FloatArray,val minute: Long)
     private var nativeClock: NativeClock? = null
+    private var importedClock:CoverClockPack.Design?=null
+    private var importedClockBusy=false
+    private var importedClockAttempt=-10000L
     private var clockBusy = false
     private var clockGeneration = 0
     private var clockAttempt = -10000L
@@ -124,6 +128,7 @@ internal object LauncherCoverSheet {
             val a = host?.get() ?: return
             if (!enabled()) return
             requestClock(a)
+            requestImportedClock(a)
             cover?.invalidateSelf()
             a.window.decorView.postInvalidateOnAnimation()
             requestLockWallpaper(a)
@@ -184,9 +189,28 @@ internal object LauncherCoverSheet {
             }
         }
     }
+    private fun requestImportedClock(a:Activity,force:Boolean=false) {
+        if(ModulePrefs.float(PrefKeys.COVER_CLOCK_STYLE,0f).toInt()!=6) {importedClock=null;return}
+        val now=android.os.SystemClock.uptimeMillis()
+        if(importedClockBusy || (!force && now-importedClockAttempt<5000L))return
+        importedClockAttempt=now;importedClockBusy=true
+        val token=clockGeneration
+        clockWorker.execute {
+            val result=runCatching {
+                a.contentResolver.openInputStream(PrefsContract.COVER_CLOCK_PACK_URI)?.use { CoverClockPack.read(it) }
+            }.getOrNull()
+            main.post {
+                importedClockBusy=false
+                if(token!=clockGeneration || host?.get()!==a || !enabled())return@post
+                importedClock=result
+                cover?.invalidateSelf();a.window.decorView.postInvalidateOnAnimation()
+            }
+        }
+    }
     private fun startClock(a: Activity) {
         main.removeCallbacks(refreshClock)
         requestClock(a)
+        requestImportedClock(a,true)
         requestLockWallpaper(a)
         updateRemoteReady()
         HomeCoverReceiver.register(a)
@@ -387,7 +411,10 @@ internal object LauncherCoverSheet {
         ModulePrefs.addListener { key ->
             main.post {
                 if (!enabled()) clear()
-                else if(key==null || key.startsWith("cover_clock_")) cover?.refreshClockDesign()
+                else if(key==null || key.startsWith("cover_clock_")) {
+                    cover?.refreshClockDesign()
+                    host?.get()?.let { requestImportedClock(it,true) }
+                }
                 else host?.get()?.let { loadWallpaper(it) }
             }
         }
@@ -683,6 +710,7 @@ internal object LauncherCoverSheet {
         if (!enabled()) {
             wallpaper=null
             nativeClock=null
+            importedClock=null
             lockWallpaper=null
             lockWallpaperStamp=-1L
         }
@@ -870,7 +898,7 @@ internal object LauncherCoverSheet {
                     val clockAlpha=CoverSheetMotion.clockOpacity(fraction)
                     val native=nativeClock?.takeIf { it.minute==System.currentTimeMillis()/60000L && !it.image.isRecycled }
                     if(design.custom) {
-                        customClock.draw(canvas,v.context,w.toFloat(),h.toFloat(),design,clockAlpha)
+                        customClock.draw(canvas,v.context,w.toFloat(),h.toFloat(),design,clockAlpha,pack=importedClock)
                     } else if(native!=null) {
                         val r=native.rect
                         nativeClockRect.set(r[0]*w,r[1]*h,r[2]*w,r[3]*h)
