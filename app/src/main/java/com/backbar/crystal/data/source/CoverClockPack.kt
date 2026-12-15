@@ -57,7 +57,7 @@ internal object CoverClockPack {
     }
     /** Copy the selected archive to bounded private temporary storage; read
      * only explicitly named entries, not all of its uncompressed contents. */
-    fun import(ctx:Context,uri:Uri):Design {
+    private fun <T> withSelectedFile(ctx:Context,uri:Uri,action:(File)->T):T {
         val temp=File.createTempFile("clock_import_",".zip",ctx.cacheDir)
         try {
             ctx.contentResolver.openInputStream(uri)?.use { input ->
@@ -73,12 +73,60 @@ internal object CoverClockPack {
                     }
                 }
             } ?: error("Cannot open clock pack")
-            val raw=ZipFile(temp).use { zip ->
-                require(zip.size()<=4096) {"Too many archive entries"}
-                val prefixes=listOf("","assets/liquidbar-clock/")
-                val prefix=prefixes.singleOrNull { zip.getEntry(it+"clock.json")!=null }
-                    ?: error("Compatible clock.json manifest not found")
-                val entries=zip.entries().asSequence().toList()
+            return action(temp)
+        } finally { temp.delete() }
+    }
+    private fun isFont(file:File):Boolean = file.inputStream().use {
+        val header=ByteArray(4)
+        if(it.read(header)!=4) false else
+            header.contentEquals(byteArrayOf(0,1,0,0)) ||
+                header.contentEquals("OTTO".toByteArray(Charsets.US_ASCII)) ||
+                header.contentEquals("true".toByteArray(Charsets.US_ASCII))
+    }
+    private fun fontName(uri:Uri,ctx:Context):String = runCatching {
+        ctx.contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
+            if(it.moveToFirst())it.getString(0) else null
+        }
+    }.getOrNull() ?: "Custom font"
+    private fun plainFont(name:String,bytes:ByteArray):Raw {
+        val label=name.substringAfterLast('/').substringBeforeLast('.').filterNot {it.isISOControl()}.trim().take(80).ifBlank {"Custom font"}
+        val json=JSONObject().put("version",1).put("name",label).put("layout","horizontal")
+            .put("size",28).put("position",19).put("hue",0).put("showDate",true)
+            .toString().toByteArray(Charsets.UTF_8)
+        return Raw(json,bytes)
+    }
+    private fun entries(zip:ZipFile):List<java.util.zip.ZipEntry> {
+        require(zip.size()<=4096) {"Too many archive entries"}
+        return zip.entries().asSequence().toList()
+    }
+    private fun fontEntries(entries:List<java.util.zip.ZipEntry>):List<java.util.zip.ZipEntry> =
+        entries.filter { !it.isDirectory && it.size in 1L..MAX_FONT.toLong() &&
+            (it.name.endsWith(".ttf",true) || it.name.endsWith(".otf",true)) &&
+            !it.name.startsWith("__MACOSX/") && !it.name.substringAfterLast('/').startsWith("._") }
+            .groupBy {it.name}.values.filter {it.size==1}.map {it.single()}.sortedBy {it.name.lowercase()}
+    private val manifestNames=listOf("clock.json","assets/liquidbar-clock/clock.json")
+    /** Discover candidates without extracting entries or executing APK code. */
+    fun choices(ctx:Context,uri:Uri):List<String> = withSelectedFile(ctx,uri) { file ->
+        if(isFont(file)) emptyList() else ZipFile(file).use { zip ->
+            val all=entries(zip)
+            if(all.any {it.name in manifestNames}) emptyList()
+            else fontEntries(all).map {it.name}.also {require(it.isNotEmpty()) {"No compatible TTF/OTF fonts or clock.json found"}}
+        }
+    }
+    fun import(ctx:Context,uri:Uri,selected:String?=null):Design {
+        val raw=withSelectedFile(ctx,uri) { temp ->
+            if(isFont(temp)) plainFont(fontName(uri,ctx),temp.inputStream().use {it.bounded(MAX_FONT)})
+            else ZipFile(temp).use { zip ->
+                val entries=entries(zip)
+                val manifests=entries.filter {it.name in manifestNames}
+                if(manifests.isEmpty()) {
+                    val fonts=fontEntries(entries)
+                    val entry=if(selected==null) fonts.singleOrNull() else fonts.singleOrNull {it.name==selected}
+                    require(entry!=null) {"Select a compatible font from the archive"}
+                    return@use plainFont(entry.name,zip.getInputStream(entry).use {it.bounded(MAX_FONT)})
+                }
+                require(manifests.size==1) {"Duplicate clock manifest"}
+                val prefix=manifests.single().name.removeSuffix("clock.json")
                 fun get(name:String,max:Int,required:Boolean):ByteArray {
                     val hits=entries.filter { it.name==prefix+name }
                     if(hits.isEmpty() && !required) return ByteArray(0)
@@ -91,6 +139,7 @@ internal object CoverClockPack {
                 require(font in listOf("","font.ttf","font.otf")) {"Unsupported font entry"}
                 Raw(manifest,if(font.isEmpty()) ByteArray(0) else get(font,MAX_FONT,true))
             }
+        }
             val checked=design(raw)
             val atomic=AtomicFile(file(ctx))
             val out=atomic.startWrite()
@@ -101,7 +150,6 @@ internal object CoverClockPack {
                 atomic.finishWrite(out)
             } catch(t:Throwable) {atomic.failWrite(out);throw t}
             return checked
-        } finally { temp.delete() }
     }
     fun read(input:InputStream):Design = DataInputStream(input).use { data ->
         require(data.readInt()==MAGIC)
