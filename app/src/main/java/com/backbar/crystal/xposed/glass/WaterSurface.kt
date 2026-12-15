@@ -2,7 +2,6 @@ package com.backbar.crystal.xposed.glass
 
 import android.graphics.Bitmap
 import android.graphics.Matrix
-import android.util.Half
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.ShortBuffer
@@ -236,7 +235,7 @@ class WaterSurface {
 }
 
 // ShortBuffer stores the raw IEEE 754 binary16 bits of each RGBA_F16 channel.
-private fun halfBits(value: Float) = Half.halfToRawIntBits(Half.toHalf(value)).toShort()
+private fun halfBits(value: Float): Short = java.lang.Float.floatToFloat16(value)
 private val ONE_HALF = halfBits(1f)
 private const val LONG_CELLS = 95
 private const val PADDING = 8
