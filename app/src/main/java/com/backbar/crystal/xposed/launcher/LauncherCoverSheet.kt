@@ -95,7 +95,7 @@ internal object LauncherCoverSheet {
     private var remoteStartWallpaperAlpha = 0f
     private var remoteLast = 0L
     private val remoteTimeout = Runnable {
-        if(remoteGesture>=0L) { remoteGesture=-1L; settle(0f); updateRemoteReady() }
+        if(remoteGesture>=0L) { HomeCoverReceiver.cancelGesture();remoteGesture=-1L; settle(0f); updateRemoteReady() }
     }
     private var revealPrepared = false
     private var hidePrepared = false
@@ -114,7 +114,7 @@ internal object LauncherCoverSheet {
     private var lockWallpaperStamp = -1L
     private var lockWallpaperBusy = false
     private var lockWallpaperAttempt = -10000L
-    private data class NativeClock(val image: Bitmap,val rect: FloatArray,val minute: Long)
+    private data class NativeClock(val image: Bitmap,val rect: FloatArray,val minute: Long,val revision:Long)
     private var nativeClock: NativeClock? = null
     private var importedClock:CoverClockPack.Design?=null
     private var importedClockBusy=false
@@ -139,10 +139,12 @@ internal object LauncherCoverSheet {
     }
     private fun requestClock(a: Activity) {
         val minute=System.currentTimeMillis()/60000L
-        if (clockBusy || nativeClock?.minute==minute || android.os.SystemClock.uptimeMillis()-clockAttempt<1000L) return
+        if (ModulePrefs.float(PrefKeys.COVER_CLOCK_STYLE,0f).toInt()!=0 ||
+            clockBusy || android.os.SystemClock.uptimeMillis()-clockAttempt<1000L) return
         clockAttempt=android.os.SystemClock.uptimeMillis()
         clockBusy=true
         val token=clockGeneration
+        val previous=nativeClock?.revision ?: -1L
         clockWorker.execute {
             val result=runCatching {
                 val bundle=a.contentResolver.call(PrefsContract.BASE_URI,"read_native_clock",null,null) ?: return@runCatching null
@@ -150,7 +152,9 @@ internal object LauncherCoverSheet {
                 val rect=bundle.getFloatArray("rect") ?: return@runCatching null
                 val stamp=bundle.getLong("minute",-1L)
                 if (png.size>450000 || rect.size!=4 || stamp!=System.currentTimeMillis()/60000L) return@runCatching null
-                BitmapFactory.decodeByteArray(png,0,png.size)?.let { NativeClock(it,rect,stamp) }
+                val revision=bundle.getLong("revision",stamp)
+                if(revision==previous)return@runCatching null
+                BitmapFactory.decodeByteArray(png,0,png.size)?.let { NativeClock(it,rect,stamp,revision) }
             }.getOrNull()
             main.post {
                 clockBusy=false
@@ -192,7 +196,7 @@ internal object LauncherCoverSheet {
     private fun requestImportedClock(a:Activity,force:Boolean=false) {
         if(ModulePrefs.float(PrefKeys.COVER_CLOCK_STYLE,0f).toInt()!=6) {importedClock=null;return}
         val now=android.os.SystemClock.uptimeMillis()
-        if(importedClockBusy || (!force && now-importedClockAttempt<5000L))return
+        if(importedClockBusy || (!force && (importedClock!=null || now-importedClockAttempt<5000L)))return
         importedClockAttempt=now;importedClockBusy=true
         val token=clockGeneration
         clockWorker.execute {
@@ -202,7 +206,7 @@ internal object LauncherCoverSheet {
             main.post {
                 importedClockBusy=false
                 if(token!=clockGeneration || host?.get()!==a || !enabled())return@post
-                importedClock=result
+                if(result!=null)importedClock=result
                 cover?.invalidateSelf();a.window.decorView.postInvalidateOnAnimation()
             }
         }
@@ -440,10 +444,12 @@ internal object LauncherCoverSheet {
     // Receive only visual gesture progress from the verified SystemUI status
     // bar. No MotionEvent injection, keyguard state changes or unlock calls.
     fun remoteStart(id:Long,delta:Float) {
-        val a=host?.get() ?: return
-        if(!enabled() || !eligible(a) || remoteGesture>=0L) return
+        val a=host?.get() ?: run {HomeCoverReceiver.cancelGesture();return}
+        if(!enabled() || !eligible(a) || remoteGesture>=0L) {HomeCoverReceiver.cancelGesture();return}
         if(!Guard.run("$TAG.remoteAttach",false) { attach(a) }) {
             report("Status-bar cover attach failed")
+            HomeCoverReceiver.cancelGesture()
+            updateRemoteReady()
             return
         }
         cancelAnimator()
@@ -460,7 +466,7 @@ internal object LauncherCoverSheet {
         if(!enabled() || !eligible(a)) { clear();return }
         remoteLast=android.os.SystemClock.uptimeMillis()
         main.removeCallbacks(remoteTimeout)
-        main.postDelayed(remoteTimeout,5000L)
+        main.postDelayed(remoteTimeout,30000L)
         val f=CoverSheetMotion.progress(remoteStartFraction,delta,a.window.decorView.height.toFloat())
         moveCover(f,CoverSheetMotion.dragWallpaperAlpha(remoteStartFraction,remoteStartWallpaperAlpha,f))
     }
@@ -690,6 +696,7 @@ internal object LauncherCoverSheet {
     }
     private fun clear() {
         HomeCoverReceiver.ready=false
+        HomeCoverReceiver.cancelGesture()
         remoteGesture=-1L
         main.removeCallbacks(remoteTimeout)
         cancelAnimator()

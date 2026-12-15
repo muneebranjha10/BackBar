@@ -20,6 +20,8 @@ import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.hook.HostApplication
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.callStatic
+import com.backbar.crystal.xposed.hook.HookEnv
+import com.backbar.crystal.xposed.hook.hookAllAfter
 import com.backbar.crystal.xposed.prefs.ModulePrefs
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
@@ -41,6 +43,7 @@ internal object HomeLockWallpaper {
     private var observedId=Int.MIN_VALUE
     private var previewFrame:Bitmap?=null
     private var previewUser=-1
+    private var previewIsSurface=false
     fun preview():Bitmap? {
         val current=ActivityManager::class.java.callStatic("getCurrentUser") as? Int ?: return null
         return previewFrame?.takeIf { enabled() && previewUser==current && !it.isRecycled }
@@ -64,8 +67,15 @@ internal object HomeLockWallpaper {
                 } }
             }
         } }
+        val hooks=HookEnv.findClass("com.android.systemui.shade.NotificationPanelViewController")
+            .hookAllAfter("onBarStateChanged") {chain,_ ->
+                if((chain.args.firstOrNull() as? Number)?.toInt()==1 && enabled()) {
+                    main.postDelayed({Guard.run(TAG,Unit) {refresh()}},250L)
+                    main.postDelayed({Guard.run(TAG,Unit) {refresh()}},1000L)
+                }
+            }
         if (enabled()) main.post(tick)
-        return 1
+        return 1+hooks
     }
     private fun refresh() {
         val ctx=HostApplication.get() ?: return
@@ -80,26 +90,31 @@ internal object HomeLockWallpaper {
         val wm=WallpaperManager.getInstance(ctx)
         val id=runCatching { wm.getWallpaperId(WallpaperManager.FLAG_LOCK) }.getOrDefault(-1)
         if(id!=observedId) {
-            observedId=id;previewFrame=null;previewUser=-1;lastId=Int.MIN_VALUE;lastAt=-100000L
+            observedId=id;previewFrame=null;previewUser=-1;previewIsSurface=false;lastId=Int.MIN_VALUE;lastAt=-100000L
             // Discard stale bridge content when the selected wallpaper changes.
             worker.execute { runCatching {ctx.contentResolver.call(PrefsContract.BASE_URI,"publish_cover_wallpaper",null,null)} }
         }
         val now=SystemClock.uptimeMillis()
+        // Keep a frozen wallpaper-only surface image after unlocking.
+        // Do not replace it with a different static crop on a periodic tick.
+        if(!locked && previewIsSurface && previewUser==who && previewFrame!=null && lastId==id)return
         if(!justLocked && id==lastId && now-lastAt<10000L) return
-        if(now-lastAt<1500L) return
+        if(!justLocked && now-lastAt<1000L) return
         lastAt=now
         // Prefer verified current lock-wallpaper surface. The static source
         // is wallpaper pixels only; no system window is ever drawn here.
         if(locked) {
-            WallpaperSurfaceSource.recentBitmap()?.let { bitmap -> publish(ctx,bitmap,id,who);return }
+            WallpaperSurfaceSource.recentBitmap()?.let { bitmap -> publish(ctx,bitmap,id,who,surface=true);return }
             WallpaperSurfaceSource.request(80L) { bitmap ->
                 if(enabled() && ActivityManager::class.java.callStatic("getCurrentUser")==who && !busy)
-                    publish(ctx,bitmap,id,who)
+                    publish(ctx,bitmap,id,who,surface=true)
             }
             // Do not mark busy with a competing file decode before the
             // asynchronous PixelCopy callback can deliver the lock surface.
-            val cached=if(LockWallpaperTracker.sourceUser==who && LockWallpaperTracker.sourceWallpaperId==id) LockWallpaperTracker.source else null
-            if(cached==null) return
+            // Let the asynchronous wallpaper-only surface request finish.
+            // If no eligible surface exists, the regular file fallback below
+            // is still available on the next unlocked tick.
+            return
         }
         val cached=if(LockWallpaperTracker.sourceUser==who && LockWallpaperTracker.sourceWallpaperId==id) LockWallpaperTracker.source else null
         if(cached!=null && !cached.isRecycled) {
@@ -135,7 +150,7 @@ internal object HomeLockWallpaper {
         }
     }
     private fun publish(ctx:android.content.Context,bitmap:Bitmap,id:Int,who:Int,
-        placement:RectF?=null,zoom:Float=1f) {
+        placement:RectF?=null,zoom:Float=1f,surface:Boolean=false) {
         if(busy || bitmap.isRecycled || !enabled() || observedId!=id) return
         val bounds=ctx.getSystemService(WindowManager::class.java)?.maximumWindowMetrics?.bounds ?: return
         if(bounds.width()<=0 || bounds.height()<=0) return
@@ -164,7 +179,7 @@ internal object HomeLockWallpaper {
             bitmap.copy(Bitmap.Config.ARGB_8888,false) ?: return else bitmap
         try {canvas.drawBitmap(software,null,dest,Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))}
         finally {if(software!==bitmap)software.recycle()}
-        previewFrame=copy;previewUser=who
+        previewFrame=copy;previewUser=who;previewIsSurface=surface
         busy=true
         val token=epoch
         worker.execute {

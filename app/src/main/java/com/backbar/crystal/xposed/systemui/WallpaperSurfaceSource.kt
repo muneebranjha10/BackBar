@@ -149,7 +149,7 @@ internal object WallpaperSurfaceSource {
         if (!surface.isValid) return
         val rect = holder.surfaceFrame
         if (rect.width() <= 0 || rect.height() <= 0) return
-        val maxEdge = if (intervalMs < 80L) 640f else 720f
+        val maxEdge = if (intervalMs < 80L) 640f else 1080f
         val scale = minOf(1f, maxEdge / maxOf(rect.width(), rect.height()))
         val w = (rect.width() * scale).roundToInt().coerceAtLeast(1)
         val h = (rect.height() * scale).roundToInt().coerceAtLeast(1)

@@ -92,6 +92,7 @@ class PrefsProvider : ContentProvider() {
                 clockFrame = Bundle().apply {
                     putByteArray("png",png)
                     putLong("minute",minute)
+                    putLong("revision",android.os.SystemClock.elapsedRealtimeNanos())
                     putFloatArray("rect",rect)
                 }
                 return Bundle().apply { putBoolean("ok",true) }

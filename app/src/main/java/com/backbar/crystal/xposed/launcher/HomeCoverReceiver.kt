@@ -50,6 +50,7 @@ internal object HomeCoverReceiver {
     @Volatile private var systemUid=-1
     private var lastRegister=-10000L
     private val accepted=AtomicLong(-1L)
+    fun cancelGesture() {accepted.set(-1L)}
     private val receiver=object:Binder() {
         override fun onTransact(code:Int,data:Parcel,reply:Parcel?,flags:Int):Boolean {
             if(code !in START..ACK) return super.onTransact(code,data,reply,flags)
@@ -88,7 +89,7 @@ internal object HomeCoverReceiver {
                     if(ok) {
                         ready=false
                         main.post { LauncherCoverSheet.remoteStart(id,delta) }
-                        main.postDelayed({accepted.compareAndSet(id,-1L)},10000L)
+                        // Launcher owns the idle watchdog and clears this token on cancellation.
                     }
                     reply?.writeNoException()
                     reply?.writeInt(if(ok)1 else 0)

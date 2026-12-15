@@ -101,7 +101,7 @@ internal fun CoverClockEditor(settings:GlassSettings,viewModel:SettingsViewModel
     GlassContainer(RoundedCornerShape(20.dp),Modifier.fillMaxWidth(),exportForControls=false) {
         Column(Modifier.fillMaxWidth().padding(13.dp),horizontalAlignment=Alignment.CenterHorizontally) {
             Text("Home cover clock",color=Color.White,fontSize=17.sp)
-            Text("Design your own live clock or use Samsung's native clock.",color=Color(0xFFA6A8B1),fontSize=12.sp)
+            Text("Default: your Samsung lock-screen clock. Custom clocks are optional.",color=Color(0xFFA6A8B1),fontSize=12.sp)
             if(design.custom) {
                 Canvas(Modifier.padding(vertical=12.dp).width(150.dp).aspectRatio(.46f)
                     .background(Color(0xFF182538),RoundedCornerShape(18.dp))) {
@@ -109,7 +109,7 @@ internal fun CoverClockEditor(settings:GlassSettings,viewModel:SettingsViewModel
                 }
                 Text("Live preview",color=Color(0xFFA6A8B1),fontSize=12.sp)
             }
-            val styles=listOf("Native","Thin","Bold","Serif","Stacked","Mono","Imported")
+            val styles=listOf("Lock-screen default","Thin","Bold","Serif","Stacked","Mono","Imported")
             for(pair in styles.withIndex().chunked(2)) Row(Modifier.fillMaxWidth()) {
                 for((index,label) in pair) TextButton(
                     enabled=index!=6 || pack!=null,
@@ -130,7 +130,7 @@ internal fun CoverClockEditor(settings:GlassSettings,viewModel:SettingsViewModel
                     try {
                         withContext(Dispatchers.IO) { CoverClockPack.remove(context) }
                         pack=null
-                        if(design.style==6) viewModel.onLevelChange(GlassLevel.COVER_CLOCK_STYLE,1f)
+                        if(design.style==6) viewModel.onLevelChange(GlassLevel.COVER_CLOCK_STYLE,0f)
                     } finally { importing=false }
                 }
             }) {Text("Remove imported clock")}
