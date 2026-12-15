@@ -85,6 +85,7 @@ internal object LauncherCoverSheet {
     private var dragging = false
     private var ownedStream = false
     private var receivingDown = false
+    private var abortedCoverDrag = false
     private var workspaceClass: Class<*>? = null
     private var remoteGesture = -1L
     private var remoteStartFraction = 0f
@@ -242,7 +243,14 @@ internal object LauncherCoverSheet {
                     pointer = e.getPointerId(0)
                     dragging = ownedStream
                     candidate = ownedStream
-                    if (ownedStream) return@intercept true
+                    abortedCoverDrag=false
+                    if (ownedStream) {
+                        val root=a.window.decorView
+                        root.getLocationOnScreen(rootXY)
+                        if(cover?.isHandleTouch(e.rawX-rootXY[0],e.rawY-rootXY[1])==true)
+                            Log.i(TAG,"Cover handle finger drag started")
+                        return@intercept true
+                    }
                     workspace = null
                     receivingDown = true
                     val result = try { chain.proceed() } finally { receivingDown = false }
@@ -268,8 +276,13 @@ internal object LauncherCoverSheet {
                     result
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if(abortedCoverDrag && ownedStream) return@intercept true
                     if (e.pointerCount != 1 || e.getPointerId(0) != pointer) {
-                        if (ownedStream) { closeAnimated(); return@intercept true }
+                        if (ownedStream) {
+                            abortedCoverDrag=true
+                            settle(CoverSheetMotion.cancelTarget(initial))
+                            return@intercept true
+                        }
                         candidate = false
                         return@intercept chain.proceed()
                     }
@@ -308,8 +321,11 @@ internal object LauncherCoverSheet {
                     true
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
-                    if (ownedStream) { closeAnimated(); true }
-                    else { candidate = false; chain.proceed() }
+                    if (ownedStream) {
+                        abortedCoverDrag=true
+                        settle(CoverSheetMotion.cancelTarget(initial))
+                        true
+                    } else { candidate = false; chain.proceed() }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (!ownedStream) {
@@ -321,9 +337,19 @@ internal object LauncherCoverSheet {
                     tracker?.addMovement(e)
                     tracker?.computeCurrentVelocity(1000)
                     val velocity = tracker?.yVelocity ?: 0f
+                    // Apply the final finger coordinate before settling. A
+                    // cancellation (including Android taking a system gesture)
+                    // restores the starting endpoint instead of auto-closing.
+                    if(!abortedCoverDrag && e.actionMasked==MotionEvent.ACTION_UP &&
+                        e.pointerCount==1 && e.getPointerId(0)==pointer) {
+                        val last=CoverSheetMotion.progress(initial,e.rawY-downY,a.window.decorView.height.toFloat())
+                        moveCover(last,CoverSheetMotion.dragWallpaperAlpha(initial,initialWallpaperAlpha,last))
+                    }
                     val f = cover?.fraction ?: 0f
-                    val target = if (e.actionMasked == MotionEvent.ACTION_CANCEL) 0f
+                    val target = if (abortedCoverDrag || e.actionMasked == MotionEvent.ACTION_CANCEL)
+                        CoverSheetMotion.cancelTarget(initial)
                         else CoverSheetMotion.target(f,velocity,a.resources.displayMetrics.density)
+                    abortedCoverDrag=false
                     dragging = false
                     candidate = false
                     ownedStream = false
@@ -376,7 +402,7 @@ internal object LauncherCoverSheet {
             }
             hasHome(root)
         }.getOrDefault(false)
-        HomeCoverReceiver.ready=ready && remoteGesture<0L
+        HomeCoverReceiver.ready=ready && remoteGesture<0L && cover==null
     }
 
     // Receive only visual gesture progress from the verified SystemUI status
@@ -642,7 +668,7 @@ internal object LauncherCoverSheet {
         removeCover()
         recycleTracker()
         workspace = null
-        candidate = false; dragging = false; ownedStream = false; receivingDown = false
+        candidate = false; dragging = false; ownedStream = false; receivingDown = false; abortedCoverDrag=false
         wallpaperEpoch++
         // Launcher lifecycle/focus changes are not wallpaper changes.
         // Keep same-user in-memory assets across focus loss, but discard
@@ -679,7 +705,19 @@ internal object LauncherCoverSheet {
         private val outsideGlass = Path()
         private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val pillBox = PillGeometry.calculateKeyguard(w,w,h)
+        private fun coverPillBox(): PillGeometry.Box? {
+            val root=owner.get() ?: return null
+            val reserved=root.rootWindowInsets?.getInsets(
+                WindowInsets.Type.systemGestures() or WindowInsets.Type.mandatorySystemGestures() or
+                    WindowInsets.Type.navigationBars())?.bottom ?: (32f*d).roundToInt()
+            return PillGeometry.calculateCoverHandle(w,w,h,reserved,d)
+        }
+        fun isHandleTouch(x:Float,y:Float):Boolean {
+            val box=coverPillBox() ?: return false
+            val shift=(fraction-1f)*h
+            return x>=box.left-16f*d && x<=box.right+16f*d &&
+                y>=box.top+shift-24f*d && y<=box.bottom+shift+8f*d
+        }
         private val showPill = ModulePrefs.boolean(PrefKeys.IOS_NAV_BAR,false) && runCatching {
             android.provider.Settings.Secure.getInt(root.context.contentResolver,"navigation_mode",-1)!=0
         }.getOrDefault(true)
@@ -739,7 +777,7 @@ internal object LauncherCoverSheet {
         }
         private fun drawMovingPill(canvas:Canvas,shift:Float) {
             if(!showPill) return
-            val box=pillBox ?: return
+            val box=coverPillBox() ?: return
             pillRect.set(box.left,box.top,box.right,box.bottom)
             val useLock=wallpaperAlpha>=.98f && lockFrame!=null
             val texture=if(useLock) lockFrame else frame

@@ -63,4 +63,15 @@ class CoverSheetMotionTest {
         assertEquals(0f,CoverSheetMotion.settleWallpaperAlpha(1f,0f,.65f),.0001f)
         assertEquals(1f,CoverSheetMotion.edgeOpacity(.5f,0f),.0001f)
     }
+    @Test fun coverHandleAvoidsReservedNavigationRegion() {
+        val p=com.backbar.crystal.xposed.navbar.PillGeometry.calculateCoverHandle(1080,1080,2400,96,3f)!!
+        assertEquals(2280f,p.bottom,.001f)
+        val original=com.backbar.crystal.xposed.navbar.PillGeometry.calculateKeyguard(1080,1080,2400)!!
+        assertEquals(original.right-original.left,p.right-p.left,0f)
+        assertEquals(original.bottom-original.top,p.bottom-p.top,0f)
+    }
+    @Test fun interruptedSwipeReturnsToStartingEndpoint() {
+        assertEquals(1f,CoverSheetMotion.cancelTarget(1f),0f)
+        assertEquals(0f,CoverSheetMotion.cancelTarget(0f),0f)
+    }
 }

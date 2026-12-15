@@ -59,6 +59,10 @@ internal object CoverSheetMotion {
         val x=value.coerceIn(0f,1f)
         return x*x*(3f-2f*x)
     }
+    // An interrupted finger drag returns to its starting stable endpoint,
+    // rather than unexpectedly dismissing the cover.
+    fun cancelTarget(start:Float):Float = if(start.isFinite() && start>=.5f) 1f else 0f
+
     fun target(progress: Float, velocity: Float, density: Float): Float {
         if (!progress.isFinite() || !velocity.isFinite() || density <= 0f) return 0f
         return if (velocity > 650f*density) 1f else if (velocity < -650f*density) 0f
