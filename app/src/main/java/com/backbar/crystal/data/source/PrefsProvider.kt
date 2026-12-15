@@ -13,11 +13,33 @@ import java.io.FileNotFoundException
 
 class PrefsProvider : ContentProvider() {
     @Volatile private var clockFrame: Bundle? = null
+    @Volatile private var coverReceiver: android.os.IBinder? = null
     @Volatile private var coverWallpaper: Bundle? = null
 
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (method == "register_cover_receiver" || method == "get_cover_receiver") {
+            val ctx = context ?: return null
+            val uid = Binder.getCallingUid()
+            val expected = if (method == "register_cover_receiver") "com.sec.android.app.launcher" else "com.android.systemui"
+            if (UserHandle.getUserHandleForUid(uid) != Process.myUserHandle() ||
+                callingPackage != expected ||
+                ctx.packageManager.getPackagesForUid(uid)?.contains(expected) != true)
+                throw SecurityException("Home cover gesture bridge caller not permitted")
+            val prefs=PrefsStorage.of(ctx)
+            if (!prefs.getBoolean(PrefKeys.ENABLED,PrefKeys.DEFAULT_ENABLED) ||
+                !prefs.getBoolean(PrefKeys.HOME_COVER_GLASS,false)) {
+                coverReceiver=null
+                return null
+            }
+            if (method == "register_cover_receiver") {
+                coverReceiver=extras?.getBinder("receiver")
+                return Bundle().apply { putBoolean("ok",true) }
+            }
+            val receiver=coverReceiver?.takeIf { it.isBinderAlive } ?: return null
+            return Bundle().apply { putBinder("receiver",receiver) }
+        }
         if (method == "publish_cover_wallpaper" || method == "read_cover_wallpaper") {
             val ctx = context ?: return null
             val uid = Binder.getCallingUid()

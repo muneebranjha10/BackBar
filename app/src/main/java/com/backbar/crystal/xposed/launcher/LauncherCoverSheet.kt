@@ -81,6 +81,13 @@ internal object LauncherCoverSheet {
     private var dragging = false
     private var ownedStream = false
     private var receivingDown = false
+    private var workspaceClass: Class<*>? = null
+    private var remoteGesture = -1L
+    private var remoteStartFraction = 0f
+    private var remoteLast = 0L
+    private val remoteTimeout = Runnable {
+        if(remoteGesture>=0L) { remoteGesture=-1L; settle(0f); updateRemoteReady() }
+    }
     private var revealPrepared = false
     private var fullyOpened = false
     private var lastDecision = ""
@@ -107,6 +114,8 @@ internal object LauncherCoverSheet {
             if (!enabled()) return
             requestClock(a)
             requestLockWallpaper(a)
+            updateRemoteReady()
+            HomeCoverReceiver.register(a)
             main.postDelayed(this,1000L)
         }
     }
@@ -166,6 +175,8 @@ internal object LauncherCoverSheet {
         main.removeCallbacks(refreshClock)
         requestClock(a)
         requestLockWallpaper(a)
+        updateRemoteReady()
+        HomeCoverReceiver.register(a)
         main.postDelayed(refreshClock,1000L)
     }
     private val back = OnBackInvokedCallback { closeAnimated() }
@@ -181,6 +192,8 @@ internal object LauncherCoverSheet {
         val workspaceType = HookEnv.findClass(WORKSPACE) ?: run {
             Log.i(TAG,"Workspace class unavailable"); return
         }
+        workspaceClass = workspaceType
+        HomeCoverReceiver.install()
         val dispatch = type.findMethod("dispatchTouchEvent") {
             it.parameterTypes.contentEquals(arrayOf(MotionEvent::class.java))
         } ?: run { Log.i(TAG,"Launcher touch dispatch unavailable"); return }
@@ -208,7 +221,8 @@ internal object LauncherCoverSheet {
             }
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    if (host?.get() !== a) { clear(); host = WeakReference(a) }
+                    if (host?.get() !== a) { clear(); host = WeakReference(a); startClock(a) }
+                    if(remoteGesture>=0L) return@intercept true
                     ownedStream = cover != null
                     cancelAnimator()
                     recycleTracker()
@@ -313,7 +327,14 @@ internal object LauncherCoverSheet {
         for (name in listOf("onPause","onDestroy","onConfigurationChanged"))
             type.hookAllAfter(name) { chain,_ -> if (host?.get() === chain.thisObject) clear() }
         type.hookAllAfter("onWindowFocusChanged") { chain,_ ->
-            if (host?.get() === chain.thisObject && chain.args.firstOrNull() == false) clear()
+            val a=chain.thisObject as? Activity ?: return@hookAllAfter
+            if(chain.args.firstOrNull()==false) {
+                if(host?.get()===a) clear()
+            } else if(enabled()) {
+                if(host?.get()!==a) { clear();host=WeakReference(a);loadWallpaper(a) }
+                startClock(a)
+                updateRemoteReady()
+            }
         }
         type.hookAllAfter("onResume") { chain,_ ->
             val a = chain.thisObject as? Activity ?: return@hookAllAfter
@@ -330,6 +351,60 @@ internal object LauncherCoverSheet {
             }
         }
         Log.i(TAG,"Installed launcher dispatch=${handle != null}, workspace hooks=$workspaceHooks")
+    }
+
+    private fun updateRemoteReady() {
+        val a=host?.get()
+        val type=workspaceClass
+        val ready=enabled() && a!=null && type!=null && eligible(a) && runCatching {
+            val root=a.window.decorView
+            fun hasHome(v:View):Boolean {
+                if(!v.isShown || v.width<=0 || v.height<=0) return false
+                if(type.isInstance(v) && normalHome(v)) return true
+                if(v is ViewGroup) for(i in 0 until v.childCount) if(hasHome(v.getChildAt(i))) return true
+                return false
+            }
+            hasHome(root)
+        }.getOrDefault(false)
+        HomeCoverReceiver.ready=ready && remoteGesture<0L
+    }
+
+    // Receive only visual gesture progress from the verified SystemUI status
+    // bar. No MotionEvent injection, keyguard state changes or unlock calls.
+    fun remoteStart(id:Long,delta:Float) {
+        val a=host?.get() ?: return
+        if(!enabled() || !eligible(a) || remoteGesture>=0L) return
+        if(!Guard.run("$TAG.remoteAttach",false) { attach(a) }) {
+            report("Status-bar cover attach failed")
+            return
+        }
+        cancelAnimator()
+        remoteGesture=id
+        remoteStartFraction=cover?.fraction ?: 0f
+        HomeCoverReceiver.ready=false
+        remoteMove(id,delta)
+        Log.i(TAG,"Status-bar gesture opened launcher cover")
+    }
+    fun remoteMove(id:Long,delta:Float) {
+        if(remoteGesture!=id || !delta.isFinite()) return
+        val a=host?.get() ?: return
+        if(!enabled() || !eligible(a)) { clear();return }
+        remoteLast=android.os.SystemClock.uptimeMillis()
+        main.removeCallbacks(remoteTimeout)
+        main.postDelayed(remoteTimeout,5000L)
+        moveCover(CoverSheetMotion.progress(remoteStartFraction,delta,a.window.decorView.height.toFloat()))
+    }
+    fun remoteEnd(id:Long,delta:Float,velocity:Float,cancel:Boolean) {
+        if(remoteGesture!=id) return
+        remoteMove(id,delta)
+        if(remoteGesture!=id) return
+        remoteGesture=-1L
+        main.removeCallbacks(remoteTimeout)
+        val a=host?.get() ?: return
+        val target=if(cancel) 0f else CoverSheetMotion.target(cover?.fraction ?: 0f,velocity,a.resources.displayMetrics.density)
+        settle(target)
+        updateRemoteReady()
+        Log.i(TAG,"Status-bar cover settled target=$target")
     }
 
     /** Accept only an explicit HOME screen state, never guess from package alone. */
@@ -504,6 +579,9 @@ internal object LauncherCoverSheet {
         backRegistered = false
     }
     private fun clear() {
+        HomeCoverReceiver.ready=false
+        remoteGesture=-1L
+        main.removeCallbacks(remoteTimeout)
         cancelAnimator()
         removeCover()
         recycleTracker()
