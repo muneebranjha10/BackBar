@@ -54,6 +54,7 @@ android {
         // uses its temporary test certificate when no release key is present.
         create("beta") {
             isDebuggable = false
+            optimization { enable = false }
             signingConfig = releaseSigning
             matchingFallbacks += listOf("release")
         }

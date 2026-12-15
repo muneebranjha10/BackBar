@@ -41,11 +41,11 @@ jobs:
           java-version: '21'
           cache: gradle
       - name: Android lint, regression tests and beta APK
-        run: bash gradlew :app:testBetaUnitTest :app:lintBeta :app:assembleBeta --stacktrace
+        run: bash gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleBeta --continue --stacktrace
       - name: Report Android lint findings
         if: always()
         run: |
-          report=app/build/reports/lint-results-beta.txt
+          report=app/build/reports/lint-results-debug.txt
           if [ -f "$report" ]; then
             grep -E '(Warning|Error): .*\[[a-zA-Z0-9_]+\]$' "$report" || true
             tail -1 "$report"
