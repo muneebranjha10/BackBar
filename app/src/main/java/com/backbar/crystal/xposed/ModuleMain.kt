@@ -90,9 +90,13 @@ class ModuleMain : XposedModule() {
                 if (processName != null && processName != param.packageName) return
                 if (!LauncherPopupGlass.claim()) return
                 HookEnv.init(this, param.classLoader)
-                LauncherPopupGlass.start(param.applicationInfo)
-                FluidUnlock.install()
-                LauncherCoverSheet.install()
+                ModulePrefs.init(this, param.applicationInfo?.deviceProtectedDataDir)
+                runCatching { LauncherCoverSheet.install() }
+                    .onFailure { HookEnv.log("LauncherCoverSheet install failed", it) }
+                runCatching { FluidUnlock.install() }
+                    .onFailure { HookEnv.log("FluidUnlock install failed", it) }
+                runCatching { LauncherPopupGlass.start() }
+                    .onFailure { HookEnv.log("LauncherPopupGlass install failed", it) }
                 SearchBarGlass.install()
                 NativeCrystalSwitch.install(discoverSettingsViews = true, useOriginalCompose = false) {
                     ModulePrefs.boolean(PrefKeys.ENABLED, false) &&

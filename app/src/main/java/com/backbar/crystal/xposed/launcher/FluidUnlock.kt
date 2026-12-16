@@ -177,11 +177,8 @@ internal object FluidUnlock {
         runningRoot = WeakReference(root)
         coverReveal = forCover
         val cell = HookEnv.findClass(CELL)
-        if (cell == null) {
-            HookEnv.log("$TAG: CellLayout not found; native animation retained")
-            finish()
-            return false
-        }
+        // Dock, page indicators and visible CellLayout subclasses can still
+        // be animated on builds which moved the original CellLayout class.
         val targets = ArrayList<View>()
         val dock = LinkedHashSet<View>()
         findDock(root, root, dock)
@@ -278,7 +275,7 @@ internal object FluidUnlock {
         if (v is ViewGroup) for (i in 0 until v.childCount) findDock(v.getChildAt(i),root,output)
     }
 
-    private fun collect(v: View, cell: Class<*>, output: MutableList<View>, dock: Set<View>) {
+    private fun collect(v: View, cell: Class<*>?, output: MutableList<View>, dock: Set<View>) {
         if (v.visibility != View.VISIBLE || v.width <= 0 || v.height <= 0 ||
             output.size >= 96 || v in dock) return
         val name = v.javaClass.name
@@ -287,7 +284,9 @@ internal object FluidUnlock {
             output.add(v)
             return
         }
-        if (v is ViewGroup && cell.isInstance(v)) {
+        if (v is ViewGroup && (cell?.isInstance(v) == true ||
+                (v.javaClass.simpleName.endsWith("CellLayout") &&
+                    (name.startsWith("com.honeyspace.") || name.startsWith("com.sec.android.app.launcher."))))) {
             for (i in 0 until v.childCount) {
                 val child = v.getChildAt(i)
                 if (child.visibility == View.VISIBLE && child.width > 0 && child.height > 0 &&
@@ -307,7 +306,7 @@ internal object FluidUnlock {
                 matrix.setTranslate(0f, view.height * (if(coverReveal) .65f else 3f) * (1f-d))
                 view.transitionAlpha = item.alpha * (d*2.5f).coerceIn(0f,1f)
             } else {
-                val scale = if(coverReveal) (1f+.22f*(1f-p)).coerceIn(.98f,1.22f) else FluidUnlockMotion.scale(p)
+                val scale = if(coverReveal) (1f+.48f*(1f-p)).coerceIn(.96f,1.48f) else FluidUnlockMotion.scale(p)
                 matrix.setScale(scale, scale, item.anchorX, item.anchorY)
                 view.transitionAlpha = item.alpha * FluidUnlockMotion.alpha(p)
             }

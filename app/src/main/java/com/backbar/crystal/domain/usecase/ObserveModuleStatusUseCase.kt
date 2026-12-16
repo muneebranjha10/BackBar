@@ -22,7 +22,8 @@ class ObserveModuleStatusUseCase(private val repository: StatusRepository) {
             pinHooks = count("PinKeyMotion"),
             pinMotionEnabled = current?.pinMotionEnabled == true,
             pinKeypadDrawn = current?.pinKeypadDrawn == true,
-            stackHooks = count("LockNotificationStack")?.let { minOf(it, count("IosNotificationCards") ?: 0) }
+            stackHooks = count("LockNotificationStack"),
+            homeSlideHooks = count("HomeCoverStatusBarRoute")
         )
     }
 }

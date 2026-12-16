@@ -53,7 +53,6 @@ import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.field
 import com.backbar.crystal.xposed.hook.findMethod
-import com.backbar.crystal.xposed.hook.hookAllAfter
 import com.backbar.crystal.xposed.hook.hookAllBefore
 import com.backbar.crystal.xposed.hook.intercept
 import com.backbar.crystal.xposed.hook.proceedWithArgs
@@ -76,6 +75,8 @@ internal object LauncherCoverSheet {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private var host: WeakReference<Activity>? = null
+    private var resumed: WeakReference<Activity>? = null
+    private var cachedHome: WeakReference<View>? = null
     private var workspace: WeakReference<View>? = null
     private var cover: Cover? = null
     private var animator: ValueAnimator? = null
@@ -101,6 +102,7 @@ internal object LauncherCoverSheet {
     }
     private var revealPrepared = false
     private var hidePrepared = false
+    private var poseAttempted = false
     private var capturingBackdrop = false
     private var lastBackdropAt = -10000L
     private var fullyOpened = false
@@ -127,6 +129,7 @@ internal object LauncherCoverSheet {
     private var clockGeneration = 0
     private var clockAttempt = -10000L
     private val clockWorker = Executors.newSingleThreadExecutor()
+    private val stackWorker = Executors.newSingleThreadExecutor()
     private val refreshClock = object : Runnable {
         override fun run() {
             val a = host?.get() ?: return
@@ -135,9 +138,9 @@ internal object LauncherCoverSheet {
                 val current = cover
                 if (current != null) {
                     if (!eligible(a)) { clear(); return@run }
+                    current.stack.refresh()
                     requestClock(a)
                     requestImportedClock(a)
-                    current.stack.refresh()
                     current.invalidateSelf()
                     a.window.decorView.postInvalidateOnAnimation()
                     requestLockWallpaper(a)
@@ -248,12 +251,14 @@ internal object LauncherCoverSheet {
     }
     private fun startClock(a: Activity) {
         main.removeCallbacks(refreshClock)
-        requestClock(a)
-        requestImportedClock(a)
-        requestLockWallpaper(a)
+        main.postDelayed(refreshClock,1000L)
         updateRemoteReady()
         HomeCoverReceiver.register(a)
-        main.postDelayed(refreshClock,1000L)
+        Guard.run("$TAG.assets", Unit) {
+            requestClock(a)
+            requestImportedClock(a)
+            requestLockWallpaper(a)
+        }
     }
     private val back = OnBackInvokedCallback { closeAnimated() }
     private var backRegistered = false
@@ -265,7 +270,12 @@ internal object LauncherCoverSheet {
         ModulePrefs.boolean(PrefKeys.STACK_NOTIFICATIONS, false)
 
     private fun showNotifications(a: Activity) {
-        closeAnimated()
+        settle(0f) {
+            if (host?.get() === a && eligible(a)) openPanel(a)
+        }
+    }
+
+    private fun openPanel(a: Activity) {
         runCatching {
             val service = a.getSystemService("statusbar") ?: error("No status bar")
             val open = service.javaClass.findMethod("expandNotificationsPanel") { it.parameterCount == 0 }
@@ -278,12 +288,11 @@ internal object LauncherCoverSheet {
     }
 
     fun install() {
-        val type = HookEnv.findClass(ACTIVITY) ?: run {
-            Log.i(TAG,"Launcher activity class unavailable"); return
-        }
-        val workspaceType = HookEnv.findClass(WORKSPACE) ?: run {
-            Log.i(TAG,"Workspace class unavailable"); return
-        }
+        val type = HookEnv.findClass(ACTIVITY) ?: Activity::class.java
+        val workspaceType = HookEnv.findClass(WORKSPACE)
+        fun launcher(a: Activity): Boolean =
+            a.packageName == "com.sec.android.app.launcher" && type.isInstance(a) &&
+                (type != Activity::class.java || a.intent?.hasCategory(android.content.Intent.CATEGORY_HOME) == true)
         workspaceClass = workspaceType
         HomeCoverReceiver.install()
         val dispatch = type.findMethod("dispatchTouchEvent") {
@@ -297,7 +306,7 @@ internal object LauncherCoverSheet {
         }
         val handle = dispatch.intercept { chain ->
             val a = chain.thisObject as? Activity ?: return@intercept chain.proceed()
-            if (!type.isInstance(a) || a.packageName != "com.sec.android.app.launcher")
+            if (!launcher(a))
                 return@intercept chain.proceed()
             val e = chain.args.firstOrNull() as? MotionEvent ?: return@intercept chain.proceed()
             if (Looper.myLooper() != Looper.getMainLooper()) return@intercept chain.proceed()
@@ -373,7 +382,11 @@ internal object LauncherCoverSheet {
                         candidate = false
                         return@intercept chain.proceed()
                     }
-                    if (stackTouch) return@intercept true
+                    if (stackTouch) {
+                        if (cover?.stack?.dismisses(e.rawX - downX, e.rawY - downY) != true)
+                            return@intercept true
+                        stackTouch = false
+                    }
                     if (!candidate && !ownedStream) return@intercept chain.proceed()
                     tracker?.addMovement(e)
                     val dx = e.rawX-downX
@@ -423,6 +436,8 @@ internal object LauncherCoverSheet {
                         recycleTracker()
                         return@intercept chain.proceed()
                     }
+                    if (stackTouch && e.actionMasked == MotionEvent.ACTION_UP &&
+                        cover?.stack?.dismisses(e.rawX - downX, e.rawY - downY) == true) stackTouch = false
                     if (stackTouch) {
                         stackTouch = false
                         dragging = false
@@ -451,7 +466,8 @@ internal object LauncherCoverSheet {
                     val f = cover?.fraction ?: 0f
                     val target = if (abortedCoverDrag || e.actionMasked == MotionEvent.ACTION_CANCEL)
                         CoverSheetMotion.cancelTarget(initial)
-                        else CoverSheetMotion.target(f,velocity,a.resources.displayMetrics.density)
+                        else CoverSheetMotion.releaseTarget(initial, f, velocity,
+                            a.window.decorView.height.toFloat(), a.resources.displayMetrics.density)
                     abortedCoverDrag=false
                     dragging = false
                     candidate = false
@@ -463,29 +479,43 @@ internal object LauncherCoverSheet {
                 else -> if (ownedStream) true else chain.proceed()
             }
         }
-        for (name in listOf("onPause","onDestroy","onConfigurationChanged"))
-            type.hookAllAfter(name) { chain,_ -> if (host?.get() === chain.thisObject) clear() }
-        type.hookAllAfter("onWindowFocusChanged") { chain,_ ->
-            val a=chain.thisObject as? Activity ?: return@hookAllAfter
-            if(chain.args.firstOrNull()==false) {
-                if(host?.get()===a) clear()
-            } else if(enabled()) {
-                if(host?.get()!==a) { clear();host=WeakReference(a);loadWallpaper(a) }
-                startClock(a)
-                updateRemoteReady()
+        // One UI moves these callbacks between Launcher and its base class.
+        // Resolve inherited implementations too, and only act on the Home activity.
+        fun onHost(name: String, argument: Class<*>? = null, block: (Activity, Any?) -> Unit) {
+            type.findMethod(name) {
+                if (argument == null) it.parameterCount == 0
+                else it.parameterCount == 1 && it.parameterTypes[0] == argument
+            }?.intercept { chain ->
+                val result = chain.proceed()
+                val a = chain.thisObject as? Activity
+                if (a != null && launcher(a)) Guard.run("$TAG.$name", Unit) {
+                    block(a, chain.args.firstOrNull())
+                }
+                result
             }
         }
-        type.hookAllAfter("onResume") { chain,_ ->
-            val a = chain.thisObject as? Activity ?: return@hookAllAfter
-            if (enabled()) {
-                if (host?.get() !== a) { clear(); host = WeakReference(a) }
-                loadWallpaper(a)
-                startClock(a)
-            }
+        for (name in listOf("onPause", "onDestroy")) onHost(name) { a, _ ->
+            if (resumed?.get() === a) resumed = null
+            if (host?.get() === a) clear()
+        }
+        onHost("onConfigurationChanged", android.content.res.Configuration::class.java) { a, _ ->
+            if (host?.get() === a) clear()
+            a.window.decorView.post { if (resumed?.get() === a) activate(a) }
+        }
+        onHost("onWindowFocusChanged", Boolean::class.javaPrimitiveType) { a, focused ->
+            if (focused == true) {
+                resumed = WeakReference(a)
+                activate(a)
+            } else if (host?.get() === a) clear()
+        }
+        onHost("onResume") { a, _ ->
+            resumed = WeakReference(a)
+            activate(a)
         }
         ModulePrefs.addListener { key ->
             main.post {
                 if (!enabled()) clear()
+                else if (host?.get() == null) resumed?.get()?.let { activate(it) }
                 else if(key==null || key.startsWith("cover_clock_")) {
                     cover?.refreshClockDesign()
                     host?.get()?.let { requestImportedClock(it,true) }
@@ -498,32 +528,40 @@ internal object LauncherCoverSheet {
         Log.i(TAG,"Installed launcher dispatch=${handle != null}, workspace hooks=$workspaceHooks")
     }
 
-    private fun updateRemoteReady() {
-        val a=host?.get()
-        val type=workspaceClass
-        if (cover != null || remoteGesture >= 0 || ModulePrefs.boolean(PrefKeys.IOS_NOTIFICATION_CENTER, false)) {
-            HomeCoverReceiver.ready = false
-            return
+    private fun activate(a: Activity) {
+        if (!enabled() || a.isFinishing || a.isDestroyed) return
+        if (host?.get() !== a) {
+            clear()
+            host = WeakReference(a)
+            loadWallpaper(a)
         }
-        val ready=enabled() && a!=null && type!=null && eligible(a) && runCatching {
-            val root=a.window.decorView
-            fun hasHome(v:View):Boolean {
-                if(!v.isShown || v.width<=0 || v.height<=0) return false
-                if(type.isInstance(v) && normalHome(v)) return true
-                if(v is ViewGroup) for(i in 0 until v.childCount) if(hasHome(v.getChildAt(i))) return true
-                return false
-            }
-            hasHome(root)
-        }.getOrDefault(false)
-        HomeCoverReceiver.ready=ready && remoteGesture<0L && cover==null
+        startClock(a)
+        // The first layout can follow resume/focus by a frame.
+        a.window.decorView.postOnAnimation {
+            if (host?.get() === a) Guard.run("$TAG.ready", Unit) { updateRemoteReady() }
+        }
     }
+
+    private fun updateRemoteReady() {
+        val a = host?.get()
+        HomeCoverReceiver.ready = cover == null && remoteGesture < 0L &&
+            enabled() && a != null && eligible(a) && visibleHome(a.window.decorView)
+    }
+
+    private fun visibleHome(root: View): Boolean = runCatching {
+        val cached = cachedHome?.get()
+        if (cached != null && cached.rootView === root && normalHome(cached)) return@runCatching true
+        val found = findHomeAt(root, workspaceClass, null, null)
+        cachedHome = found?.let { WeakReference(it) }
+        found != null
+    }.getOrDefault(false)
 
     // Receive only visual gesture progress from the verified SystemUI status
     // bar. No MotionEvent injection, keyguard state changes or unlock calls.
     fun remoteStart(id:Long,delta:Float) {
         val a=host?.get() ?: run {HomeCoverReceiver.cancelGesture();return}
         if (!enabled() || !eligible(a) || remoteGesture >= 0L || cover != null ||
-            ModulePrefs.boolean(PrefKeys.IOS_NOTIFICATION_CENTER, false)) {
+            !visibleHome(a.window.decorView)) {
             HomeCoverReceiver.cancelGesture()
             return
         }
@@ -558,44 +596,81 @@ internal object LauncherCoverSheet {
         remoteGesture=-1L
         main.removeCallbacks(remoteTimeout)
         val a=host?.get() ?: return
-        val target=if(cancel) 0f else CoverSheetMotion.target(cover?.fraction ?: 0f,velocity,a.resources.displayMetrics.density)
+        val target=if(cancel) 0f else CoverSheetMotion.releaseTarget(remoteStartFraction,
+            cover?.fraction ?: 0f, velocity, a.window.decorView.height.toFloat(), a.resources.displayMetrics.density)
         settle(target,if(cancel) 0f else velocity)
         updateRemoteReady()
         Log.i(TAG,"Status-bar cover settled target=$target")
     }
 
-    /** Accept only an explicit HOME screen state, never guess from package alone. */
+    private fun workspaceView(v: View, type: Class<*>?): Boolean {
+        if (type?.isInstance(v) == true) return true
+        if (v !is ViewGroup || v.width < v.rootView.width * .65f || v.height < v.rootView.height * .35f)
+            return false
+        val name = v.javaClass.simpleName
+        if (name == "WorkspaceContainer" || name == "WorkspaceView" || name == "Workspace") return true
+        if (v.id == View.NO_ID) return false
+        return when (runCatching { v.resources.getResourceEntryName(v.id) }.getOrNull()) {
+            "workspace", "workspace_container", "workspace_view" -> true
+            else -> false
+        }
+    }
+
+    // When a vendor renames the view-model, require a large, unobstructed Home
+    // workspace. An explicit non-Home model state always takes precedence.
     private fun normalHome(v: View): Boolean {
-        if (!v.isShown || !v.isAttachedToWindow || v.display?.displayId != 0) return false
-        // b is the field identified in the supplied launcher version.
-        // If the obfuscated name differs, discover the typed view-model
-        // field instead; no broad invocation on unrelated objects.
+        val root = v.rootView
+        if (!v.isShown || !v.isAttachedToWindow || v.display?.displayId != 0 ||
+            v.alpha < .9f || !v.getGlobalVisibleRect(hitRect) ||
+            hitRect.width() < root.width * .65f || hitRect.height() < root.height * .35f) return false
         val model = v.field("b")?.takeIf { it.javaClass.simpleName.contains("WorkspaceViewModel") }
-            ?: generateSequence(v.javaClass as Class<*>?) { it.superclass }
-                .flatMap { it.declaredFields.asSequence() }
-                .firstOrNull { it.type.simpleName.contains("WorkspaceViewModel") }
-                ?.let { f -> runCatching { f.isAccessible = true; f.get(v) }.getOrNull() }
-            ?: v.field("b") ?: return false
-        val raw = model.call("getCurrentState") ?: return false
-        val state = if (raw.call("getScreenName") != null) raw else raw.call("getValue") ?: raw
-        val screen = state.call("getScreenName")
+            ?: runCatching {
+                generateSequence(v.javaClass as Class<*>?) { it.superclass }
+                    .flatMap { it.declaredFields.asSequence() }
+                    .firstOrNull { it.type.simpleName.contains("WorkspaceViewModel") }
+                    ?.let { it.isAccessible = true; it.get(v) }
+            }.getOrNull()
+        val raw = model.call("getCurrentState")
+        val screen = raw.call("getScreenName") ?: raw.call("getValue").call("getScreenName")
         val name = when (screen) {
             is Enum<*> -> screen.name
             is String -> screen
             else -> null
         }
-        return name.equals("HOME", ignoreCase = true)
+        if (name != null) return name.equals("HOME", ignoreCase = true)
+        if (v.scaleX < .95f || v.scaleY < .95f) return false
+        if (root.findFocus() is android.widget.EditText) return false
+        var child = v
+        while (true) {
+            val group = child.parent as? ViewGroup ?: break
+            if (group.alpha < .9f || group.scaleX < .95f || group.scaleY < .95f) return false
+            for (i in group.indexOfChild(child) + 1 until group.childCount) {
+                val sibling = group.getChildAt(i)
+                if (sibling.visibility != View.VISIBLE || sibling.alpha < .1f ||
+                    sibling.width <= 0 || sibling.height <= 0) continue
+                val label = sibling.javaClass.simpleName
+                if ((label.contains("AllApps") || label.contains("AppsContainer") ||
+                        label.contains("Finder") || label.contains("Overview") ||
+                        label.contains("EditMode") || label.contains("FolderView") ||
+                        label.contains("QuickOption") || label.contains("Popup")) &&
+                    sibling.getGlobalVisibleRect(hitRect)) return false
+            }
+            child = group
+        }
+        return true
     }
 
-    private fun findHomeAt(v: View, workspaceType: Class<*>, x: Float, y: Float): View? {
-        if (!v.isShown || v.width <= 0 || v.height <= 0) return null
-        if (workspaceType.isInstance(v) && normalHome(v)) {
+    private fun findHomeAt(v: View, workspaceType: Class<*>?, x: Float?, y: Float?): View? {
+        if (v !is ViewGroup || v.visibility != View.VISIBLE || v.alpha <= 0f ||
+            v.width <= 0 || v.height <= 0) return null
+        if (workspaceView(v, workspaceType)) {
+            if (!normalHome(v)) return null
+            if (x == null || y == null) return v
             v.getLocationOnScreen(rootXY)
-            if (x >= rootXY[0] && x < rootXY[0]+v.width &&
-                y >= rootXY[1] && y < rootXY[1]+v.height &&
-                v.getGlobalVisibleRect(hitRect) && !hitRect.isEmpty) return v
+            return v.takeIf { x >= rootXY[0] && x < rootXY[0] + v.width &&
+                y >= rootXY[1] && y < rootXY[1] + v.height }
         }
-        if (v is ViewGroup) for (i in v.childCount-1 downTo 0) {
+        for (i in v.childCount-1 downTo 0) {
             findHomeAt(v.getChildAt(i),workspaceType,x,y)?.let { return it }
         }
         return null
@@ -651,7 +726,8 @@ internal object LauncherCoverSheet {
         root.overlay.add(drawable)
         cover = drawable
         HomeCoverReceiver.ready = false
-        drawable.stack.refresh()
+        Guard.run("$TAG.stackLoad", Unit) { drawable.stack.refresh() }
+        poseAttempted = false
         fullyOpened = false
         revealPrepared = false
         hidePrepared = false
@@ -704,15 +780,21 @@ internal object LauncherCoverSheet {
 
     private fun moveCover(f: Float, wallpaperAlpha: Float) {
         val c=cover ?: return
-        // One spatial phase for the wallpaper, icons, and moving sheet.
-        // No frame-zero icon fade or separate zoom/settle timeline.
-        if(c.hasLockWallpaper() && !hidePrepared && !revealPrepared) {
-            host?.get()?.window?.decorView?.let { root ->
-                hidePrepared=Guard.run("$TAG.coverPose",false) { FluidUnlock.beginCoverHide(root) }
+        // Only a fully opened sheet can start the Home arrival. Reversing a
+        // drag scrubs back along the same timeline, including the spring tail.
+        val root = host?.get()?.window?.decorView
+        if (root != null && !poseAttempted && ValueAnimator.areAnimatorsEnabled()) {
+            if (fullyOpened && f < 1f) {
+                poseAttempted = true
+                revealPrepared = Guard.run("$TAG.reveal", false) { FluidUnlock.beginCoverReveal(root) }
+            } else if (!fullyOpened && wallpaperAlpha > 0f) {
+                poseAttempted = true
+                hidePrepared = Guard.run("$TAG.coverPose", false) { FluidUnlock.beginCoverHide(root) }
             }
         }
-        if(hidePrepared || revealPrepared) Guard.run("$TAG.coverPoseFrame",Unit) {
-            FluidUnlock.updateCoverPose(if(c.hasLockWallpaper()) wallpaperAlpha else 0f)
+        Guard.run("$TAG.coverPoseFrame", Unit) {
+            if (revealPrepared) FluidUnlock.updateCoverReveal(f)
+            else if (hidePrepared) FluidUnlock.updateCoverPose(wallpaperAlpha)
         }
         c.move(f,wallpaperAlpha)
         HomeCoverReceiver.publishPill(f>.005f && c.hasMovingPill())
@@ -721,13 +803,14 @@ internal object LauncherCoverSheet {
     fun invalidateCoverPill() { cover?.invalidateSelf();host?.get()?.window?.decorView?.postInvalidateOnAnimation() }
 
     private fun closeAnimated() { settle(0f) }
-    private fun settle(target: Float,velocity:Float=0f) {
+    private fun settle(target: Float, velocity: Float = 0f, afterClose: (() -> Unit)? = null) {
         val c = cover ?: return
         cancelAnimator()
         val startFraction=c.fraction
         val startAlpha=c.wallpaperAlpha
         val distance=target-startFraction
-        val settleDuration=CoverSheetMotion.releaseDuration(distance)
+        val settleDuration = if (abs(distance) < .001f) 0L
+            else CoverSheetMotion.releaseDuration(distance)
         val height=host?.get()?.window?.decorView?.height?.toFloat() ?: 1f
         val anim=ValueAnimator.ofFloat(0f,1f).apply {
             duration=settleDuration
@@ -747,12 +830,17 @@ internal object LauncherCoverSheet {
                 if (animator !== anim) return
                 animator = null
                 if (target == 0f) {
-                    removeCover()
+                    val finishReveal = revealPrepared
+                    removeCover(keepReveal = finishReveal)
+                    if (finishReveal) FluidUnlock.completeCoverReveal()
                     updateRemoteReady()
+                    afterClose?.invoke()
                 } else {
                     c.move(1f,1f)
                     HomeCoverReceiver.publishPill(c.hasMovingPill())
                     fullyOpened = true
+                    poseAttempted = false
+                    Guard.run("$TAG.stackOpen", Unit) { c.stack.refresh() }
                     if (revealPrepared || hidePrepared) FluidUnlock.cancelCoverReveal()
                     revealPrepared = false
                     hidePrepared = false
@@ -787,6 +875,7 @@ internal object LauncherCoverSheet {
         removeCover()
         recycleTracker()
         workspace = null
+        cachedHome = null
         stackTouch = false
         candidate = false; dragging = false; ownedStream = false; receivingDown = false; abortedCoverDrag=false
         wallpaperEpoch++
@@ -811,7 +900,7 @@ internal object LauncherCoverSheet {
 
     private class Cover(root: View,image: Bitmap?,wallpaper: Bitmap?) : Drawable() {
         private val owner = WeakReference(root)
-        val stack = HomeNotificationStack(root, clockWorker, ::stackEnabled) {
+        val stack = HomeNotificationStack(root, stackWorker, ::stackEnabled) {
             invalidateSelf()
             owner.get()?.postInvalidateOnAnimation()
         }
@@ -881,6 +970,11 @@ internal object LauncherCoverSheet {
             shader = LinearGradient(0f,0f,w*.8f,h.toFloat(),
                 wallpaperColors?.primaryColor?.toArgb() ?: 0xFF30384E.toInt(),
                 wallpaperColors?.secondaryColor?.toArgb() ?: 0xFF141926.toInt(),Shader.TileMode.CLAMP)
+        }
+        private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.1f * d
+            color = Color.WHITE
         }
         private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xDFFFFFFF.toInt()
@@ -970,8 +1064,7 @@ internal object LauncherCoverSheet {
             if (capturingBackdrop || fraction <= 0f) return
             updateClock(v)
             val shift = (fraction-1f)*h
-            // The moving contour separates the dimmed exposed Home from
-            // the undimmed interior. Do not tint the entire glass body.
+            // Only the exposed portion of Home receives the outside shadow.
             val dim=CoverSheetMotion.outsideDim(fraction,if(body!=null)wallpaperAlpha else 0f)
             if(dim>0f) {
                 outsideGlass.rewind()
@@ -989,15 +1082,18 @@ internal object LauncherCoverSheet {
                 val inside = canvas.save()
                 try {
                     canvas.clipPath(shape)
-                    // Reveal the actual lock wallpaper continuously with the
-                    // sheet's position; keep Home visible during the clear phase.
-                    // Never substitute an unrelated or synthesized wallpaper.
-                    val alpha=if(body!=null) wallpaperAlpha else 0f
-                    if(alpha<1f) {
-                        paint.shader=null
-                        paint.style=Paint.Style.FILL
-                        paint.color=Color.argb((2f*(1f-alpha)).toInt(),255,255,255)
-                        canvas.drawRect(0f,0f,w.toFloat(),h.toFloat(),paint)
+                    // A translucent gradient keeps the moving sheet visible
+                    // when Samsung withholds a wallpaper image or a lens fails.
+                    val alpha = if (body != null) wallpaperAlpha else 0f
+                    if (alpha < 1f) {
+                        val tint = if (body == null) .26f + .74f * wallpaperAlpha
+                            else (if (frame == null) .26f else .10f) * (1f - alpha)
+                        fallbackBody.alpha = (255f * tint).roundToInt().coerceIn(0, 255)
+                        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), fallbackBody)
+                        if (body == null) {
+                            dimPaint.color = Color.argb((62f * wallpaperAlpha).roundToInt(), 0, 0, 0)
+                            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), dimPaint)
+                        }
                     }
                     if(alpha>0f) {
                         val node=body
@@ -1058,7 +1154,13 @@ internal object LauncherCoverSheet {
                 } finally { canvas.restoreToCount(inside) }
                 val f = frame
                 val opacity = CoverSheetMotion.edgeOpacity(fraction,if(body!=null)wallpaperAlpha else 0f)
-                val drawn=swipeGlass.drawCoverEdge(canvas,f,shift,w,h,opacity)
+                val drawn = Guard.run("$TAG.optics", false) {
+                    swipeGlass.drawCoverEdge(canvas, f, shift, w, h, opacity)
+                }
+                if (!drawn && opacity > 0f) {
+                    edgePaint.alpha = (164f * opacity).roundToInt()
+                    canvas.drawPath(shape, edgePaint)
+                }
                 drawMovingPill(canvas,shift)
                 if (!reported || glassStatus != drawn) {
                     reported = true; glassStatus = drawn

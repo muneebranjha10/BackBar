@@ -33,5 +33,32 @@ internal object StackGeometry {
             .toInt().coerceIn(0, MAX_CARDS)
     }
 
+    data class Slot(val top: Float, val bottom: Float, val foldable: Boolean)
+
+    // In top-to-bottom order, choose one contiguous run. Never cross an
+    // ineligible row, a visual section gap, or an overlapping notification.
+    fun stableRun(slots: List<Slot>, density: Float): IntRange {
+        if (!density.isFinite() || density <= 0f || slots.size < 2) return IntRange.EMPTY
+        var first = 0
+        var best = IntRange.EMPTY
+        var length = 1
+        for ((i, slot) in slots.withIndex()) {
+            if (!slot.top.isFinite() || !slot.bottom.isFinite() || slot.bottom < slot.top)
+                return IntRange.EMPTY
+            if (i > 0) {
+                val gap = slot.top - slots[i-1].bottom
+                if (gap < -1f) return IntRange.EMPTY
+                if (gap > 24f * density) first = i
+            }
+            if (!slot.foldable) first = i + 1
+            val size = i + 1 - first
+            if (size > length && size <= 12) {
+                best = first..i
+                length = size
+            }
+        }
+        return best
+    }
+
     private fun unit(value: Float) = if (value.isFinite()) value.coerceIn(0f, 1f) else 1f
 }

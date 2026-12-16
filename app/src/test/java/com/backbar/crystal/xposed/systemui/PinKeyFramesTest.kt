@@ -102,4 +102,14 @@ class PinKeyFramesTest {
         assertEquals(0f, PinKeyFrames.radius(90, 92, Float.NaN), 0f)
         assertEquals(0f, PinKeyFrames.radius(99, 97, Float.POSITIVE_INFINITY), 0f)
     }
+
+    @Test fun lightTravelsDuringTheSamsungEntranceAndReturnsToRest() {
+        for (native in listOf(true, false)) {
+            assertEquals(0f, PinKeyFrames.entrance(0f, native).light, 0f)
+            val pose = PinKeyFrames.entrance(.33f, native)
+            assertTrue(pose.light in 0.34f..0.38f)
+            assertEquals(pose, PinKeyFrames.contact(pose, true, 0f))
+            assertEquals(0f, PinKeyFrames.entrance(1f, native).light, 0f)
+        }
+    }
 }

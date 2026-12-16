@@ -98,14 +98,14 @@ internal object IosNotificationCards {
         if (!v.isAttachedToWindow || !v.isShown || v.display?.displayId != 0 || v.alpha <= 0f) return
         val row = findRow(v, rowType) ?: return
         if (row.alpha <= 0f || row.field("mDrawingAppearAnimation") == true) return
+        val locked = v.field("mOnKeyguard") == true || row.field("mOnKeyguard") == true
+        if (locked) LockNotificationStack.observe(row)
         val stock = v.field("mBackground") as? Drawable ?: return
         val rect = stock.bounds
         if (!IosNotificationGeometry.visibleBounds(rect.left, rect.top, rect.right, rect.bottom,
                 v.width, v.height, (v.field("mClipTopAmount") as? Number)?.toInt() ?: 0,
                 (v.field("mClipBottomAmount") as? Number)?.toInt() ?: 0)) return
 
-        val locked = v.field("mOnKeyguard") == true || row.field("mOnKeyguard") == true
-        if (locked) LockNotificationStack.observe(row)
         val alpha = ((v.field("mDrawableAlpha") as? Number)?.toInt()?.takeIf { it >= 0 }
             ?: stock.alpha).coerceIn(0, 255)
         val grouped = row.call("isChildInGroup") == true || row.call("isGroupExpanded") == true ||

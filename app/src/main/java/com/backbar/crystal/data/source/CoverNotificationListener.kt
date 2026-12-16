@@ -12,6 +12,8 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.backbar.crystal.xposed.notifications.StackGeometry
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Optional, Android-granted listener for the unlocked Home slide. Callbacks
@@ -21,6 +23,7 @@ class CoverNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         connected = this
         revision.incrementAndGet()
+        connection.value = true
     }
 
     override fun onListenerDisconnected() = disconnect()
@@ -30,7 +33,9 @@ class CoverNotificationListener : NotificationListenerService() {
     }
 
     private fun disconnect() {
-        if (connected === this) connected = null
+        if (connected !== this) return
+        connected = null
+        connection.value = false
         revision.incrementAndGet()
     }
 
@@ -80,6 +85,18 @@ class CoverNotificationListener : NotificationListenerService() {
     companion object {
         @Volatile private var connected: CoverNotificationListener? = null
         private val revision = AtomicLong(SystemClock.elapsedRealtimeNanos())
+        private val connection = MutableStateFlow(false)
+        internal val isConnected = connection.asStateFlow()
+        private val lastRequest = AtomicLong(-30_000L)
+
+        // Only request reconnection to an already granted listener. The
+        // unlocked Home and preference checks run before reaching this path.
+        private fun reconnect(context: Context) {
+            val now = SystemClock.elapsedRealtime()
+            val last = lastRequest.get()
+            if (now - last < 30_000L || !lastRequest.compareAndSet(last, now)) return
+            NotificationListenerService.requestRebind(ComponentName(context, CoverNotificationListener::class.java))
+        }
 
         fun granted(context: Context) = context.getSystemService(NotificationManager::class.java)
             ?.isNotificationListenerAccessGranted(ComponentName(context, CoverNotificationListener::class.java)) == true
@@ -95,8 +112,11 @@ class CoverNotificationListener : NotificationListenerService() {
 
         // Called on the provider's binder thread, never from SystemUI or a draw callback.
         internal fun snapshot(context: Context, previous: Long?): Bundle? = runCatching {
-            val listener = connected ?: return null
             if (!allowed(context)) return null
+            val listener = connected ?: run {
+                reconnect(context)
+                return null
+            }
             val stamp = revision.get()
             if (previous == stamp) return Bundle().apply { putLong("revision", stamp) }
             val data = listener.collect(stamp)

@@ -82,6 +82,22 @@ internal object CoverSheetMotion {
     // rather than unexpectedly dismissing the cover.
     fun cancelTarget(start:Float):Float = if(start.isFinite() && start>=.5f) 1f else 0f
 
+    // A deliberate short pull should commit from either end of a tall phone.
+    // A stationary tap on a fully opened sheet keeps it open.
+    fun releaseTarget(start: Float, end: Float, velocity: Float, height: Float, density: Float): Float {
+        if (!start.isFinite() || !end.isFinite() || !velocity.isFinite() ||
+            !height.isFinite() || height <= 0f || !density.isFinite() || density <= 0f)
+            return cancelTarget(start)
+        if (kotlin.math.abs(velocity) > 650f * density) return target(end, velocity, density)
+        val travel = (end - start) * height
+        val threshold = minOf(88f * density, .15f * height)
+        return when {
+            travel >= threshold -> 1f
+            travel <= -threshold -> 0f
+            else -> cancelTarget(end)
+        }
+    }
+
     fun target(progress: Float, velocity: Float, density: Float): Float {
         if (!progress.isFinite() || !velocity.isFinite() || density <= 0f) return 0f
         return if (velocity > 650f*density) 1f else if (velocity < -650f*density) 0f

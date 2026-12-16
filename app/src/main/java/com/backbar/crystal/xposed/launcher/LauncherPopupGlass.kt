@@ -1,6 +1,5 @@
 package com.backbar.crystal.xposed.launcher
 
-import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -39,8 +38,7 @@ object LauncherPopupGlass {
 
     fun claim() = started.compareAndSet(false, true)
 
-    fun start(info: ApplicationInfo?) {
-        ModulePrefs.init(HookEnv.module, info?.deviceProtectedDataDir)
+    fun start() {
         ModulePrefs.addListener { key ->
             if (key == null || key == PrefKeys.GLOBAL_GLASS_TINT || key == PrefKeys.ENABLED ||
                 key == PrefKeys.LAUNCHER_POPUP) visible.keys.toList().forEach { it.invalidate() }

@@ -33,6 +33,7 @@ internal object LockNotificationStack {
     private var parentType: Class<*>? = null
     private var rowType: Class<*>? = null
     private var session: Session? = null
+    private var lastHost: WeakReference<ViewGroup>? = null
     private var ownedDown = -1L
     private var panelState: Int? = null
     private var bouncerShowing = false
@@ -54,6 +55,16 @@ internal object LockNotificationStack {
         } ?: return 0
         parentType = parent
         rowType = row
+        // Samsung reuses notification background display lists. A stable
+        // row need not get a second onDraw when the keyguard becomes visible.
+        var layoutHooks = 0
+        for (method in listOf("onAttachedToWindow", "onWindowFocusChanged", "onLayout")) {
+            layoutHooks += parent.hookAllAfter(method) { chain, _ ->
+                val group = chain.thisObject as? ViewGroup ?: return@hookAllAfter
+                if (Looper.myLooper() == Looper.getMainLooper()) guarded(Unit) { watch(group) }
+            }
+        }
+        DozeTracker.addListener(::refresh)
         val panel = HookEnv.findClass(PANEL)
         val bouncerHooks = panel.hookAllAfter("setBouncerShowing") { chain, _ ->
             if (Looper.myLooper() != Looper.getMainLooper()) return@hookAllAfter
@@ -67,7 +78,7 @@ internal object LockNotificationStack {
                 }
             }
         }
-        return 1 + bouncerHooks + panel.hookAllAfter("onBarStateChanged") { chain, _ ->
+        return 1 + layoutHooks + bouncerHooks + panel.hookAllAfter("onBarStateChanged") { chain, _ ->
             val state = (chain.args.firstOrNull() as? Number)?.toInt() ?: return@hookAllAfter
             if (Looper.myLooper() == Looper.getMainLooper() && panelState != state) {
                 panelState = state
@@ -92,21 +103,33 @@ internal object LockNotificationStack {
         }
     }
 
+    private fun watch(host: ViewGroup) {
+        if (!host.isAttachedToWindow || host.display?.displayId != 0 ||
+            parentType?.isInstance(host) != true) return
+        if (lastHost?.get() !== host) lastHost = WeakReference(host)
+        if (!enabled() || session?.host?.get() === host || !host.isShown) return
+        reset()
+        session = Session(host).also { it.attach(host) }
+    }
+
     fun observe(row: View) {
-        if (!enabled() || parentType == null) return
+        if (!enabled()) return
         val host = row.parent as? ViewGroup ?: return
-        if (session?.host?.get() === host || parentType?.isInstance(host) != true) return
-        guarded(Unit) {
-            reset()
-            session = Session(host).also { it.attach(host) }
-        }
+        guarded(Unit) { watch(host) }
     }
 
     fun refresh() {
-        if (!enabled()) guarded(Unit) { reset() }
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            android.os.Handler(Looper.getMainLooper()).post { refresh() }
+            return
+        }
+        guarded(Unit) {
+            if (!enabled()) reset() else lastHost?.get()?.let(::watch)
+        }
     }
 
     private fun reset() {
+        ownedDown = -1L
         val old = session
         session = null
         old?.detach()
@@ -114,6 +137,8 @@ internal object LockNotificationStack {
 
     private fun handle(window: View, e: MotionEvent): Boolean {
         if (e.actionMasked != MotionEvent.ACTION_DOWN) {
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL)
+                session?.gestureFinished()
             if (ownedDown < 0 || ownedDown != e.downTime) return false
             if (e.actionMasked == MotionEvent.ACTION_CANCEL || e.actionMasked == MotionEvent.ACTION_UP) ownedDown = -1L
             return true
@@ -144,7 +169,7 @@ internal object LockNotificationStack {
         val bottom = top + height
         val baseClip = view.clipBounds
         var y = baseY
-        var scale = 1f
+        var scale = view.scaleX
         var clip: Rect? = baseClip
 
         fun unchanged() = view.translationY == y && view.scaleX == scale && view.clipBounds == clip &&
@@ -175,6 +200,8 @@ internal object LockNotificationStack {
         private val xy = IntArray(2)
         private val accessibility = group.context.getSystemService(AccessibilityManager::class.java)
         private var expanded = false
+        private var touching = false
+        private val untouched = ArrayList<Row>()
         private var progress = 0f
         private var animation: ValueAnimator? = null
         private var anchor = 0f
@@ -190,7 +217,7 @@ internal object LockNotificationStack {
             schedule(group)
         }
         private fun schedule(group: ViewGroup) {
-            if (scheduled || expanded || rows.isNotEmpty()) return
+            if (scheduled || touching || expanded || rows.isNotEmpty()) return
             scheduled = true
             group.postDelayed(settle, 280L)
         }
@@ -214,7 +241,7 @@ internal object LockNotificationStack {
                 group.field("mQsExpanded") != true && accessibility?.isTouchExplorationEnabled != true
 
         private fun eligible(v: View) =
-            (v.field("mOnKeyguard") ?: v.field("mBackgroundNormal").field("mOnKeyguard")) == true &&
+            (v.field("mOnKeyguard") == true || v.field("mBackgroundNormal").field("mOnKeyguard") == true) &&
             v.alpha > .99f &&
             v.width > 0 && v.height > 0 && !v.isPressed && abs(v.translationX) < 1f && v.scaleY == 1f &&
             v.field("mDrawingAppearAnimation") != true && v.field("mExpandAnimationRunning") != true &&
@@ -226,30 +253,29 @@ internal object LockNotificationStack {
             ((v.field("mClipBottomAmount") as? Number)?.toInt() ?: 0) == 0
 
         private fun fold(group: ViewGroup) {
-            if (expanded || rows.isNotEmpty() || !suitable(group)) return
-            val candidates = ArrayList<Row>()
+            if (expanded || touching || rows.isNotEmpty() || !suitable(group)) return
+            val all = ArrayList<Row>()
             for (i in 0 until group.childCount) {
                 val child = group.getChildAt(i)
                 if (rowType?.isInstance(child) != true || child.visibility != View.VISIBLE || child.alpha <= 0f) continue
-                if (!eligible(child) || child.scaleX != 1f) return
-                val row = Row(child)
-                if (row.height <= 0 || !row.top.isFinite() || row.top < 0f || row.bottom > group.height) return
-                // ExpandableView can install a full-width clip for its actual
-                // height. Preserve it and reject partially obscured content.
-                if (row.baseClip?.contains(0, 0, child.width, row.height) == false) return
-                candidates.add(row)
+                all.add(Row(child))
             }
-            if (candidates.size !in 2..12) return
-            candidates.sortBy { it.top }
+            if (all.size < 2) return
+            all.sortBy { it.top }
             val d = group.resources.displayMetrics.density
-            for (i in 1 until candidates.size) {
-                val gap = candidates[i].top - candidates[i-1].bottom
-                if (gap !in -1f..(24f * d)) return
-            }
+            val run = StackGeometry.stableRun(all.map { row ->
+                val v = row.view
+                StackGeometry.Slot(row.top, row.bottom, row.height > 0 &&
+                    row.top >= 0f && row.bottom <= group.height && v.scaleX == 1f &&
+                    row.baseClip?.contains(0, 0, v.width, row.height) != false && eligible(v))
+            }, d)
+            if (run.isEmpty()) return
+            val candidates = all.subList(run.first, run.last + 1)
             val target = candidates.last().bottom - candidates.first().height -
                 StackGeometry.depth(candidates.lastIndex) * StackGeometry.STEP_DP * d
             if (target < candidates.first().top) return
             anchor = target
+            all.forEachIndexed { i, row -> if (i !in run) untouched.add(row) }
             rows.addAll(candidates)
             progress = 0f
             layout(group)
@@ -294,13 +320,20 @@ internal object LockNotificationStack {
         }
 
         fun releaseForGesture() {
-            if (rows.isNotEmpty() || scheduled) expanded = true
+            touching = true
             host.get()?.removeCallbacks(settle)
             scheduled = false
             restore()
         }
 
+        fun gestureFinished() {
+            if (!touching) return
+            touching = false
+            host.get()?.let(::schedule)
+        }
+
         private fun restore() {
+            untouched.clear()
             animation?.cancel()
             animation = null
             for (row in rows) runCatching { row.restore() }
@@ -315,8 +348,13 @@ internal object LockNotificationStack {
                 if (rows.isEmpty()) { schedule(group); return@guarded }
                 if (progress >= 1f || !suitable(group) || rows.any {
                         it.view.parent !== group || !it.view.isShown || !it.unchanged() || !eligible(it.view)
+                    } || untouched.any {
+                        it.view.parent !== group || !it.view.isShown || !it.unchanged() || it.view.alpha <= 0f
                     }) {
-                    releaseForGesture()
+                    // A notification arriving, a clock layout or a transient
+                    // Samsung animation must not permanently expand the deck.
+                    restore()
+                    schedule(group)
                     return@guarded
                 }
                 var visible = 0
@@ -324,7 +362,7 @@ internal object LockNotificationStack {
                     val child = group.getChildAt(i)
                     if (rowType?.isInstance(child) == true && child.visibility == View.VISIBLE && child.alpha > 0f) visible++
                 }
-                if (visible != rows.size) { restore(); schedule(group) }
+                if (visible != rows.size + untouched.size) { restore(); schedule(group) }
                 else if (animation != null) layout(group)
             }
             return true

@@ -88,10 +88,15 @@ internal object AppShadeCover {
         }
         if(x<0f || x>=v.width*.67f) {originUntil=0L;excludedUntil=now+3000L;return}
         excludedUntil=0L
-        val pkg=foreground(v,true)
-        // A genuine left/centre pull-down also works if Android reports the
-        // top task as unavailable; it cannot claim a locked or QS panel.
-        originUntil=if(pkg!=HOME || notificationMode()) now+3000L else 0L
+        // Home readiness is checked independently on a worker. Do not make
+        // a duplicate foreground query here when all cards are styled.
+        originUntil=if(notificationMode() || foreground(v,true)!=HOME) now+3000L else 0L
+    }
+    fun homeClaimed() {
+        originUntil = 0L
+        if (session?.get() != null) reset()
+        // Ignore the cancelled shade's final frames. A new DOWN resets this.
+        excludedUntil = SystemClock.uptimeMillis() + 350L
     }
     private fun remember(p:Any) {
         if(Looper.myLooper()!=Looper.getMainLooper())return

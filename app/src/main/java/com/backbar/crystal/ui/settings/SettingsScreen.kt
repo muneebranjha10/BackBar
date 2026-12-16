@@ -71,6 +71,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
     )
     var hasPinWallpaper by remember { mutableStateOf(PinWallpaperAsset.exists(context)) }
     var access by remember { mutableStateOf(false) }
+    val listenerReady by CoverNotificationListener.isConnected.collectAsStateWithLifecycle()
     LifecycleResumeEffect(viewModel) {
         viewModel.onResume()
         access = runCatching { CoverNotificationListener.granted(context) }.getOrDefault(false)
@@ -171,10 +172,12 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         }
         item(key = "home_cover_glass") {
             RootedMenuRow("Liquid Glass slide",
-                if (status.frameworkActive && !status.launcherScoped) "Select One UI Home in LSPosed"
-                else if (state.settings.isOn(GlassToggle.IOS_NOTIFICATION_CENTER))
-                    "Swipe down on the Home screen below the status bar"
-                else "Shared wallpaper transition · swipe down from the left or center",
+                when {
+                    !active -> connection
+                    !status.launcherScoped -> "Select One UI Home in LSPosed and restart it"
+                    status.homeSlideHooks == 0 -> "Status bar unavailable. Swipe down inside Home."
+                    else -> "On Home, pull from the top left or center. Swipe up on the slide to close."
+                },
                 R.drawable.ic_section_navigation, state.settings.isOn(GlassToggle.HOME_COVER_GLASS), enabled,
                 { viewModel.onToggle(GlassToggle.HOME_COVER_GLASS, it) })
         }
@@ -191,8 +194,13 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             item(key = "stack_notifications") {
                 val summary = when {
                     !active -> connection
-                    status.stackHooks == 0 -> "Notification hooks unavailable. See Diagnostics."
-                    else -> "Use detailed lock screen notifications. Home also needs Liquid Glass slide and notification access."
+                    status.stackHooks == 0 -> "Lock screen stack unavailable. See Diagnostics."
+                    !state.settings.isOn(GlassToggle.HOME_COVER_GLASS) ->
+                        "Use detailed lock screen cards. Enable Liquid Glass slide to show a stack on Home."
+                    !status.launcherScoped -> "Select One UI Home in LSPosed for the Home stack"
+                    !access -> "For Home, tap Allow notifications on Home below"
+                    !listenerReady -> "Android access granted. Waiting for the notification service to connect."
+                    else -> "Home connected · Two or more eligible notifications form a stack. Tap to expand."
                 }
                 RootedMenuRow("Stack notifications", summary,
                     R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS), enabled,

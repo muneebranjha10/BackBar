@@ -67,4 +67,25 @@ class StackGeometryTest {
         assertEquals(79f, StackGeometry.top(2, 10f, 10f, Float.NaN, 79f, 2f, 0f), 0f)
         assertEquals(79f, StackGeometry.top(2, 10f, 10f, 37f, 79f, 0f, 0f), 0f)
     }
+
+    private fun card(y: Float, usable: Boolean = true) = StackGeometry.Slot(y, y + 100f, usable)
+
+    @Test fun clippedRearRowDoesNotCancelVisiblePair() {
+        val deck = listOf(card(0f), card(108f), card(216f, false))
+        assertEquals(0..1, StackGeometry.stableRun(deck, 1f))
+        assertEquals(1..2, StackGeometry.stableRun(listOf(card(0f, false), card(108f), card(216f)), 1f))
+    }
+
+    @Test fun neverFoldAcrossIneligibleRowsOrOverlappingCards() {
+        assertTrue(StackGeometry.stableRun(listOf(card(0f), card(108f, false), card(216f)), 1f).isEmpty())
+        assertTrue(StackGeometry.stableRun(listOf(card(0f), card(90f)), 1f).isEmpty())
+        assertTrue(StackGeometry.stableRun(listOf(card(0f), card(195f)), 1f).isEmpty())
+        assertTrue(StackGeometry.stableRun(listOf(card(0f), card(Float.NaN)), 1f).isEmpty())
+        assertTrue(StackGeometry.stableRun(listOf(card(0f)), 3f).isEmpty())
+    }
+
+    @Test fun largestContiguousRunWinsWithinSection() {
+        val slots = listOf(card(0f), card(105f), card(300f), card(410f), card(520f))
+        assertEquals(2..4, StackGeometry.stableRun(slots, 2f))
+    }
 }

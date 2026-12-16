@@ -31,6 +31,8 @@ internal object HomeCoverStatusBarRoute {
     private const val DESCRIPTOR="com.backbar.crystal.HomeCoverGesture"
     private val main=Handler(Looper.getMainLooper())
     private val worker=Executors.newSingleThreadExecutor()
+    // Binder registration and wallpaper/handle polling must never delay a DOWN.
+    private val probes=Executors.newSingleThreadExecutor()
     @Volatile private var receiver:IBinder?=null
     private var loading=false
     private var lastLookup=-10000L
@@ -93,7 +95,7 @@ internal object HomeCoverStatusBarRoute {
                 worker.execute {
                     val now=android.os.SystemClock.uptimeMillis()
                     val existing=receiver?.takeIf {it.isBinderAlive}
-                    val found=if(now-lastLookup>=1000L) {
+                    val found=if(existing == null || now-lastLookup>=1000L) {
                         lastLookup=now
                         runCatching {ctx.contentResolver.call(PrefsContract.BASE_URI,"get_cover_receiver",null,null)?.getBinder("receiver")}.getOrNull()
                     } else existing
@@ -139,8 +141,7 @@ internal object HomeCoverStatusBarRoute {
     private fun eligible(v:View):Boolean {
         if(!enabled() || DozeTracker.isDozing || v.display?.displayId!=0 || !v.isAttachedToWindow) return false
         val km=v.context.getSystemService(KeyguardManager::class.java) ?: return false
-        if(km.isKeyguardLocked || km.isDeviceLocked) return false
-        return !GlassConfig.iosNotificationCenter
+        return !km.isKeyguardLocked && !km.isDeviceLocked
     }
 
     // Never wait on the launcher process in SystemUI's input callback. Probe
@@ -150,7 +151,7 @@ internal object HomeCoverStatusBarRoute {
         val context = v.context.applicationContext ?: return
         gate.begin(target, down)
         probing = true
-        worker.execute {
+        probes.execute {
             val ok = runCatching {
                 if (!CoverGestureGate.fresh(down, SystemClock.uptimeMillis())) return@runCatching false
                 val am = context.getSystemService(ActivityManager::class.java) ?: return@runCatching false
@@ -221,11 +222,10 @@ internal object HomeCoverStatusBarRoute {
                     if(owned) send(3,0f,0f,true)
                     clear()
                     AppShadeCover.noteDown(v,e.x)
-                    // With notification styling enabled, the status-bar
-                    // pull-down opens real notifications even on Home.
-                    // The workspace-local gesture retains the clock cover.
+                    // An unlocked, ready Home can host the notification stack itself.
+                    // All unclaimed gestures continue to the real shade.
                     val target = receiver
-                    if(!probing && target?.isBinderAlive==true && v.width>0 && e.x>=0f && e.x<v.width*.67f && eligible(v)) {
+                    if(!probing && target?.isBinderAlive==true && CoverGestureGate.inCoverRegion(e.x,v.width) && eligible(v)) {
                         candidate=true;id=e.downTime;downX=e.rawX;downY=e.rawY
                         probe(v, target, id)
                         tracker=VelocityTracker.obtain().also {it.addMovement(e)}
@@ -246,10 +246,14 @@ internal object HomeCoverStatusBarRoute {
                     }
                     // Claim before native panel touch slop, only on a vertical
                     // downward gesture and only when launcher acknowledges.
-                    val threshold=maxOf(4f,ViewConfiguration.get(v.context).scaledTouchSlop*.24f)
+                    val slop = ViewConfiguration.get(v.context).scaledTouchSlop
+                    val threshold=maxOf(4f,slop*.24f)
                     if(dy>threshold && dy>abs(dx)*1.15f) {
                         val target = receiver
-                        if (!gate.take(target, e.downTime, SystemClock.uptimeMillis()) || !eligible(v)) {
+                        val now = SystemClock.uptimeMillis()
+                        if (probing && gate.pending(target, e.downTime, now, dy, slop))
+                            return@intercept chain.proceed()
+                        if (!gate.take(target, e.downTime, now) || !eligible(v)) {
                             clear()
                             return@intercept chain.proceed()
                         }
@@ -258,9 +262,13 @@ internal object HomeCoverStatusBarRoute {
                         val cancel=MotionEvent.obtain(e).apply {action=MotionEvent.ACTION_CANCEL}
                         try {chain.proceedWithArgs {it[0]=cancel}} finally {cancel.recycle()}
                         owned=true
+                        AppShadeCover.homeClaimed()
                         Log.i(TAG,"Native status-bar swipe routed to launcher cover")
                         true
-                    } else chain.proceed()
+                    } else {
+                        if (maxOf(abs(dx), abs(dy)) >= slop) clear()
+                        chain.proceed()
+                    }
                 }
                 MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL -> {
                     if(!owned) {clear();return@intercept chain.proceed()}

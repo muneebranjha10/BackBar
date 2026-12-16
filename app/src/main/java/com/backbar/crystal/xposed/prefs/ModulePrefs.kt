@@ -10,6 +10,7 @@ import android.os.Looper
 import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.data.source.PreferenceChanges
 import com.backbar.crystal.data.source.PrefsContract
+import com.backbar.crystal.data.source.PrefsSnapshot
 import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.HostApplication
@@ -104,12 +105,15 @@ object ModulePrefs {
         }
         try {
             context.contentResolver.registerContentObserver(PrefsContract.CHANGED_URI, true, observer)
-            worker.execute { Guard.run(PROVIDER_TAG, Unit) { readProvider(null) } }
         } catch (_: SecurityException) {
             listenForBroadcasts(context)
         } catch (throwable: Throwable) {
-            HookEnv.log("Preference change channel unavailable", throwable)
+            HookEnv.log("Preference observer unavailable", throwable)
+            listenForBroadcasts(context)
         }
+        // Receiving change notifications and reading the current settings
+        // are independent permissions. Always reconcile an old host snapshot.
+        worker.execute { Guard.run(PROVIDER_TAG, Unit) { readProvider(null) } }
     }
 
     private fun listenForBroadcasts(context: Context) {
@@ -127,8 +131,17 @@ object ModulePrefs {
     }
 
     private fun readProvider(key: String?) {
-        val context = HostApplication.get() ?: return
-        applySnapshot(context.contentResolver.call(PrefsContract.BASE_URI, PrefsContract.METHOD_READ, key, null))
+        val result = runCatching {
+            HostApplication.get()?.contentResolver?.call(PrefsContract.BASE_URI, PrefsContract.METHOD_READ, key, null)
+        }.getOrNull()
+        if (result != null) {
+            applySnapshot(result)
+        } else {
+            // A null-key LSPosed callback is a full refresh, even when Android
+            // denies the optional provider to this process.
+            val mirror = runCatching { prefs?.all }.getOrNull() ?: return
+            applySnapshot(PrefsSnapshot.of(mirror, key))
+        }
     }
 
     private fun applySnapshot(result: Bundle?) {
@@ -136,8 +149,9 @@ object ModulePrefs {
         val values = result.getBundle(PrefsContract.EXTRA_VALUES) ?: Bundle.EMPTY
         val changed = ArrayList<String>()
         val known = overrides.size
-        val remote by lazy { runCatching { prefs?.all }.getOrNull() }
-        fun before(name: String) = dispatched[name] ?: Optional.ofNullable(remote?.get(name))
+        // Comparing against an already updated remote preference would
+        // swallow the first callback and leave GlassConfig at its old value.
+        fun before(name: String) = dispatched[name]
         values.keySet().forEach { name ->
             if (store(name, Optional.ofNullable(values.valueOf(name)), before(name))) changed += name
         }

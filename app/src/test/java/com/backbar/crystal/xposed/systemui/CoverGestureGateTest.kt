@@ -40,4 +40,31 @@ class CoverGestureGateTest {
         assertFalse(CoverGestureGate.fresh(22, 21))
         assertFalse(CoverGestureGate.fresh(-1, 21))
     }
+
+    @Test fun leftAndCentreKeepRightQuickSettingsNative() {
+        assertTrue(CoverGestureGate.inCoverRegion(0f, 1080))
+        assertTrue(CoverGestureGate.inCoverRegion(540f, 1080))
+        assertFalse(CoverGestureGate.inCoverRegion(800f, 1080))
+        assertFalse(CoverGestureGate.inCoverRegion(-1f, 1080))
+        assertFalse(CoverGestureGate.inCoverRegion(0f, 0))
+        assertFalse(CoverGestureGate.inCoverRegion(Float.NaN, 1080))
+    }
+
+    @Test fun earlyMoveCanWaitForTheSameLauncherWithinNativeSlop() {
+        gate.begin(target, 100)
+        assertTrue(gate.pending(target, 100, 106, 7f, 20))
+        gate.acknowledge(target, 100)
+        assertFalse(gate.pending(target, 100, 110, 12f, 20))
+        assertTrue(gate.take(target, 100, 111))
+    }
+
+    @Test fun neverStealALateOrAlreadyCommittedSwipe() {
+        gate.begin(target, 100)
+        assertFalse(gate.pending(target, 100, 115, 20f, 20))
+        assertFalse(gate.pending(target, 100, 601, 2f, 20))
+        assertFalse(gate.pending(Any(), 100, 108, 2f, 20))
+        assertFalse(gate.pending(target, 111, 117, 6f, 20))
+        gate.clear()
+        assertFalse(gate.pending(target, 100, 118, 9f, 20))
+    }
 }

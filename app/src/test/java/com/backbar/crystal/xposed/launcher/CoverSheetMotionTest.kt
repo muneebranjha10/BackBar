@@ -96,4 +96,21 @@ class CoverSheetMotionTest {
         assertEquals(1f,CoverSheetMotion.iconScale(0f),0f)
         assertEquals(1.015f,CoverSheetMotion.iconScale(1f),.00001f)
     }
+
+    @Test fun ordinaryPhonePullCanOpenAndCloseFromEitherEnd() {
+        for (density in listOf(1f, 2.75f, 3f, 4f)) {
+            val height = 800f * density
+            assertEquals(1f, CoverSheetMotion.releaseTarget(0f, .12f, 0f, height, density), 0f)
+            assertEquals(0f, CoverSheetMotion.releaseTarget(1f, .88f, 0f, height, density), 0f)
+            assertEquals(0f, CoverSheetMotion.releaseTarget(0f, .02f, 0f, height, density), 0f)
+            assertEquals(1f, CoverSheetMotion.releaseTarget(1f, .98f, 0f, height, density), 0f)
+        }
+    }
+
+    @Test fun badReleaseReturnsToStartAndReversedFlingWins() {
+        assertEquals(0f, CoverSheetMotion.releaseTarget(0f, .3f, -3000f, 2400f, 3f), 0f)
+        assertEquals(1f, CoverSheetMotion.releaseTarget(1f, .7f, 3000f, 2400f, 3f), 0f)
+        assertEquals(1f, CoverSheetMotion.releaseTarget(1f, .2f, Float.NaN, 2400f, 3f), 0f)
+        assertEquals(0f, CoverSheetMotion.releaseTarget(0f, .9f, 1200f, 0f, 3f), 0f)
+    }
 }

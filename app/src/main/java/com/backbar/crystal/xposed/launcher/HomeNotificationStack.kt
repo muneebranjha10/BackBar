@@ -125,6 +125,11 @@ internal class HomeNotificationStack(
         App(label.ifEmpty { "Notification" }, icon)
     }.getOrElse { App("Notification", null) }
 
+    // Preserve a short swipe up to unfold the pile, but let a longer pull
+    // or an upward swipe on an already open list close the sheet.
+    fun dismisses(dx: Float, dy: Float) = dy < -abs(dx) &&
+        -dy >= (if (expanded || visibleCount <= 1) 24f else 88f) * d
+
     fun contains(x: Float, y: Float) = snapshot != null && hit.contains(x, y)
 
     /** True asks One UI to open its own shade. No app intents cross the process boundary. */

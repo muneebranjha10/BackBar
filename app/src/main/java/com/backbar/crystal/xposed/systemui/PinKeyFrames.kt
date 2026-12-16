@@ -38,9 +38,10 @@ internal object PinKeyFrames {
         val wave = exp(-3.55f * t) * cos(9.7f * t) * (1f - t * t)
         // Samsung already drives translation and alpha. Add only the overshoot
         // and the scale response instead of starting a second fade and slide.
-        if (nativeArrival) return PinPose(1f - .19f * wave, minOf(0f, .32f * wave))
+        val light = .62f * (4f * t * (1f - t)) * (1f - t)
+        if (nativeArrival) return PinPose(1f - .19f * wave, minOf(0f, .32f * wave), light = light)
         val fade = (t * 4.4f).coerceAtMost(1f)
-        return PinPose(1f - .19f * wave, .45f * wave, .35f + .65f * fade * (2f - fade))
+        return PinPose(1f - .19f * wave, .45f * wave, .35f + .65f * fade * (2f - fade), light)
     }
 
     /** Retarget from the current presentation, even on a rapid tap during entry. */
