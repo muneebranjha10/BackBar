@@ -27,6 +27,7 @@ import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.field
 import com.backbar.crystal.xposed.hook.hookAllAfter
 import com.backbar.crystal.xposed.report.HookReporter
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
@@ -44,7 +45,12 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
     private val buttons = setOf(SAMSUNG_KEY, KG + "NumPadKey")
     private val known = WeakHashMap<ViewGroup, Boolean>()
     private val main = Handler(Looper.getMainLooper())
-    private var session: Session? = null
+    // The attached view tree owns its listener. A process-wide strong
+    // reference here could retain a detached keyguard window after rotation.
+    private var active: WeakReference<Session>? = null
+    private var session: Session?
+        get() = active?.get()
+        set(value) { active = value?.let { WeakReference(it) } }
     private var failed = false
 
     fun install(): Int {
@@ -127,7 +133,9 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             return
         }
         stop()
-        session = Session(root).also { it.attach() }
+        val next = Session(root)
+        session = next
+        next.attach()
     }
 
     override fun onViewAttachedToWindow(v: View) = safe { observe(v as ViewGroup, false) }
@@ -202,8 +210,11 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         }
 
         fun detach() {
-            if (tree.isAlive) tree.removeOnPreDrawListener(this)
-            resetKeys()
+            try {
+                if (tree.isAlive) tree.removeOnPreDrawListener(this)
+            } finally {
+                resetKeys()
+            }
         }
 
         private fun collect(v: View, top: Int) {
