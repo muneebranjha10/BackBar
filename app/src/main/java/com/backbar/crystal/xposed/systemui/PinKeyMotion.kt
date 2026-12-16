@@ -7,9 +7,12 @@ import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -19,6 +22,7 @@ import android.view.accessibility.AccessibilityManager
 import android.view.animation.Animation
 import android.view.animation.LinearInterpolator
 import android.view.animation.Transformation
+import android.widget.LinearLayout
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.field
 import com.backbar.crystal.xposed.hook.hookAllAfter
@@ -33,8 +37,11 @@ import kotlin.math.roundToInt
  */
 internal object PinKeyMotion : View.OnAttachStateChangeListener {
     private const val KG = "com.android.keyguard."
-    private val roots = setOf(KG + "KeyguardSecPINView", KG + "KeyguardPINView")
-    private val buttons = setOf(KG + "SecNumPadKey", KG + "NumPadKey")
+    private const val SAMSUNG_PANEL = KG + "KeyguardSecPINView"
+    private const val SAMSUNG_KEY = KG + "SecNumPadKey"
+    private const val RECOIL = "androidx.appcompat.graphics.drawable.SeslRecoilDrawable"
+    private val roots = setOf(SAMSUNG_PANEL, KG + "KeyguardPINView")
+    private val buttons = setOf(SAMSUNG_KEY, KG + "NumPadKey")
     private val known = WeakHashMap<ViewGroup, Boolean>()
     private val main = Handler(Looper.getMainLooper())
     private var session: Session? = null
@@ -67,6 +74,17 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 }
             }
         }
+        // One UI can rebuild a key and replace its background when the theme
+        // or orientation changes, without replacing the PIN panel.
+        count += HookEnv.findClass(SAMSUNG_KEY).hookAllAfter("updateViewStyle") { chain, _ ->
+            val key = chain.thisObject as? View ?: return@hookAllAfter
+            if (key.javaClass.name == SAMSUNG_KEY) safe {
+                val panel = panelOf(key) ?: return@safe
+                if (session?.root === panel) session?.rescan = true
+                else observe(panel, false)
+            }
+        }
+        HookReporter.pinSetting(GlassConfig.enabled && GlassConfig.pinKeyMotion)
         DozeTracker.addListener(::refresh)
         return count
     }
@@ -118,6 +136,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
     fun refresh() {
         main.post {
             safe {
+                HookReporter.pinSetting(GlassConfig.enabled && GlassConfig.pinKeyMotion)
                 if (!enabled()) stop()
                 else known.keys.firstOrNull { visible(it) }?.let { observe(it, false) }
             }
@@ -135,6 +154,47 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         private val keys = ArrayList<Key>(10)
         private val accessibility = root.context.getSystemService(AccessibilityManager::class.java)
         var enter = true
+        var rescan = false
+        private val unclipped = ArrayList<ViewGroup>(6)
+        private var nativeArrival = false
+        private var lastWidth = 0
+        private var lastHeight = 0
+
+        private fun allowOverflow(group: ViewGroup) {
+            if (group.clipChildren) {
+                unclipped.add(group)
+                group.clipChildren = false
+            }
+        }
+
+        private fun resetKeys() {
+            keys.forEach { runCatching { it.clear() } }
+            keys.clear()
+            for (group in unclipped.asReversed()) runCatching {
+                if (!group.clipChildren) group.clipChildren = true
+            }
+            unclipped.clear()
+        }
+
+        // Only relax clipping on the four verified rows and their grid while
+        // the panel is showing. Do not resize a key or its touch target.
+        private fun fitSamsungGrid() {
+            if (root.javaClass.name != SAMSUNG_PANEL || keys.size != 10 ||
+                keys.any { it.view.javaClass.name != SAMSUNG_KEY }) return
+            val rows = keys.groupBy { it.view.parent }
+            if (!PinKeyFrames.samsungRows(rows.values.map { it.size })) return
+            val grid = rows.keys.firstOrNull()?.parent as? LinearLayout ?: return
+            if (grid.orientation != LinearLayout.VERTICAL || grid.childCount != 4) return
+            val lines = rows.keys.filterIsInstance<LinearLayout>()
+            if (lines.size != 4 || lines.any { it.parent !== grid ||
+                    it.orientation != LinearLayout.HORIZONTAL }) return
+            lines.forEach(::allowOverflow)
+            allowOverflow(grid)
+            // Samsung wraps the grid in a second vertical layout.
+            val wrapper = grid.parent as? LinearLayout
+            if (wrapper != null && wrapper.orientation == LinearLayout.VERTICAL &&
+                wrapper.getChildAt(0) === grid) allowOverflow(wrapper)
+        }
 
         fun attach() {
             tree.addOnPreDrawListener(this)
@@ -143,8 +203,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
 
         fun detach() {
             if (tree.isAlive) tree.removeOnPreDrawListener(this)
-            keys.forEach { runCatching { it.clear() } }
-            keys.clear()
+            resetKeys()
         }
 
         private fun collect(v: View, top: Int) {
@@ -168,16 +227,26 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     return@safe
                 }
                 if (root.width == 0 || root.height == 0 || root.alpha <= 0f) return@safe
-                if (enter) {
-                    keys.forEach { it.clear() }
-                    keys.clear()
+                if (enter || rescan || lastWidth != root.width || lastHeight != root.height) {
+                    resetKeys()
+                    lastWidth = root.width
+                    lastHeight = root.height
+                    rescan = false
                     collect(root, 0)
-                    if (keys.isEmpty()) return@safe
+                    // A partial layout or an image keypad stays entirely native.
+                    // A subsequent layout/style callback can register it again.
+                    if (keys.size != 10) {
+                        stop()
+                        return@safe
+                    }
+                    fitSamsungGrid()
+                    nativeArrival = root.javaClass.name == SAMSUNG_PANEL &&
+                        (root.field("mAppearAnimator") as? ValueAnimator)?.isStarted == true
                     val first = keys.minOf { it.top }
                     val span = (keys.maxOf { it.top } - first).coerceAtLeast(1)
                     for (key in keys) key.delay = PinKeyFrames.stagger((key.top - first).toFloat() / span)
                 }
-                for (key in keys) key.render(enter)
+                for (key in keys) key.render(enter, nativeArrival)
                 enter = false
             }
             // Never hold or cancel a platform frame.
@@ -185,14 +254,14 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         }
     }
 
-    private class Key(private val view: View, val top: Int) {
+    private class Key(val view: View, val top: Int) {
         var delay = 0L
         private var pose = PinKeyFrames.rest
         private var pressed = false
         private var halo: Halo? = null
         private var motion: Animation? = null
 
-        fun render(entering: Boolean) {
+        fun render(entering: Boolean, nativeArrival: Boolean) {
             if (!view.isAttachedToWindow || !view.isShown || !view.isEnabled ||
                 view.isFocused || view.isAccessibilityFocused || view.width <= 0 || view.height <= 0 ||
                 (view.animation != null && view.animation !== motion)) {
@@ -200,12 +269,19 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 return
             }
             val fresh = halo == null
-            val glass = halo ?: Halo(view.resources.displayMetrics.density).also {
+            val background = view.background
+            val glass = halo ?: Halo(view.resources.displayMetrics.density, background).also {
                 halo = it
                 view.overlay.add(it)
             }
-            glass.setBounds(0, 0, view.width, view.height)
-            val down = view.isPressed
+            val rect = background?.bounds
+            if (rect != null && !rect.isEmpty && rect.left >= 0 && rect.top >= 0 &&
+                rect.right <= view.width && rect.bottom <= view.height) glass.bounds = rect
+            else glass.setBounds(0, 0, view.width, view.height)
+            // Samsung also drives its recoil via drawable state. Use only the
+            // presentation flag, with no touch listener or pointer coordinates.
+            val down = view.isPressed ||
+                background?.state?.contains(android.R.attr.state_pressed) == true
             if (!entering && !fresh && down == pressed) return
             pressed = down
             val arriving = entering && !down
@@ -213,7 +289,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             val tween = object : Animation() {
                 override fun applyTransformation(time: Float, transform: Transformation) {
                     if (motion !== this) return
-                    val frame = if (arriving) PinKeyFrames.entrance(time)
+                    val frame = if (arriving) PinKeyFrames.entrance(time, nativeArrival)
                         else PinKeyFrames.contact(from, down, time)
                     pose = frame
                     transform.matrix.setScale(frame.scale, frame.scale, view.width * .5f, view.height * .5f)
@@ -246,7 +322,14 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
     }
 
     /** Non-interactive glass highlight. Keep the OEM ripple and text underneath. */
-    private class Halo(private val density: Float) : Drawable() {
+    private class Halo(private val density: Float, background: Drawable?) : Drawable() {
+        private val samsung = background?.javaClass?.name == RECOIL
+        private val darkGlass = if (samsung && background is LayerDrawable && background.numberOfLayers > 0) {
+            // One UI swaps the base oval for dark glass on light wallpapers.
+            val fill = background.getDrawable(background.numberOfLayers - 1) as? GradientDrawable
+            val shade = fill?.color?.defaultColor
+            shade != null && Color.alpha(shade) != 0 && Color.luminance(shade) < .35f
+        } else false
         private val surface = Paint(Paint.ANTI_ALIAS_FLAG)
         private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -254,10 +337,20 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         }
         private var light = 0f
         private var opacity = 255
+        private var reported = false
+        private var radius = 0f
 
         override fun onBoundsChange(bounds: Rect) {
-            if (bounds.isEmpty) return
-            rim.shader = LinearGradient(0f, 0f, bounds.width() * .58f, bounds.height().toFloat(),
+            radius = PinKeyFrames.radius(bounds.width(), bounds.height(), rim.strokeWidth)
+            if (radius <= 0f) return
+            // Feather the center so the native label stays legible. Follow
+            // the existing circular edge rather than adding a smaller disc.
+            val hue = if (darkGlass) Color.BLACK else Color.WHITE
+            surface.shader = RadialGradient(bounds.exactCenterX(), bounds.exactCenterY(), radius,
+                intArrayOf((hue and 0xffffff) or 0x33_000000, (hue and 0xffffff) or 0x66_000000, hue),
+                floatArrayOf(0f, .46f, 1f), Shader.TileMode.CLAMP)
+            rim.shader = LinearGradient(bounds.left.toFloat(), bounds.top.toFloat(),
+                bounds.left + bounds.width() * .58f, bounds.bottom.toFloat(),
                 intArrayOf(0xCBFFFFFF.toInt(), 0x32FFFFFF, 0x12FFFFFF, 0x92FFFFFF.toInt()),
                 floatArrayOf(0f, .34f, .64f, 1f), Shader.TileMode.CLAMP)
         }
@@ -269,15 +362,19 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         }
 
         override fun draw(canvas: Canvas) {
-            val radius = minOf(bounds.width(), bounds.height()) * .43f
             if (radius < 8f * density) return
             val cx = bounds.exactCenterX()
             val cy = bounds.exactCenterY()
-            surface.color = Color.WHITE
-            surface.alpha = (opacity * (.105f + light * .38f)).roundToInt().coerceIn(0, 255)
+            val base = if (samsung) .065f else .105f
+            val highlight = if (samsung) .32f else .38f
+            surface.alpha = (opacity * (base + light * highlight)).roundToInt().coerceIn(0, 255)
             rim.alpha = (opacity * (.64f + .35f * light)).roundToInt().coerceIn(0, 255)
             canvas.drawCircle(cx, cy, radius, surface)
             canvas.drawCircle(cx, cy, radius, rim)
+            if (!reported) {
+                reported = true
+                HookReporter.pinSurfaceDrawn()
+            }
         }
 
         override fun setAlpha(alpha: Int) { opacity = alpha.coerceIn(0, 255); invalidateSelf() }

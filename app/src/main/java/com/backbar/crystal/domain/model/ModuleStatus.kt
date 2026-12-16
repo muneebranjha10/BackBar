@@ -8,5 +8,7 @@ data class ModuleStatus(
     val systemUiScoped: Boolean = false,
     val launcherScoped: Boolean = false,
     val pinHooks: Int? = null,
+    val pinMotionEnabled: Boolean = false,
+    val pinKeypadDrawn: Boolean = false,
     val stackHooks: Int? = null
 )

@@ -56,4 +56,50 @@ class PinKeyFramesTest {
             assertEquals(PinKeyFrames.rest, PinKeyFrames.contact(PinKeyFrames.held, false, time))
         }
     }
+
+    @Test fun onlyKnownSamsungGridCanExtendBeyondRows() {
+        assertTrue(PinKeyFrames.samsungRows(listOf(3, 3, 3, 1)))
+        assertFalse(PinKeyFrames.samsungRows(listOf(3, 3, 3, 3)))
+        assertFalse(PinKeyFrames.samsungRows(listOf(3, 3, 3)))
+        assertFalse(PinKeyFrames.samsungRows(listOf(2, 4, 3, 1)))
+        assertFalse(PinKeyFrames.samsungRows(emptyList()))
+    }
+
+    @Test fun nativeEntranceDoesNotDuplicateThePlatformFadeOrSlide() {
+        for (i in 0..120) {
+            val pose = PinKeyFrames.entrance(i / 120f, nativeArrival = true)
+            assertEquals(1f, pose.alpha, 0f)
+            assertTrue(pose.shift in -.14f..0f)
+            assertTrue(pose.scale in .8f..1.08f)
+        }
+        assertEquals(PinKeyFrames.rest, PinKeyFrames.entrance(1f, nativeArrival = true))
+    }
+
+    @Test fun nativeSpringStillWorksWhenTappedDuringTheSystemAnimation() {
+        val peak = PinKeyFrames.entrance(.3f, nativeArrival = true)
+        assertTrue(peak.scale > 1.05f && peak.shift < 0f)
+        assertEquals(peak, PinKeyFrames.contact(peak, true, 0f))
+        val contact = PinKeyFrames.contact(peak, true, .46f)
+        assertTrue(contact.scale > peak.scale)
+        assertEquals(contact, PinKeyFrames.contact(contact, false, 0f))
+        assertEquals(PinKeyFrames.rest, PinKeyFrames.contact(contact, false, 1f))
+    }
+
+    @Test fun glassRimFollowsTheActualCircle() {
+        for (width in listOf(121, 154, 209, 256)) {
+            for (stroke in listOf(.75f, 1.5f, 2.25f)) {
+                val r = PinKeyFrames.radius(width, width + 10, stroke)
+                assertEquals(width.toFloat(), 2 * r + stroke, .0001f)
+                assertEquals(r, PinKeyFrames.radius(width + 3, width, stroke), 0f)
+            }
+        }
+    }
+
+    @Test fun invalidOrUnmeasuredKeysHaveNoGlass() {
+        assertEquals(0f, PinKeyFrames.radius(0, 0, 1f), 0f)
+        assertEquals(0f, PinKeyFrames.radius(-10, 92, 1f), 0f)
+        assertEquals(0f, PinKeyFrames.radius(12, 1, 2f), 0f)
+        assertEquals(0f, PinKeyFrames.radius(90, 92, Float.NaN), 0f)
+        assertEquals(0f, PinKeyFrames.radius(99, 97, Float.POSITIVE_INFINITY), 0f)
+    }
 }

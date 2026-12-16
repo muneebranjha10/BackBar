@@ -20,6 +20,8 @@ class ObserveModuleStatusUseCase(private val repository: StatusRepository) {
             systemUiScoped = framework?.scope?.contains("com.android.systemui") == true,
             launcherScoped = framework?.scope?.contains("com.sec.android.app.launcher") == true,
             pinHooks = count("PinKeyMotion"),
+            pinMotionEnabled = current?.pinMotionEnabled == true,
+            pinKeypadDrawn = current?.pinKeypadDrawn == true,
             stackHooks = count("LockNotificationStack")?.let { minOf(it, count("IosNotificationCards") ?: 0) }
         )
     }

@@ -61,6 +61,22 @@ object HookReporter {
         }
     }
 
+    // Capability only. Never record individual controls, presses or event times.
+    private var pinMotionEnabled = false
+    private var pinKeypadDrawn = false
+
+    internal fun pinSetting(enabled: Boolean) {
+        if (pinMotionEnabled == enabled) return
+        pinMotionEnabled = enabled
+        pinKeypadDrawn = false
+        if (registered) scheduleSend()
+    }
+
+    internal fun pinSurfaceDrawn() {
+        // Read on the next regular diagnostic request. No messages from drawing.
+        if (pinMotionEnabled) pinKeypadDrawn = true
+    }
+
     fun safeMode(value: Boolean) {
         safe = value
     }
@@ -138,7 +154,9 @@ object HookReporter {
                 broken = broken.toList(),
                 errors = errors.toList(),
                 logs = logs.toList(),
-                safeMode = safe
+                safeMode = safe,
+                pinMotionEnabled = pinMotionEnabled,
+                pinKeypadDrawn = pinKeypadDrawn
             )
             context.sendBroadcast(
                 Intent(ReportContract.ACTION_REPORT)

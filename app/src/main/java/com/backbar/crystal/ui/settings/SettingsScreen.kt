@@ -160,7 +160,10 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 status.pinHooks == 0 -> "No compatible keypad hooks. See Diagnostics."
                 status.pinHooks == null -> "Waiting for the keypad report"
                 !android.animation.ValueAnimator.areAnimatorsEnabled() -> "System animations are turned off"
-                else -> "Glass keys rise, light up and spring back on the native PIN screen"
+                !state.settings.isOn(GlassToggle.PIN_KEY_MOTION) -> "Glass keys rise, light up and spring back"
+                !status.pinMotionEnabled -> "Waiting for System UI to apply the setting. Check Diagnostics if it stays here."
+                status.pinKeypadDrawn -> "Keypad effect drawn · System UI confirmed"
+                else -> "Open the phone’s PIN screen once, then return here to check the effect"
             }
             RootedMenuRow("PIN keypad animation", summary, R.drawable.ic_section_lockscreen,
                 state.settings.isOn(GlassToggle.PIN_KEY_MOTION), enabled,
@@ -169,6 +172,8 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         item(key = "home_cover_glass") {
             RootedMenuRow("Liquid Glass slide",
                 if (status.frameworkActive && !status.launcherScoped) "Select One UI Home in LSPosed"
+                else if (state.settings.isOn(GlassToggle.IOS_NOTIFICATION_CENTER))
+                    "Swipe down on the Home screen below the status bar"
                 else "Shared wallpaper transition · swipe down from the left or center",
                 R.drawable.ic_section_navigation, state.settings.isOn(GlassToggle.HOME_COVER_GLASS), enabled,
                 { viewModel.onToggle(GlassToggle.HOME_COVER_GLASS, it) })

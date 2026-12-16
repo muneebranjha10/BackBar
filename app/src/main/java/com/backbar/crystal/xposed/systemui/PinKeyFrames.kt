@@ -23,10 +23,22 @@ internal object PinKeyFrames {
 
     private fun fraction(x: Float) = if (x.isFinite()) x.coerceIn(0f, 1f) else 1f
 
-    fun entrance(progress: Float): PinPose {
+    /** The complete Samsung number pad has three full rows and one centered key. */
+    fun samsungRows(counts: List<Int>) = counts == listOf(3, 3, 3, 1)
+
+    /** Fit the stroke just inside the real oval, including odd pixel sizes. */
+    fun radius(width: Int, height: Int, stroke: Float): Float {
+        if (width <= 0 || height <= 0 || !stroke.isFinite() || stroke < 0f) return 0f
+        return ((minOf(width, height) - stroke) * .5f).coerceAtLeast(0f)
+    }
+
+    fun entrance(progress: Float, nativeArrival: Boolean = false): PinPose {
         val t = fraction(progress)
         if (t >= 1f) return rest
         val wave = exp(-3.55f * t) * cos(9.7f * t) * (1f - t * t)
+        // Samsung already drives translation and alpha. Add only the overshoot
+        // and the scale response instead of starting a second fade and slide.
+        if (nativeArrival) return PinPose(1f - .19f * wave, minOf(0f, .32f * wave))
         val fade = (t * 4.4f).coerceAtMost(1f)
         return PinPose(1f - .19f * wave, .45f * wave, .35f + .65f * fade * (2f - fade))
     }
