@@ -17,6 +17,15 @@ class LockscreenGesturePolicyTest {
     }
     @Test fun nonUpwardSwipeDoesNotBecomeUnlock() {
         assertEquals(Route.CANCEL, LockscreenGesturePolicy.route(1200f,2400f,300f,5f,3f,24f))
-        assertEquals(Route.CANCEL, LockscreenGesturePolicy.route(2350f,2400f,0f,150f,3f,24f))
+        assertEquals(Route.STOCK, LockscreenGesturePolicy.route(2350f,2400f,0f,150f,3f,24f))
+    }
+    @Test fun statusAndBottomStripsNeverBecomeStackGestures() {
+        for (h in listOf(1920f, 2340f, 2416f)) for (y in listOf(.15f, .86f, .98f)) {
+            assertEquals(Route.STOCK, LockscreenGesturePolicy.route(y * h, h, 3f, -520f, 3f, 20f))
+        }
+    }
+
+    @Test fun downFromEmptyMiddleFoldsAnExpandedDeck() {
+        assertEquals(Route.COLLAPSE, LockscreenGesturePolicy.route(1250f, 2340f, 15f, 350f, 3f, 18f))
     }
 }

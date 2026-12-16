@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RadialGradient
@@ -33,8 +34,8 @@ import kotlin.math.roundToInt
 
 /**
  * Observe only keyguard view lifecycle and native pressed appearance. The
- * projection lives in Animation's drawing matrix. No changes to layout,
- * touch dispatch, backgrounds, labels, credential views or validation.
+ * key spring uses a drawing matrix and the native grid keeps its own
+ * input path. Never read PIN contents or replace Samsung controls.
  */
 internal object PinKeyMotion : View.OnAttachStateChangeListener {
     private const val KG = "com.android.keyguard."
@@ -101,6 +102,19 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 val panel = panelOf(key) ?: return@safe
                 if (session?.root === panel) session?.rescan = true
                 else observe(panel, false)
+            }
+        }
+        // This is the native controller's dedicated, parameterless animation.
+        // Let the OEM finish starting its own feedback first. Only decorate
+        // this exact phone PIN panel, never SIM, work or alternate screens.
+        val feedback = HookEnv.findClass(KG + "KeyguardPinBasedInputViewController")
+        if (feedback?.declaredMethods?.any { it.name == "startErrorAnimation" &&
+                it.parameterCount == 0 && it.returnType == Void.TYPE } == true) {
+            count += feedback.hookAllAfter("startErrorAnimation") { chain, _ ->
+                if (chain.args.isEmpty()) safe {
+                    val current = session ?: return@safe
+                    if (chain.thisObject.field("mView") === current.root) current.showDrop()
+                }
             }
         }
         HookReporter.pinSetting(GlassConfig.enabled && GlassConfig.pinKeyMotion)
@@ -184,6 +198,26 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
     private class Session(val root: ViewGroup) : ViewTreeObserver.OnPreDrawListener {
         private val tree = root.viewTreeObserver
         private val keys = ArrayList<Key>(10)
+        private val optics = LockGlass()
+        private val fit = PinPanelFit()
+        private val drop = PinDrop(root)
+        private var delete: Key? = null
+        private val boxId = root.resources.getIdentifier("password_entry_box", "id", "com.android.systemui")
+        private val deleteId = root.resources.getIdentifier("delete_button", "id", "com.android.systemui")
+        private var generation = LockWallpaperTracker.generation
+
+        fun showDrop() {
+            if (!enabled() || !visible(root) || root.javaClass.name != SAMSUNG_PANEL ||
+                keys.size != 10 || boxId == 0 || accessibility?.isTouchExplorationEnabled == true) return
+            val box = root.findViewById<ViewGroup>(boxId) ?: return
+            val first = keys.minByOrNull { it.top }?.view ?: return
+            val xy = IntArray(2)
+            root.getLocationOnScreen(xy)
+            val y = xy[1]
+            first.getLocationOnScreen(xy)
+            drop.start(box, (xy[1] - y).toFloat())
+        }
+
         private val accessibility = root.context.getSystemService(AccessibilityManager::class.java)
         var enter = true
         var rescan = false
@@ -203,6 +237,10 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         }
 
         private fun resetKeys() {
+            fit.restore()
+            drop.stop()
+            delete?.clear()
+            delete = null
             keys.forEach { runCatching { it.clear() } }
             keys.clear()
             for (group in unclipped.asReversed()) runCatching {
@@ -223,6 +261,18 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             val lines = rows.keys.filterIsInstance<LinearLayout>()
             if (lines.size != 4 || lines.any { it.parent !== grid ||
                     it.orientation != LinearLayout.HORIZONTAL }) return
+            fit.fit(root, grid, lines)
+            // Only decorate the existing backspace. The enter button can
+            // have exactly the same class and must retain its own styling.
+            if (deleteId != 0) {
+                val button = lines.last().findViewById<View>(deleteId)
+                if (button != null && button.javaClass.name == KG + "NumPadButton" &&
+                    button.parent === lines.last()) {
+                    delete = Key(button, keys.last().top, optics, deleting = true).apply {
+                        delay = PinKeyFrames.stagger(1f)
+                    }
+                }
+            }
             lines.forEach(::allowOverflow)
             allowOverflow(grid)
             // Samsung wraps the grid in a second vertical layout.
@@ -240,6 +290,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             try {
                 if (tree.isAlive) tree.removeOnPreDrawListener(this)
             } finally {
+                optics.release()
                 resetKeys()
             }
         }
@@ -250,7 +301,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 // The normal and themed keys use the same Samsung key view.
                 // This overlay only decorates the outside edge of that view.
                 if (v.width > 0 && v.height > 0) {
-                    keys.add(Key(v, top))
+                    keys.add(Key(v, top, optics))
                 }
             } else if (v is ViewGroup) {
                 for (i in 0 until v.childCount) {
@@ -296,7 +347,13 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     val span = (keys.maxOf { it.top } - first).coerceAtLeast(1)
                     for (key in keys) key.delay = PinKeyFrames.stagger((key.top - first).toFloat() / span)
                 }
+                if (generation != LockWallpaperTracker.generation) {
+                    generation = LockWallpaperTracker.generation
+                    optics.release()
+                    keys.forEach { it.view.invalidate() }
+                }
                 for (key in keys) key.render(enter, nativeArrival)
+                delete?.render(enter, nativeArrival)
                 enter = false
             }
             // Never hold or cancel a platform frame.
@@ -304,7 +361,8 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         }
     }
 
-    private class Key(val view: View, val top: Int) {
+    private class Key(val view: View, val top: Int, val optics: LockGlass,
+                      val deleting: Boolean = false) {
         var delay = 0L
         private var pose = PinKeyFrames.rest
         private var pressed = false
@@ -320,7 +378,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             }
             val fresh = halo == null
             val background = view.background
-            val glass = halo ?: Halo(view.resources.displayMetrics.density, background)
+            val glass = halo ?: Halo(view, background, optics, deleting)
             val rect = background?.bounds
             if (rect != null && !rect.isEmpty && rect.left >= 0 && rect.top >= 0 &&
                 rect.right <= view.width && rect.bottom <= view.height) glass.bounds = rect
@@ -345,7 +403,8 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 else -> PinKeyFrames.RELEASE_MS
             }
             fun sample(t: Float) = if (arriving) PinKeyFrames.entrance(t, nativeArrival)
-                else PinKeyFrames.contact(from, down, t)
+                else if (down) PinKeyFrames.contact(from, true, t, deleting)
+                else PinReference.release(from, t, deleting)
 
             // Drive the glass separately. An OEM animation can already own
             // View.animation or replace it halfway through the entrance.
@@ -395,7 +454,10 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
     }
 
     /** Non-interactive glass highlight. Keep the OEM ripple and text underneath. */
-    private class Halo(private val density: Float, background: Drawable?) : Drawable() {
+    private class Halo(private val owner: View, background: Drawable?,
+                       private val optics: LockGlass, private val deleting: Boolean) : Drawable() {
+        private val density = owner.resources.displayMetrics.density
+        private val sweep = Matrix()
         private val samsung = background?.javaClass?.name == RECOIL
         private val darkGlass = if (samsung && background is LayerDrawable && background.numberOfLayers > 0) {
             // One UI swaps the base oval for dark glass on light wallpapers.
@@ -415,12 +477,13 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
 
         override fun onBoundsChange(bounds: Rect) {
             radius = PinKeyFrames.radius(bounds.width(), bounds.height(), rim.strokeWidth)
+            if (deleting) radius *= .72f
             if (radius <= 0f) return
             // Feather the center so the native label stays legible. Follow
             // the existing circular edge rather than adding a smaller disc.
             val hue = if (darkGlass) Color.BLACK else Color.WHITE
             surface.shader = RadialGradient(bounds.exactCenterX(), bounds.exactCenterY(), radius,
-                intArrayOf((hue and 0xffffff) or 0x33_000000, (hue and 0xffffff) or 0x66_000000, hue),
+                intArrayOf((hue and 0xffffff) or 0x65_000000, (hue and 0xffffff) or 0xB0_000000.toInt(), hue),
                 floatArrayOf(0f, .46f, 1f), Shader.TileMode.CLAMP)
             rim.shader = LinearGradient(bounds.left.toFloat(), bounds.top.toFloat(),
                 bounds.left + bounds.width() * .58f, bounds.bottom.toFloat(),
@@ -438,13 +501,18 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             if (radius < 8f * density) return
             val cx = bounds.exactCenterX()
             val cy = bounds.exactCenterY()
-            val base = if (samsung) .115f else .135f
-            val highlight = if (samsung) .46f else .48f
+            if (deleting && light <= 0f) return
+            if (!deleting) optics.key(canvas, owner, cx, cy, radius, light)
+            val base = if (deleting) 0f else if (samsung) .145f else .155f
+            val highlight = if (deleting) .36f else .59f
+            sweep.setRotate(light * 38f, cx, cy)
+            rim.shader?.setLocalMatrix(sweep)
             surface.alpha = (opacity * (base + light * highlight)).roundToInt().coerceIn(0, 255)
-            rim.alpha = (opacity * (.64f + .35f * light)).roundToInt().coerceIn(0, 255)
+            rim.alpha = (opacity * (if (deleting) light * .62f else .69f + .30f * light))
+                .roundToInt().coerceIn(0, 255)
             canvas.drawCircle(cx, cy, radius, surface)
             canvas.drawCircle(cx, cy, radius, rim)
-            if (!reported) {
+            if (!reported && !deleting) {
                 reported = true
                 HookReporter.pinSurfaceDrawn()
             }

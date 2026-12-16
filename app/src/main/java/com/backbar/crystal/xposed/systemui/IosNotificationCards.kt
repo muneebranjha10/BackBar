@@ -39,6 +39,7 @@ internal object IosNotificationCards {
     private var lensFailed = false
     private var firstMaterial = true
     private var firstLens = true
+    private val frost = LockGlass()
 
     private fun active() = GlassConfig.enabled && GlassConfig.iosNotificationCenter && !DozeTracker.isDozing
 
@@ -131,7 +132,7 @@ internal object IosNotificationCards {
                 HookEnv.log("$TAG: native background glass rendered")
             }
             if (!lensFailed) drawOptics(c, v, card, locked, alpha, d)
-            card.reflect(c, alpha)
+            card.reflect(c, alpha, if (locked) LockNotificationStack.tilt(row) else 0f)
         } finally {
             c.restoreToCount(save)
         }
@@ -146,10 +147,11 @@ internal object IosNotificationCards {
             val y = xy[1] + b.top
             if (x < frame.screenRect.left || y < frame.screenRect.top ||
                 x + b.width() > frame.screenRect.right || y + b.height() > frame.screenRect.bottom) return
+            if (locked) frost.card(c, card.path, frame, x, y, b.width(), b.height(), d, alpha)
             val lens = sharedLens ?: BackdropV2Lens().also { sharedLens = it }
             // The shader masks the bevel itself. No per-row layer, path clip or second row draw.
             val drawn = lens.draw(c, card.path, frame, x, y, b.width(), b.height(), card.radii,
-                minOf(8f * d, b.height() * .2f), 4f * d, continuousEdge = true, fast = true,
+                minOf((if (locked) 11f else 8f) * d, b.height() * .2f), (if (locked) 5.7f else 4f) * d, continuousEdge = true, fast = true,
                 opacity = .82f * alpha / 255f, dispersionOverride = .32f, clearCover = true)
             if (drawn && firstLens) {
                 firstLens = false
@@ -168,7 +170,7 @@ internal object IosNotificationCards {
     private var lockFrameTime = -1L
     private var cachedUser = -1
     private var cachedFrame: BackdropFrame? = null
-    private fun lockFrame(v: View): BackdropFrame? {
+    fun lockFrame(v: View): BackdropFrame? {
         val root = v.rootView
         if (root.width <= 0 || root.height <= root.width) return null
         val user = v.context.call("getUserId") as? Int ?: return null
@@ -216,6 +218,7 @@ internal object IosNotificationCards {
     private val redraw = Runnable {
         Guard.run("$TAG.refresh", Unit) {
             LockNotificationStack.refresh()
+            frost.release()
             cachedFrame = null
             lockFrameTime = -1L
             if (!active()) sharedLens = null

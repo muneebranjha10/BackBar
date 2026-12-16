@@ -161,9 +161,9 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 status.pinHooks == 0 -> "No compatible keypad hooks. See Diagnostics."
                 status.pinHooks == null -> "Waiting for the keypad report"
                 !android.animation.ValueAnimator.areAnimatorsEnabled() -> "System animations are turned off"
-                !state.settings.isOn(GlassToggle.PIN_KEY_MOTION) -> "Glass keys rise, light up and spring back"
+                !state.settings.isOn(GlassToggle.PIN_KEY_MOTION) -> "Glass keys rise, brighten on hold and spring back. Falling dots on supported PIN screens."
                 !status.pinMotionEnabled -> "Waiting for System UI to apply the setting. Check Diagnostics if it stays here."
-                status.pinKeypadDrawn -> "Keypad effect drawn · System UI confirmed"
+                status.pinKeypadDrawn -> "Glass keys drawn · Try tapping, holding and deleting"
                 else -> "Open the phone’s PIN screen once, then return here to check the effect"
             }
             RootedMenuRow("PIN keypad animation", summary, R.drawable.ic_section_lockscreen,
@@ -186,7 +186,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         }
         item(key = "ios_notification_center") {
             RootedMenuRow("iOS Notification Center",
-                "Reflective glass cards on the lock screen and notification shade",
+                "Glass for Samsung’s visible cards. Choose detailed lock screen notifications in Settings.",
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.IOS_NOTIFICATION_CENTER), enabled,
                 { viewModel.onToggle(GlassToggle.IOS_NOTIFICATION_CENTER, it) })
         }
@@ -195,12 +195,15 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 val summary = when {
                     !active -> connection
                     status.stackHooks == 0 -> "Lock screen stack unavailable. See Diagnostics."
-                    !state.settings.isOn(GlassToggle.HOME_COVER_GLASS) ->
-                        "Use detailed lock screen cards. Enable Liquid Glass slide to show a stack on Home."
-                    !status.launcherScoped -> "Select One UI Home in LSPosed for the Home stack"
-                    !access -> "For Home, tap Allow notifications on Home below"
-                    !listenerReady -> "Android access granted. Waiting for the notification service to connect."
-                    else -> "Home connected · Two or more eligible notifications form a stack. Tap to expand."
+                    !state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS) ->
+                        "Fold two or more visible lock screen cards into a stack"
+                    !state.settings.isOn(GlassToggle.IOS_LOCKSCREEN_GESTURES) ->
+                        "Pull up on the stack. Turn on iPhone-style lock screen gestures to swipe from the middle."
+                    state.settings.isOn(GlassToggle.HOME_COVER_GLASS) && !status.launcherScoped ->
+                        "Swipe up from the middle on the lock screen. Home also needs One UI Home scope."
+                    state.settings.isOn(GlassToggle.HOME_COVER_GLASS) && (!access || !listenerReady) ->
+                        "Swipe up from the middle on the lock screen. Only the Home slide needs notification access."
+                    else -> "Swipe up from the middle to unfold two or more visible cards. Swipe down on empty space to fold."
                 }
                 RootedMenuRow("Stack notifications", summary,
                     R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS), enabled,
@@ -231,7 +234,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 { viewModel.onToggle(GlassToggle.FLUID_UNLOCK, it) })
         }
         item(key = "ios_lockscreen_gestures") {
-            RootedMenuRow("iPhone-style lock screen gestures", "Experimental · bottom swipe to unlock, middle swipe for notifications",
+            RootedMenuRow("iPhone-style lock screen gestures", "Swipe up from the middle for notifications or from the bottom for Samsung unlock",
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.IOS_LOCKSCREEN_GESTURES), enabled,
                 { viewModel.onToggle(GlassToggle.IOS_LOCKSCREEN_GESTURES, it) })
         }
