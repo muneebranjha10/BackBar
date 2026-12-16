@@ -4,6 +4,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StackPullTest {
+    @Test fun oneCoalescedMoveAndReleaseStillRecognizeShortFlick() {
+        for (start in listOf(0f, 1f)) {
+            val deck = StackPull(start, 3f, 24f, 450f, downTime = 50L)
+            val dy = if (start == 0f) -112f else 112f
+            deck.move(0f, dy, 81L)
+            deck.move(0f, dy, 91L)
+            assertEquals(start == 0f, deck.finish(false, false))
+        }
+    }
+
+    @Test fun badMetricsLeaveNativePositionIntact() {
+        for (density in listOf(-1f, 0f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            val deck = StackPull(0f, density, 24f, 450f)
+            assertEquals(0f, deck.move(0f, -390f, 100L), 0f)
+            assertFalse(deck.finish(false, true))
+        }
+    }
+
     private fun drag() = StackPull(0f, 3f, 24f, 450f)
 
     @Test fun middlePullCanBeReversedBeforeRelease() {

@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.accessibility.AccessibilityManager
 import android.view.animation.LinearInterpolator
+import androidx.core.view.isVisible
 import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.call
@@ -195,15 +196,15 @@ internal object LockNotificationStack {
         val y = e.rawY - location[1]
         val h = root.height.toFloat()
         val d = host.resources.displayMetrics.density
-        // No ownership of the lower unlock strip, including when rows extend
-        // into it. Restore native rows before dispatching the original DOWN.
-        if (LockscreenGesturePolicy.bottom(y, h, d) || e.pointerCount != 1) {
+        // The clock, status bar and bottom unlock strip stay native, even
+        // when a tall row's original bounds extend into one of those areas.
+        if (!LockscreenGesturePolicy.middle(y, h, d) || e.pointerCount != 1) {
             deck.releaseForGesture()
             return false
         }
         if (deck.contains(e.rawX, e.rawY)) {
             val slop = ViewConfiguration.get(host.context).scaledTouchSlop.toFloat()
-            if (!deck.beginPull(slop)) {
+            if (!deck.beginPull(slop, e.downTime)) {
                 deck.releaseForGesture()
                 return false
             }
@@ -215,15 +216,15 @@ internal object LockNotificationStack {
         }
         // Empty space is still handled by Samsung. The gesture router below
         // can request an interactive pull once the direction is known.
-        if (!LockscreenGestureRouter.active() || !LockscreenGesturePolicy.middle(y, h, d))
-            deck.releaseForGesture()
+        if (!LockscreenGestureRouter.active()) deck.releaseForGesture()
         return false
     }
 
-    fun pullFromMiddle(dx: Float, dy: Float, time: Long, slop: Float): Boolean = guarded(false) {
+    fun pullFromMiddle(dx: Float, dy: Float, time: Long, slop: Float, downTime: Long): Boolean = guarded(false) {
         val deck = session ?: return@guarded false
         val group = deck.host.get() ?: return@guarded false
-        if (ownedDown >= 0 || !enabled() || !deck.canInteract(group) || !deck.beginMiddle(group, slop, dy))
+        if (ownedDown >= 0 || !enabled() || !deck.canInteract(group) ||
+            !deck.beginMiddle(group, slop, dy, downTime))
             return@guarded false
         deck.drag(dx, dy, time)
         true
@@ -353,7 +354,9 @@ internal object LockNotificationStack {
 
         private fun suitable(group: ViewGroup): Boolean =
             enabled() && canInteract(group) && group.alpha > .99f &&
-                group.field("mIsBeingDragged") != true && group.field("mSwipingInProgress") != true &&
+                group.field("mIsBeingDragged") != true &&
+                (group.field("mSwipeHelper").field("mIsSwiping") ?: group.field("mSwipingInProgress")) != true &&
+                group.field("mInHeadsUpPinnedMode") != true && group.field("mHeadsUpAnimatingAway") != true &&
                 group.field("mAnimationRunning") != true
 
         private fun eligible(v: View) =
@@ -363,7 +366,7 @@ internal object LockNotificationStack {
             v.width > 0 && v.height > 0 && !v.isPressed && abs(v.translationX) < 1f && v.scaleY == 1f &&
             v.field("mDrawingAppearAnimation") != true && v.field("mExpandAnimationRunning") != true &&
             v.field("mShowNoBackground") != true && v.call("isPinned") != true &&
-            v.call("isHeadsUp") != true && v.call("isHeadsUpAnimatingAway") != true &&
+            !IosNotificationCards.headsUp(v) && v.call("isHeadsUpAnimatingAway") != true &&
             v.call("isChildInGroup") != true && v.call("isGroupExpanded") != true &&
             v.call("isGroupExpansionChanging") != true &&
             ((v.field("mClipTopAmount") as? Number)?.toInt() ?: 0) == 0 &&
@@ -376,7 +379,7 @@ internal object LockNotificationStack {
             val all = ArrayList<Row>()
             for (i in 0 until group.childCount) {
                 val child = group.getChildAt(i)
-                if (rowType?.isInstance(child) != true || child.visibility != View.VISIBLE || child.alpha <= 0f) continue
+                if (!visibleRow(child)) continue
                 all.add(Row(child))
             }
             if (all.size < 2) return
@@ -442,24 +445,24 @@ internal object LockNotificationStack {
             old?.cancel()
         }
 
-        fun beginMiddle(group: ViewGroup, slop: Float, dy: Float): Boolean {
+        fun beginMiddle(group: ViewGroup, slop: Float, dy: Float, downTime: Long): Boolean {
             if (pull != null) return true
             if (expanded) {
                 if (dy <= 0f) return false
                 expanded = false
                 build(group, 1f)
                 if (rows.isEmpty()) { expanded = true; return false }
-                if (beginPull(slop)) return true
+                if (beginPull(slop, downTime)) return true
                 restore()
                 expanded = true
                 return false
             }
             if (dy > 0f && (rows.isEmpty() || progress == 0f)) return false
             if (rows.isEmpty()) fold(group)
-            return beginPull(slop)
+            return beginPull(slop, downTime)
         }
 
-        fun beginPull(slop: Float): Boolean {
+        fun beginPull(slop: Float, downTime: Long): Boolean {
             if (pull != null) return true
             if (expanded || rows.isEmpty()) return false
             val group = host.get() ?: return false
@@ -468,7 +471,7 @@ internal object LockNotificationStack {
                 }) return false
             stopAnimation()
             val d = group.resources.displayMetrics.density
-            pull = StackPull(progress, d, slop, anchor - rows.first().top)
+            pull = StackPull(progress, d, slop, anchor - rows.first().top, downTime)
             return true
         }
 
@@ -593,12 +596,14 @@ internal object LockNotificationStack {
             return true
         }
 
+        private fun visibleRow(child: View) =
+            rowType?.isInstance(child) == true && child.isVisible && child.alpha > 0f
+
         private fun visibleRows(group: ViewGroup): Int {
             var visible = 0
             for (i in 0 until group.childCount) {
                 val child = group.getChildAt(i)
-                if (rowType?.isInstance(child) == true && child.visibility == View.VISIBLE && child.alpha > 0f)
-                    visible++
+                if (visibleRow(child)) visible++
             }
             return visible
         }

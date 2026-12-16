@@ -102,4 +102,29 @@ class StackGeometryTest {
         assertTrue(StackGeometry.stableRun(listOf(card(0f), card(108f), card(2f)), 1f).isEmpty())
         assertTrue(StackGeometry.stableRun(listOf(card(0f), StackGeometry.Slot(108f,108f,true)), 1f).isEmpty())
     }
+
+    @Test fun foldingMixedHeightsAtPhoneDensitiesKeepsBackCardsBelowTheFront() {
+        val random = kotlin.random.Random(405)
+        for (density in listOf(1f, 2.625f, 3f, 3.5f, 4f)) repeat(40) {
+            val heights = List(random.nextInt(2, 9)) { (density * random.nextInt(48, 166)).toInt() }
+            var top = 0f
+            val native = heights.map { h -> top.also { top += h + random.nextInt(0, 16) * density } }
+            val end = native.last() + heights.last()
+            val anchor = end - heights.first() - StackGeometry.depth(heights.lastIndex) * 7f * density
+            for (frame in 0..60) {
+                val open = frame / 60f
+                var bottom = 0f
+                for ((i, h) in heights.withIndex()) {
+                    val y = StackGeometry.top(i, heights.first().toFloat(), h.toFloat(), anchor,
+                        native[i], density, open)
+                    val cut = StackGeometry.reveal(i, y, bottom, h)
+                    assertTrue(cut in 0..h)
+                    assertTrue(y + cut >= bottom - .002f)
+                    assertTrue(y + h <= end + .002f)
+                    bottom = y + h
+                    if (frame == 60) assertEquals(native[i], y, .002f)
+                }
+            }
+        }
+    }
 }

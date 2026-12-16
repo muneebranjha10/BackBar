@@ -29,10 +29,12 @@ internal class StackPull(
     private val initial: Float,
     private val density: Float,
     private val slop: Float,
-    available: Float
+    available: Float,
+    downTime: Long = -1L
 ) {
-    private val travel = available.coerceIn(94f * density, 172f * density)
-    private var lastTime = -1L
+    private val travel = if (density.isFinite() && density > 0f && slop.isFinite() && slop >= 0f &&
+        available.isFinite()) available.coerceIn(94f * density, 172f * density) else 0f
+    private var lastTime = downTime
     private var previous = 0f
     private var speed = 0f
     var open = initial

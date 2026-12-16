@@ -95,6 +95,11 @@ internal object IosNotificationCards {
         return null
     }
 
+    // Samsung exposes isHeadsUpState on ExpandableNotificationRow. Older
+    // branches use a field or the AOSP accessor. Skip all transient banners.
+    internal fun headsUp(row: View): Boolean =
+        (row.call("isHeadsUpState") ?: row.field("mIsHeadsUp") ?: row.call("isHeadsUp")) == true
+
     private fun draw(v: View, c: Canvas, rowType: Class<*>) {
         if (!v.isAttachedToWindow || !v.isShown || v.display?.displayId != 0 || v.alpha <= 0f) return
         val row = findRow(v, rowType) ?: return
@@ -121,7 +126,7 @@ internal object IosNotificationCards {
         val grouped = row.call("isChildInGroup") == true || row.call("isGroupExpanded") == true ||
             row.field("mShowNoBackground") == true
         val transient = v.isPressed || row.isPressed || stock.field("mIsPressed") == true ||
-            row.call("isPinned") == true || v.field("mIsPinned") == true || row.call("isHeadsUp") == true ||
+            row.call("isPinned") == true || v.field("mIsPinned") == true || headsUp(row) ||
             row.call("isHeadsUpAnimatingAway") == true || v.field("mExpandAnimationRunning") == true ||
             row.field("mExpandAnimationRunning") == true || row.call("isGroupExpansionChanging") == true
         if (!IosNotificationGeometry.eligible(alpha, locked, DozeTracker.isDozing, grouped, transient)) return
