@@ -18,6 +18,7 @@ internal fun modLabel(name: String): Int? = when (name) {
     "LockscreenShortcutGlass" -> R.string.page_lockscreen_shortcuts_title
     "LockscreenClockGlass" -> R.string.page_lockscreen_clock_title
     "BouncerGlass" -> R.string.page_bouncer_title
+    "PinKeyMotion" -> R.string.pin_key_motion_title
     "VolumeGlass" -> R.string.page_volume_title
     "PowerMenuGlass" -> R.string.page_power_menu_title
     "SwitchGlass" -> R.string.page_switches_title

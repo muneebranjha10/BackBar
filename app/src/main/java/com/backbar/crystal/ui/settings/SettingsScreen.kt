@@ -56,7 +56,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
     if (presetDialog) AlertDialog(
         onDismissRequest = { presetDialog = false },
         title = { Text("Best Liquid Glass settings") },
-        text = { Text("Apply the recommended crystal appearance and balanced 60 FPS profile. Enables selected glass effects, replaces global style and per-surface style overrides, and keeps your master switch and switch colour. Experimental PIN stays off.") },
+        text = { Text("Apply the recommended crystal appearance and balanced 60 FPS profile. Enables selected glass effects, replaces global style and per-surface style overrides, and keeps your master switch and switch colour. Your PIN keypad animation setting stays unchanged.") },
         confirmButton = { TextButton(onClick = {
             presetDialog = false
             applyingPreset = true
@@ -77,7 +77,15 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         onPauseOrDispose { }
     }
     val enabled = state.settings.isOn(GlassToggle.ENABLED)
-    val active = state.status.frameworkActive && !state.status.safeMode
+    val status = state.status
+    val active = status.frameworkActive && status.systemUiScoped && !status.safeMode && !status.restartNeeded
+    val connection = when {
+        !status.frameworkActive -> "LSPosed service unavailable"
+        !status.systemUiScoped -> "Select System UI in LSPosed"
+        status.safeMode -> "System UI effects paused in safe mode"
+        status.restartNeeded -> "Waiting for this build to load in System UI"
+        else -> "System UI reported this build"
+    }
     PageScaffold(title = "LiquidBar") {
         item(key = "public_beta_notice") { com.backbar.crystal.ui.components.PublicBetaNotice() }
         if (state.status.restartNeeded || state.status.safeMode) item(key = "restart") {
@@ -93,7 +101,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                     AppIcon(R.drawable.ic_section_glass, tint = Silver, size = 28.dp)
                     Column(Modifier.weight(1f).padding(horizontal = 13.dp)) {
                         Text("Enable LiquidBar", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                        Text(if (active) "Module connected" else "Check module status", color = if (active) Color(0xFF91D5FF) else Color(0xFFFFC58B), fontSize = 12.sp)
+                        Text(connection, color = if (active) Color(0xFF91D5FF) else Color(0xFFFFC58B), fontSize = 12.sp)
                     }
                     LiquidToggle(enabled, { viewModel.onToggle(GlassToggle.ENABLED, it) }, LocalBackdrop.current)
                 }
@@ -145,8 +153,23 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FACE_UNLOCK_MOTION), enabled,
                 { viewModel.onToggle(GlassToggle.FACE_UNLOCK_MOTION, it) })
         }
+        item(key = "pin_key_motion") {
+            val summary = when {
+                !enabled -> "Enable LiquidBar first"
+                !active -> connection
+                status.pinHooks == 0 -> "No compatible keypad hooks. See Diagnostics."
+                status.pinHooks == null -> "Waiting for the keypad report"
+                !android.animation.ValueAnimator.areAnimatorsEnabled() -> "System animations are turned off"
+                else -> "Glass keys rise, light up and spring back on the native PIN screen"
+            }
+            RootedMenuRow("PIN keypad animation", summary, R.drawable.ic_section_lockscreen,
+                state.settings.isOn(GlassToggle.PIN_KEY_MOTION), enabled,
+                { viewModel.onToggle(GlassToggle.PIN_KEY_MOTION, it) }, onOpenStatus)
+        }
         item(key = "home_cover_glass") {
-            RootedMenuRow("Liquid Glass slide", "Shared wallpaper transition · swipe down from the left or center",
+            RootedMenuRow("Liquid Glass slide",
+                if (status.frameworkActive && !status.launcherScoped) "Select One UI Home in LSPosed"
+                else "Shared wallpaper transition · swipe down from the left or center",
                 R.drawable.ic_section_navigation, state.settings.isOn(GlassToggle.HOME_COVER_GLASS), enabled,
                 { viewModel.onToggle(GlassToggle.HOME_COVER_GLASS, it) })
         }
@@ -161,7 +184,12 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         }
         if (state.settings.isOn(GlassToggle.IOS_NOTIFICATION_CENTER)) {
             item(key = "stack_notifications") {
-                RootedMenuRow("Stack notifications", "Tap the lock screen stack to expand. Also works on Liquid Glass slide.",
+                val summary = when {
+                    !active -> connection
+                    status.stackHooks == 0 -> "Notification hooks unavailable. See Diagnostics."
+                    else -> "Use detailed lock screen notifications. Home also needs Liquid Glass slide and notification access."
+                }
+                RootedMenuRow("Stack notifications", summary,
                     R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS), enabled,
                     { viewModel.onToggle(GlassToggle.STACK_NOTIFICATIONS, it) })
             }
@@ -225,15 +253,6 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             RootedMenuRow("Single-tap activation", "Tap once to toggle; dragging still works",
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SWITCH_SINGLE_TAP),
                 onToggle = { viewModel.onToggle(GlassToggle.SWITCH_SINGLE_TAP, it) })
-        }
-        item(key = "pin_beta_note") {
-            GlassContainer(Panel, Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(15.dp)) {
-                    Text("PIN keypad effect postponed", color = Silver, fontSize = 15.sp)
-                    Text("Samsung's original keypad is used in this public beta. Experimental glass and bounce are disabled for stability.",
-                        color = Muted, fontSize = 12.sp)
-                }
-            }
         }
         if (hasPinWallpaper) item(key = "pin_wallpaper_remove") {
             RootedMenuRow("Remove selected wallpaper", "Delete the previously selected local image",

@@ -49,6 +49,8 @@ object GlassConfig {
     var shadeBackground = false
         private set
     // Read these once per preference update, never via remote preferences in onDraw.
+    var pinKeyMotion = false
+        private set
     var stackNotifications = false
         private set
     var iosNotificationCenter = false
@@ -334,6 +336,7 @@ object GlassConfig {
         brightness = ModulePrefs.boolean(PrefKeys.BRIGHTNESS, PrefKeys.DEFAULT_MODULE)
         media = ModulePrefs.boolean(PrefKeys.MEDIA, PrefKeys.DEFAULT_MODULE)
         shadeBackground = false
+        pinKeyMotion = ModulePrefs.boolean(PrefKeys.PIN_KEY_MOTION, false)
         stackNotifications = ModulePrefs.boolean(PrefKeys.STACK_NOTIFICATIONS, false)
         iosNotificationCenter = ModulePrefs.boolean(PrefKeys.IOS_NOTIFICATION_CENTER, false)
         useNativeHomeClock = ModulePrefs.float(PrefKeys.COVER_CLOCK_STYLE, 0f).toInt() == 0

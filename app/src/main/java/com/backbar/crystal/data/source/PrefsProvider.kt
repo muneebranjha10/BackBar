@@ -178,7 +178,7 @@ class PrefsProvider : ContentProvider() {
             throw FileNotFoundException("Unsupported path or mode")
         val ctx=context ?: throw FileNotFoundException("No context")
         val uid=Binder.getCallingUid()
-        // The PIN effect is postponed; no external wallpaper reads in this beta.
+        // The native PIN key animation never needs wallpaper access.
         if(uid!=Process.myUid()) throw SecurityException("PIN wallpaper is disabled in this beta")
         return ParcelFileDescriptor.open(PinWallpaperAsset.file(ctx),ParcelFileDescriptor.MODE_READ_ONLY)
     }

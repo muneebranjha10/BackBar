@@ -8,11 +8,19 @@ import kotlinx.coroutines.flow.combine
 class ObserveModuleStatusUseCase(private val repository: StatusRepository) {
     operator fun invoke(): Flow<ModuleStatus> = combine(repository.framework, repository.hookReport) { framework, report ->
         val active = framework != null
+        val current = report?.takeUnless { it.isStale(repository.installedApkPath()) }
+        fun count(name: String) = current?.mods?.find { it.name == name }?.let {
+            if (it.broken) 0 else it.hooks
+        }
         ModuleStatus(
             frameworkActive = active,
-            restartNeeded = active && (report == null || report.isStale(repository.installedApkPath())),
+            restartNeeded = active && current == null,
             safeMode = active && report?.safeMode == true,
-            settingsScoped = framework?.scope?.contains("com.android.settings") == true
+            settingsScoped = framework?.scope?.contains("com.android.settings") == true,
+            systemUiScoped = framework?.scope?.contains("com.android.systemui") == true,
+            launcherScoped = framework?.scope?.contains("com.sec.android.app.launcher") == true,
+            pinHooks = count("PinKeyMotion"),
+            stackHooks = count("LockNotificationStack")?.let { minOf(it, count("IosNotificationCards") ?: 0) }
         )
     }
 }

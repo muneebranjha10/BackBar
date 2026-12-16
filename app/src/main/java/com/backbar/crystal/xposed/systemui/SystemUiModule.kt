@@ -22,6 +22,7 @@ object SystemUiModule {
         "WindowDimTracker" to WindowDimTracker::install,
         "DozeTracker" to DozeTracker::install,
         "BackGestureGlass" to BackGestureGlass::install,
+        "PinKeyMotion" to PinKeyMotion::install,
         "IosNavBar" to IosNavBar::install,
         "LockWallpaperTracker" to {
             LockWallpaperTracker.install {
@@ -46,6 +47,7 @@ object SystemUiModule {
     private val refreshers: List<() -> Unit> = listOf(
         CapturePacing::refresh,
         BackGestureGlass::refresh,
+        PinKeyMotion::refresh,
         IosNavBar::refresh,
         HomeLockWallpaper::updateEnabled,
         HomeCoverStatusBarRoute::refresh,

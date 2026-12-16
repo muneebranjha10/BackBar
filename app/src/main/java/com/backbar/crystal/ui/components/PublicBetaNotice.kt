@@ -25,7 +25,7 @@ fun PublicBetaNotice() {
             Image(painterResource(R.drawable.ic_public_beta_warning), "Warning",
                 modifier = Modifier.size(26.dp), colorFilter = ColorFilter.tint(amber))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Early Public Beta", color = amber, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text("PIN motion test · 2.9.0-pin.1", color = amber, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                 Text("LiquidBar · Created by S23_Hype", color = Color.White, fontSize = 13.sp,
                     fontWeight = FontWeight.Medium)
                 Text("Experimental build. Some effects may flicker, lag, or be unavailable on certain One UI versions. SystemUI instability is possible.",

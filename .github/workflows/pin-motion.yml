@@ -1,0 +1,63 @@
+name: LiquidBar PIN motion test
+on:
+  push:
+    branches: [test/liquidbar-pin-motion]
+    paths:
+      - '.github/workflows/pin-motion.yml'
+      - 'app/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: liquidbar-pin-test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Run regression tests, Android lint and the test build
+        run: bash gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleBeta --continue --stacktrace
+      - name: Summarize tests and lint
+        if: always()
+        run: |
+          if test -f app/build/reports/lint-results-debug.txt; then
+            grep -E 'Error:|errors?, [0-9]+ warnings?' app/build/reports/lint-results-debug.txt || true
+          fi
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          suites=[ET.parse(f).getroot() for f in glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml')]
+          for s in suites:
+              if 'PinKeyFrames' in s.get('name',''): print(s.attrib)
+          print({k:sum(int(s.get(k,'0')) for s in suites) for k in ['tests','skipped','failures','errors']})
+          PY
+      - name: Verify test signature, version, non-debuggable manifest and module metadata
+        run: |
+          set -euo pipefail
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          mkdir -p dist
+          apk=LiquidBar-2.9.0-pin.1.apk
+          cp app/build/outputs/apk/beta/*.apk "dist/$apk"
+          cd dist
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/aapt" dump badging "$apk" > ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='72' versionName='2.9.0-pin.1'" ../badging.txt
+          grep -F "targetSdkVersion:'37'" ../badging.txt
+          if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
+          unzip -tq "$apk"
+          unzip -p "$apk" META-INF/xposed/java_init.list | grep -Fx 'com.backbar.crystal.xposed.ModuleMain'
+          unzip -p "$apk" META-INF/xposed/scope.list | grep -Fx 'com.android.systemui'
+          sha256sum "$apk" | tee "$apk.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiquidBar-2.9.0-pin.1
+          path: dist/*
+          if-no-files-found: error
