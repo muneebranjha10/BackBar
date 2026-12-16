@@ -61,4 +61,33 @@ class StackPullTest {
             assertTrue(deck.finish(false, false))
         }
     }
+
+    @Test fun repeatedReleaseSamplePreservesFlickButNotAfterAHold() {
+        val deck = drag()
+        deck.move(0f, -30f, 100L)
+        deck.move(0f, -93f, 119L)
+        for (t in listOf(126L, 135L, 144L)) deck.move(0f, -93f, t)
+        assertTrue(deck.finish(false, false))
+        deck.move(0f, -93f, 224L)
+        assertFalse(deck.finish(false, false))
+    }
+
+    @Test fun openDeckTracksDownwardDragAndCancellation() {
+        val deck = StackPull(1f, 3f, 24f, 450f)
+        assertEquals(1f, deck.move(0f, 13f, 0L), 0f)
+        assertEquals(.5f, deck.move(0f, 249f, 150L), .001f)
+        assertFalse(deck.finish(false, false))
+        assertTrue(deck.finish(true, false))
+        assertEquals(1f, deck.move(0f, 15f, 260L), 0f)
+        assertTrue(deck.finish(false, false))
+    }
+
+    @Test fun shortDownwardFlickAndSlowPullSettleDifferently() {
+        for (flick in listOf(true, false)) {
+            val deck = StackPull(1f, 3f, 24f, 450f)
+            deck.move(0f, 33f, 100L)
+            deck.move(0f, 102f, if (flick) 120L else 320L)
+            assertEquals(!flick, deck.finish(false, false))
+        }
+    }
 }

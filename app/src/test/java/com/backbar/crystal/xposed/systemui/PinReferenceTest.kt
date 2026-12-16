@@ -5,6 +5,37 @@ import org.junit.Test
 import kotlin.math.abs
 
 class PinReferenceTest {
+    @Test fun adjacentTapDurationsNeverSwitchAbruptlyToASecondCurve() {
+        for (delete in listOf(false, true)) {
+            for (step in 0..100) {
+                val u = step / 100f
+                var last = PinReference.release(PinKeyFrames.rest, u, delete)
+                for (ms in 1..PinKeyFrames.PRESS_MS.toInt()) {
+                    val from = PinKeyFrames.contact(PinKeyFrames.rest, true, ms.toFloat() / PinKeyFrames.PRESS_MS, delete)
+                    val p = PinReference.release(from, u, delete)
+                    assertTrue(abs(last.light - p.light) < .04f)
+                    assertTrue(abs(last.scale - p.scale) < .01f)
+                    last = p
+                }
+            }
+        }
+    }
+
+    @Test fun interruptedReleaseStartsNewPressExactlyAtDisplayedPose() {
+        for (hz in listOf(60, 90, 120, 144)) for (delete in listOf(false, true)) {
+            var pose = PinKeyFrames.rest
+            repeat(45) {
+                assertEquals(pose, PinKeyFrames.contact(pose, true, 0f, delete))
+                pose = PinKeyFrames.contact(pose, true, 1000f / hz / PinKeyFrames.PRESS_MS, delete)
+                assertEquals(pose, PinReference.release(pose, 0f, delete))
+                pose = PinReference.release(pose, 1000f / hz / PinKeyFrames.RELEASE_MS, delete)
+                assertTrue(pose.light in 0f..1f)
+                assertTrue(pose.scale in .95f..1.19f)
+            }
+            assertEquals(PinKeyFrames.rest, PinReference.release(pose, 1f, delete))
+        }
+    }
+
     @Test fun staggerMatchesTheReferenceAndEndsWithNoParticles() {
         assertEquals(6, PinReference.DOTS)
         val order = (0..5).sortedBy { i -> (0..789).first { PinReference.dot(i, it.toFloat()).y > 0 } }

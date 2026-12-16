@@ -101,6 +101,15 @@ internal object IosNotificationCards {
         if (row.alpha <= 0f || row.field("mDrawingAppearAnimation") == true) return
         val locked = v.field("mOnKeyguard") == true || row.field("mOnKeyguard") == true
         if (locked) LockNotificationStack.observe(row)
+        // Samsung sometimes composites two backgrounds for the same row.
+        // Avoid doubling the tint and rim when the main layer already draws.
+        if (locked && v === row.field("mBackgroundNormalEffect")) {
+            val main = row.field("mBackgroundNormal") as? View
+            if (main != null && main !== v && main.isShown && main.alpha >= .99f &&
+                main.width > 0 && main.height > 0 &&
+                (main.field("mDrawableAlpha") as? Number)?.toInt() != 0 &&
+                (main.field("mBackground") as? Drawable)?.bounds?.isEmpty == false) return
+        }
         val stock = v.field("mBackground") as? Drawable ?: return
         val rect = stock.bounds
         if (!IosNotificationGeometry.visibleBounds(rect.left, rect.top, rect.right, rect.bottom,
@@ -132,7 +141,7 @@ internal object IosNotificationCards {
                 HookEnv.log("$TAG: native background glass rendered")
             }
             if (!lensFailed) drawOptics(c, v, card, locked, alpha, d)
-            card.reflect(c, alpha, if (locked) LockNotificationStack.tilt(row) else 0f)
+            card.reflect(c, alpha, if (locked) LockNotificationStack.tilt(row) else 0f, locked)
         } finally {
             c.restoreToCount(save)
         }
@@ -179,24 +188,29 @@ internal object IosNotificationCards {
         lockFrameTime = time
         cachedUser = user
         cachedFrame = null
-        // Some Samsung engines never pass through CanvasEngine. Reuse the
-        // cover's verified crop if it is available for this display.
-        if (GlassConfig.homeCoverGlass) {
-            val preview = HomeLockWallpaper.preview(user)
-            if (preview != null && preview.width.toLong() * root.height / root.width in
-                (preview.height - 2L)..(preview.height + 2L)) {
-                root.getLocationOnScreen(xy)
-                val bounds = Rect(xy[0], xy[1], xy[0] + root.width, xy[1] + root.height)
-                return BackdropFrame(preview, bounds, preview.width.toFloat() / root.width)
-                    .also { cachedFrame = it }
-            }
-        }
-        if (user < 0 || user != LockWallpaperTracker.sourceUser) return null
+        if (user < 0 || ActivityManager::class.java.callStatic("getCurrentUser") != user) return null
+        val frame = trackedFrame(root, user) ?: recentFrame(root) ?: return null
+        cachedFrame = frame
+        return frame
+    }
+
+    // A live Samsung engine can skip CanvasEngine entirely. Only borrow
+    // an existing current-user lock wallpaper with the same screen crop.
+    private fun recentFrame(root: View): BackdropFrame? {
+        val bitmap = WallpaperSurfaceSource.recentBitmap() ?: return null
+        if (bitmap.width.toLong() * root.height / root.width !in
+            (bitmap.height - 2L)..(bitmap.height + 2L)) return null
+        root.getLocationOnScreen(xy)
+        val bounds = Rect(xy[0], xy[1], xy[0] + root.width, xy[1] + root.height)
+        return BackdropFrame(bitmap, bounds, bitmap.width.toFloat() / root.width)
+    }
+
+    private fun trackedFrame(root: View, user: Int): BackdropFrame? {
+        if (user != LockWallpaperTracker.sourceUser) return null
         val bitmap = LockWallpaperTracker.source ?: return null
         val placement = LockWallpaperTracker.placement ?: return null
         val zoom = LockWallpaperTracker.scale
         if (bitmap.isRecycled || placement.isEmpty || !zoom.isFinite() || zoom !in 1f..2f ||
-            ActivityManager::class.java.callStatic("getCurrentUser") != user ||
             user != LockWallpaperTracker.sourceUser || bitmap !== LockWallpaperTracker.source) return null
         val cx = root.width / 2f
         val cy = root.height / 2f
@@ -204,7 +218,9 @@ internal object IosNotificationCards {
         RectF(cx + (placement.left - cx) * zoom, cy + (placement.top - cy) * zoom,
             cx + (placement.right - cx) * zoom, cy + (placement.bottom - cy) * zoom).roundOut(mapped)
         if (mapped.isEmpty) return null
-        return BackdropFrame(bitmap, mapped, bitmap.width.toFloat() / mapped.width()).also { cachedFrame = it }
+        root.getLocationOnScreen(xy)
+        mapped.offset(xy[0], xy[1])
+        return BackdropFrame(bitmap, mapped, bitmap.width.toFloat() / mapped.width())
     }
 
     private var generation = -1

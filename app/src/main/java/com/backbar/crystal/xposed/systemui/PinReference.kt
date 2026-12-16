@@ -44,7 +44,10 @@ internal object PinReference {
     fun release(from: PinPose, progress: Float, deleting: Boolean): PinPose {
         if (!progress.isFinite() || progress >= 1f) return PinKeyFrames.rest
         if (progress <= 0f) return from
-        val rise = if (from.light >= .76f) 0f else TAP_RISE_MS.toFloat() / PinKeyFrames.RELEASE_MS
+        // Complete a short tap, then progressively shorten the rise as the
+        // key approaches its held pose. Avoid a jump between adjacent frames.
+        val remaining = ((1f - from.light) / .65f).coerceIn(0f, 1f)
+        val rise = TAP_RISE_MS.toFloat() / PinKeyFrames.RELEASE_MS * remaining
         if (progress < rise) return PinKeyFrames.contact(from, true, progress / rise, deleting)
         val peak = if (rise > 0f) PinKeyFrames.contact(from, true, 1f, deleting) else from
         return PinKeyFrames.contact(peak, false, (progress - rise) / (1f - rise), deleting)

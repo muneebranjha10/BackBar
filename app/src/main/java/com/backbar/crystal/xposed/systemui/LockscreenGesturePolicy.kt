@@ -51,10 +51,17 @@ internal class StackPull(
             sideways = abs(dx) >= abs(dy)
         }
         if (!moved || sideways) return initial
-        val distance = (-dy - slop).coerceAtLeast(0f)
+        val distance = when {
+            dy < -slop -> -dy - slop
+            dy > slop -> -dy + slop
+            else -> 0f
+        }
         val dt = time - lastTime
+        // ACTION_UP often repeats the final MOVE position. Keep the last
+        // velocity for one short release, but expire it if the finger rests.
+        if (lastTime >= 0L && distance == previous && dt in 0L..48L) return open
         if (lastTime >= 0L && dt > 0L) {
-            speed = if (dt > 90L) 0f else
+            speed = if (dt > 90L || distance == previous) 0f else
                 speed * .32f + ((distance - previous) / dt / density).coerceIn(-3f, 3f) * .68f
         }
         previous = distance
@@ -67,6 +74,7 @@ internal class StackPull(
         if (cancelled || sideways) return initial >= .5f
         if (!moved) return tapOnCard || initial >= .5f
         if (speed < -.48f && open < .90f) return false
-        return open >= .42f || (speed >= .52f && previous >= density * 17f)
+        if (speed >= .52f && open > .10f && (initial > .5f || previous >= density * 17f)) return true
+        return if (initial >= .5f) open > .58f else open >= .42f
     }
 }

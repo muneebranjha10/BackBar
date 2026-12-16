@@ -13,12 +13,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import android.content.Intent
-import android.content.ComponentName
-import android.provider.Settings
-import com.backbar.crystal.data.source.CoverNotificationListener
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -70,11 +66,8 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         dismissButton = { TextButton(onClick = { presetDialog = false }) { Text("Cancel") } }
     )
     var hasPinWallpaper by remember { mutableStateOf(PinWallpaperAsset.exists(context)) }
-    var access by remember { mutableStateOf(false) }
-    val listenerReady by CoverNotificationListener.isConnected.collectAsStateWithLifecycle()
     LifecycleResumeEffect(viewModel) {
         viewModel.onResume()
-        access = runCatching { CoverNotificationListener.granted(context) }.getOrDefault(false)
         onPauseOrDispose { }
     }
     val enabled = state.settings.isOn(GlassToggle.ENABLED)
@@ -171,18 +164,8 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 { viewModel.onToggle(GlassToggle.PIN_KEY_MOTION, it) }, onOpenStatus)
         }
         item(key = "home_cover_glass") {
-            RootedMenuRow("Liquid Glass slide",
-                when {
-                    !active -> connection
-                    !status.launcherScoped -> "Select One UI Home in LSPosed and restart it"
-                    status.homeSlideHooks == 0 -> "Status bar unavailable. Swipe down inside Home."
-                    else -> "On Home, pull from the top left or center. Swipe up on the slide to close."
-                },
-                R.drawable.ic_section_navigation, state.settings.isOn(GlassToggle.HOME_COVER_GLASS), enabled,
-                { viewModel.onToggle(GlassToggle.HOME_COVER_GLASS, it) })
-        }
-        if (state.settings.isOn(GlassToggle.HOME_COVER_GLASS)) item(key = "cover_clock_editor") {
-            CoverClockEditor(state.settings,viewModel)
+            RootedMenuRow("Liquid Glass slide", "Home screen · Coming soon in the next update",
+                R.drawable.ic_section_navigation, enabled = false)
         }
         item(key = "ios_notification_center") {
             RootedMenuRow("iOS Notification Center",
@@ -193,39 +176,23 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         if (state.settings.isOn(GlassToggle.IOS_NOTIFICATION_CENTER)) {
             item(key = "stack_notifications") {
                 val summary = when {
+                    !enabled -> "Enable LiquidBar first"
                     !active -> connection
                     status.stackHooks == 0 -> "Lock screen stack unavailable. See Diagnostics."
                     !state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS) ->
                         "Fold two or more visible lock screen cards into a stack"
+                    status.stackHooks == null -> "Waiting for the System UI report"
+                    !status.stackEnabled -> "Waiting for System UI to apply the stack setting"
+                    !status.stackDrawn ->
+                        "Waiting for two visible cards. Choose detailed lock screen notifications in Samsung Settings."
                     !state.settings.isOn(GlassToggle.IOS_LOCKSCREEN_GESTURES) ->
-                        "Pull up on the stack. Turn on iPhone-style lock screen gestures to swipe from the middle."
-                    state.settings.isOn(GlassToggle.HOME_COVER_GLASS) && !status.launcherScoped ->
-                        "Swipe up from the middle on the lock screen. Home also needs One UI Home scope."
-                    state.settings.isOn(GlassToggle.HOME_COVER_GLASS) && (!access || !listenerReady) ->
-                        "Swipe up from the middle on the lock screen. Only the Home slide needs notification access."
-                    else -> "Swipe up from the middle to unfold two or more visible cards. Swipe down on empty space to fold."
+                        "Stack drawn · Turn on iPhone-style lock screen gestures to swipe from the middle."
+                    status.gestureHooks == 0 -> "Stack drawn · Pull up on the cards. Middle swipe unavailable."
+                    else -> "Stack drawn · Swipe up from the middle to unfold. Pull down on empty space to fold."
                 }
                 RootedMenuRow("Stack notifications", summary,
                     R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS), enabled,
                     { viewModel.onToggle(GlassToggle.STACK_NOTIFICATIONS, it) })
-            }
-        }
-        if (access || (state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS) &&
-                state.settings.isOn(GlassToggle.IOS_NOTIFICATION_CENTER) &&
-                state.settings.isOn(GlassToggle.HOME_COVER_GLASS))) {
-            item(key = "cover_notification_access") {
-                RootedMenuRow(if (access) "Manage Home notification access" else "Allow notifications on Home",
-                    "Optional Android notification access. The unlocked slide shares app names and public previews with One UI Home. Private messages stay hidden.",
-                    R.drawable.ic_section_notifications, onOpen = {
-                        val service = ComponentName(context, CoverNotificationListener::class.java)
-                        val detail = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-                            .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, service.flattenToString())
-                        runCatching { context.startActivity(detail) }.recoverCatching {
-                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                        }.onFailure {
-                            Toast.makeText(context, "Open Notification access in Android Settings", Toast.LENGTH_LONG).show()
-                        }
-                    })
             }
         }
         item(key = "fluid_unlock") {

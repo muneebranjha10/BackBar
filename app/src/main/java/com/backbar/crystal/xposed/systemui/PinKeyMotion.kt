@@ -272,7 +272,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 val button = lines.last().findViewById<View>(deleteId)
                 if (button != null && button.javaClass.name == KG + "NumPadButton" &&
                     button.parent === lines.last()) {
-                    delete = Key(button, keys.last().top, optics, deleting = true).apply {
+                    delete = Key(button, keys.last().top, optics, drop, deleting = true).apply {
                         delay = PinKeyFrames.stagger(1f)
                     }
                 }
@@ -305,7 +305,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 // The normal and themed keys use the same Samsung key view.
                 // This overlay only decorates the outside edge of that view.
                 if (v.width > 0 && v.height > 0) {
-                    keys.add(Key(v, top, optics))
+                    keys.add(Key(v, top, optics, drop))
                 }
             } else if (v is ViewGroup) {
                 for (i in 0 until v.childCount) {
@@ -330,20 +330,20 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     rescan = false
                     collect(root, 0)
                     // The first pre-draw can precede the last row's layout.
-                    // Retry briefly, then draw the measured keys only. Layout
-                    // callbacks re-arm discovery, even after a delayed inflation.
+                    // Retry briefly, then wait for a layout callback. Never
+                    // animate a partial pad or report it as fully drawn.
                     waitingForLayout = keys.size < 10
                     if (waitingForLayout && attempts++ < 6) {
                         rescan = true
                         root.postInvalidateOnAnimation()
                         return@safe
                     }
-                    if (keys.isEmpty() || keys.size > 10) {
+                    if (keys.size != 10) {
                         enter = false
                         keys.clear()
                         return@safe
                     }
-                    if (!waitingForLayout) attempts = 0
+                    attempts = 0
                     fitSamsungGrid()
                     nativeArrival = root.javaClass.name == SAMSUNG_PANEL &&
                         (root.field("mAppearAnimator") as? ValueAnimator)?.isStarted == true
@@ -365,7 +365,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         }
     }
 
-    private class Key(val view: View, val top: Int, val optics: LockGlass,
+    private class Key(val view: View, val top: Int, val optics: LockGlass, private val drop: PinDrop,
                       val deleting: Boolean = false) {
         var delay = 0L
         private var pose = PinKeyFrames.rest
@@ -396,9 +396,11 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             // presentation flag, with no touch listener or pointer coordinates.
             val down = view.isPressed ||
                 background?.state?.contains(android.R.attr.state_pressed) == true
-            if (!entering && !fresh && down == pressed) return
+            val phase = PinKeyFrames.phase(entering, pressed, down)
+            if (phase == PinKeyFrames.Phase.KEEP) return
+            if (phase == PinKeyFrames.Phase.PRESS) drop.stop()
             pressed = down
-            val arriving = (entering || fresh) && !down
+            val arriving = phase == PinKeyFrames.Phase.ARRIVE
             val from = pose
             val offset = if (arriving) delay else 0L
             val length = when {

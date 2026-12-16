@@ -1,5 +1,6 @@
 package com.backbar.crystal.xposed
 
+import com.backbar.crystal.BuildConfig
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.apps.AppModule
 import com.backbar.crystal.xposed.apps.SearchBarGlass
@@ -91,8 +92,10 @@ class ModuleMain : XposedModule() {
                 if (!LauncherPopupGlass.claim()) return
                 HookEnv.init(this, param.classLoader)
                 ModulePrefs.init(this, param.applicationInfo?.deviceProtectedDataDir)
-                runCatching { LauncherCoverSheet.install() }
-                    .onFailure { HookEnv.log("LauncherCoverSheet install failed", it) }
+                if (BuildConfig.HOME_SLIDE_AVAILABLE) {
+                    runCatching { LauncherCoverSheet.install() }
+                        .onFailure { HookEnv.log("LauncherCoverSheet install failed", it) }
+                }
                 runCatching { FluidUnlock.install() }
                     .onFailure { HookEnv.log("FluidUnlock install failed", it) }
                 runCatching { LauncherPopupGlass.start() }

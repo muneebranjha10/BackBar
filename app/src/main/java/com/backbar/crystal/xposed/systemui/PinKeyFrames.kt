@@ -19,6 +19,17 @@ internal object PinKeyFrames {
     val held = PinPose(scale = 1.18f, shift = -.028f, light = 1f)
     val erase = PinPose(scale = 1.12f, shift = -.025f, light = 1f)
 
+    enum class Phase { ARRIVE, PRESS, RELEASE, KEEP }
+
+    // Re-inflation and a re-enabled delete key are not panel entrances.
+    // During a hold keep the final transform until Samsung releases it.
+    fun phase(entering: Boolean, wasDown: Boolean, down: Boolean) = when {
+        down && !wasDown -> Phase.PRESS
+        !down && wasDown -> Phase.RELEASE
+        entering && !down -> Phase.ARRIVE
+        else -> Phase.KEEP
+    }
+
     fun stagger(relativeHeight: Float): Long =
         if (relativeHeight.isFinite()) (relativeHeight.coerceIn(0f, 1f) * 45).toLong() else 0L
 

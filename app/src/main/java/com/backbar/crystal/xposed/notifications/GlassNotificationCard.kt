@@ -3,6 +3,7 @@ package com.backbar.crystal.xposed.notifications
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -20,6 +21,8 @@ internal class GlassNotificationCard {
     val path = Path()
     val radii = FloatArray(4)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sweep = Matrix()
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private var density = 0f
 
@@ -35,6 +38,10 @@ internal class GlassNotificationCard {
         fill.shader = LinearGradient(0f, 0f, 0f, height,
             intArrayOf(0x26FFFFFF, 0x0DFFFFFF, 0x05FFFFFF, 0x0A000000, 0x06FFFFFF, 0x24FFFFFF),
             floatArrayOf(0f, bevel / 6f, bevel, .54f, 1f - bevel, 1f), Shader.TileMode.CLAMP)
+        // Soft angled reflection remains available without the wallpaper lens.
+        sheen.shader = LinearGradient(0f, 0f, width * .84f, height * .72f,
+            intArrayOf(0x00FFFFFF, 0x16FFFFFF, 0x05FFFFFF, 0x00FFFFFF),
+            floatArrayOf(0f, .26f, .62f, 1f), Shader.TileMode.CLAMP)
         rim.strokeWidth = maxOf(1f, .75f * d)
         rim.shader = LinearGradient(0f, 0f, 0f, height,
             intArrayOf(0x55FFFFFF, 0x06FFFFFF, 0x06000000, 0x48FFFFFF),
@@ -46,7 +53,13 @@ internal class GlassNotificationCard {
         c.drawPath(path, fill)
     }
 
-    fun reflect(c: Canvas, alpha: Int, tilt: Float = 0f) {
+    fun reflect(c: Canvas, alpha: Int, tilt: Float = 0f, locked: Boolean = false) {
+        if (locked) {
+            sweep.setTranslate(tilt.coerceIn(-.5f, .5f) * bounds.width() * .88f, 0f)
+            sheen.shader?.setLocalMatrix(sweep)
+            sheen.alpha = alpha
+            c.drawPath(path, sheen)
+        }
         rim.alpha = alpha
         c.drawPath(path, rim)
         if (rejected || !c.isHardwareAccelerated) return

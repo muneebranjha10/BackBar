@@ -27,7 +27,9 @@ internal class PinDrop(private val panel: ViewGroup) : Drawable() {
 
     fun start(box: ViewGroup, firstKeyTop: Float) {
         stop()
-        if (!box.isShown || box.width <= 0 || box.height <= 0 || panel.height <= panel.width) return
+        val window = panel.rootView
+        if (!box.isShown || box.width <= 0 || box.height <= 0 ||
+            window.height <= window.width || panel.width <= 0 || panel.height <= 0) return
         val origin = IntArray(2)
         val location = IntArray(2)
         panel.getLocationOnScreen(origin)
@@ -35,14 +37,17 @@ internal class PinDrop(private val panel: ViewGroup) : Drawable() {
         val top = (location[1] - origin[1]).toFloat()
         val width = minOf(panel.width, box.width).toFloat()
         center = location[0] - origin[0] + box.width * .5f
+        window.getLocationOnScreen(location)
         val strip = PinReference.dropStrip(top, box.height.toFloat(), firstKeyTop,
-            panel.rootView.height * PinReference.DOT_LINE - origin[1], panel.rootView.height.toFloat(),
+            window.height * PinReference.DOT_LINE + (location[1] - origin[1]), window.height.toFloat(),
             minOf(width * .0134f, 6f * panel.resources.displayMetrics.density)) ?: return
         radius = strip.radius
         spacing = width * .061f
         startY = strip.start
         distance = strip.distance
-        if (center !in 0f..panel.width.toFloat()) return
+        val margin = spacing * 2.7f + radius * 1.55f
+        if (center < margin || center + margin > panel.width ||
+            startY + distance + radius * 1.55f > panel.height) return
         setBounds(0, 0, panel.width, panel.height)
         elapsed = 0f
         panel.overlay.add(this)
@@ -66,8 +71,9 @@ internal class PinDrop(private val panel: ViewGroup) : Drawable() {
     }
 
     fun stop() {
-        motion?.cancel()
+        val old = motion ?: return
         motion = null
+        old.cancel()
         panel.overlay.remove(this)
     }
 

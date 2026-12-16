@@ -11,5 +11,7 @@ data class ModuleStatus(
     val pinMotionEnabled: Boolean = false,
     val pinKeypadDrawn: Boolean = false,
     val stackHooks: Int? = null,
-    val homeSlideHooks: Int? = null
+    val gestureHooks: Int? = null,
+    val stackEnabled: Boolean = false,
+    val stackDrawn: Boolean = false
 )

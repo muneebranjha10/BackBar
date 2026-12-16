@@ -38,6 +38,18 @@ fun AboutScreen(onBack: () -> Unit) {
             }
         }
         item(key = "public_beta_notice") { com.backbar.crystal.ui.components.PublicBetaNotice() }
+        item(key = "animation_credits") {
+            GlassContainer(RoundedCornerShape(18.dp), Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Credits", color = Accent, style = MaterialTheme.typography.titleMedium)
+                    Text("Face ID source code by Orvex", color = OnInk,
+                        style = MaterialTheme.typography.bodyLarge)
+                    Text("iOS unlock animation by Alireza", color = OnInk,
+                        style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        }
         item(key = "telegram") {
             GlassContainer(RoundedCornerShape(18.dp), Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().pressable(Role.Button) {

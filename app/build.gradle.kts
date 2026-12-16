@@ -18,8 +18,13 @@ android {
         applicationId = "com.backbar.crystal"
         minSdk = 36
         targetSdk = 37
-        versionCode = 75
-        versionName = "2.9.0-pin.4"
+        versionCode = 76
+        versionName = "2.9.0-pin.5"
+        // Disable the Home notification service and both hosts together.
+        // A restored preference must not reactivate the unfinished slide.
+        val homeSlideAvailable = false
+        buildConfigField("boolean", "HOME_SLIDE_AVAILABLE", homeSlideAvailable.toString())
+        manifestPlaceholders["homeSlideAvailable"] = homeSlideAvailable
     }
 
     val keystorePropertiesFile = rootProject.file("keystore.properties")

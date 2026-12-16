@@ -9,6 +9,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PinKeyFramesTest {
+    @Test fun deleteReappearingDoesNotReplayArrivalAndHoldingDoesNotRepeatThePulse() {
+        assertEquals(PinKeyFrames.Phase.ARRIVE, PinKeyFrames.phase(true, false, false))
+        assertEquals(PinKeyFrames.Phase.KEEP, PinKeyFrames.phase(false, false, false))
+        assertEquals(PinKeyFrames.Phase.PRESS, PinKeyFrames.phase(true, false, true))
+        assertEquals(PinKeyFrames.Phase.PRESS, PinKeyFrames.phase(false, false, true))
+        repeat(240) {
+            assertEquals(PinKeyFrames.Phase.KEEP, PinKeyFrames.phase(false, true, true))
+        }
+        assertEquals(PinKeyFrames.Phase.RELEASE, PinKeyFrames.phase(false, true, false))
+    }
+
     @Test fun isolatedOptInIsSyncedAndNotResetByPreset() {
         assertFalse(GlassPrefMapper.default(GlassToggle.PIN_KEY_MOTION))
         assertEquals(PrefKeys.PIN_KEY_MOTION, GlassPrefMapper.key(GlassToggle.PIN_KEY_MOTION))

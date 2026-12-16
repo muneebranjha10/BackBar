@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import com.backbar.crystal.BuildConfig
 import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.data.source.PreferenceChanges
 import com.backbar.crystal.data.source.PrefsContract
@@ -61,7 +62,10 @@ object ModulePrefs {
         listeners += listener
     }
 
-    fun boolean(key: String, default: Boolean): Boolean = read(key, default) { it.getBoolean(key, default) }
+    fun boolean(key: String, default: Boolean): Boolean {
+        if (key == PrefKeys.HOME_COVER_GLASS && !BuildConfig.HOME_SLIDE_AVAILABLE) return false
+        return read(key, default) { it.getBoolean(key, default) }
+    }
 
     fun long(key: String, default: Long): Long = read(key, default) { it.getLong(key, default) }
 

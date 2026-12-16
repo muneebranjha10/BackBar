@@ -20,6 +20,7 @@ import com.backbar.crystal.xposed.hook.findMethod
 import com.backbar.crystal.xposed.hook.hookAllAfter
 import com.backbar.crystal.xposed.hook.intercept
 import com.backbar.crystal.xposed.notifications.StackGeometry
+import com.backbar.crystal.xposed.report.HookReporter
 import java.lang.ref.WeakReference
 import kotlin.math.abs
 
@@ -46,6 +47,7 @@ internal object LockNotificationStack {
     private var failed = false
 
     fun install(): Int {
+        HookReporter.stackSetting(configured())
         val root = HookEnv.findClass(ROOT) ?: return 0
         val parent = HookEnv.findClass(STACK) ?: return 0
         val row = HookEnv.findClass("com.android.systemui.statusbar.notification.row.ExpandableNotificationRow") ?: return 0
@@ -100,14 +102,18 @@ internal object LockNotificationStack {
         }
     }
 
-    private fun enabled() = !failed && !bouncerShowing && GlassConfig.enabled && GlassConfig.iosNotificationCenter &&
-        GlassConfig.stackNotifications && !DozeTracker.isDozing && (panelState == null || panelState == 1)
+    private fun configured() = GlassConfig.enabled && GlassConfig.iosNotificationCenter &&
+        GlassConfig.stackNotifications
+
+    private fun enabled() = !failed && !bouncerShowing && configured() &&
+        !DozeTracker.isDozing && (panelState == null || panelState == 1)
 
     private inline fun <T> guarded(fallback: T, block: () -> T): T {
         if (failed) return fallback
         return try { block() } catch (t: Throwable) {
             failed = true
             runCatching { reset() }
+            HookReporter.broken("$TAG.visual")
             Guard.fail(TAG, t)
             fallback
         }
@@ -134,6 +140,7 @@ internal object LockNotificationStack {
             return
         }
         guarded(Unit) {
+            HookReporter.stackSetting(configured())
             if (!enabled()) reset() else lastHost?.get()?.let(::watch)
         }
     }
@@ -177,6 +184,8 @@ internal object LockNotificationStack {
         clearGesture()
         val deck = session ?: return false
         val host = deck.host.get() ?: return false
+        // A focus change can end the previous stream without delivering UP.
+        deck.gestureFinished()
         if (!enabled() || !host.isShown || !window.hasWindowFocus() || host.rootView !== window.rootView ||
             !deck.canInteract(host)) return false
         deck.finishPull(true, false)
@@ -214,10 +223,14 @@ internal object LockNotificationStack {
     fun pullFromMiddle(dx: Float, dy: Float, time: Long, slop: Float): Boolean = guarded(false) {
         val deck = session ?: return@guarded false
         val group = deck.host.get() ?: return@guarded false
-        if (ownedDown >= 0 || !enabled() || !deck.canInteract(group) || !deck.beginPull(slop))
+        if (ownedDown >= 0 || !enabled() || !deck.canInteract(group) || !deck.beginMiddle(group, slop, dy))
             return@guarded false
         deck.drag(dx, dy, time)
         true
+    }
+
+    fun updateMiddle(dx: Float, dy: Float, time: Long) {
+        if (ownedDown < 0) guarded(Unit) { session?.drag(dx, dy, time) }
     }
 
     fun finishMiddle(cancelled: Boolean) {
@@ -240,6 +253,8 @@ internal object LockNotificationStack {
 
     private class Row(val view: View) {
         private val background = view.field("mBackgroundNormal") as? View
+        private val effect = view.field("mBackgroundNormalEffect") as? View
+        private val revealClip = Rect()
         private var lastOpen = -1f
         val baseY = view.translationY
         val top = view.top + baseY
@@ -247,25 +262,34 @@ internal object LockNotificationStack {
             .coerceAtMost(view.height)
         val bottom = top + height
         val baseClip = view.clipBounds
+        val width = view.width
+        fun hasFullHeight() = baseClip?.let {
+            it.top <= 0 && it.bottom >= height && it.left < it.right && it.left < width && it.right > 0
+        } ?: true
         var y = baseY
         var scale = view.scaleX
         var clip: Rect? = baseClip
 
         fun unchanged() = view.translationY == y && view.scaleX == scale && view.clipBounds == clip &&
-            view.top + baseY == top && view.height >= height &&
+            view.top + baseY == top && view.width == width && view.height >= height &&
             ((view.field("mActualHeight") as? Number)?.toInt() ?: view.height).coerceAtMost(view.height) == height
 
         fun apply(index: Int, next: Float, open: Float, previousBottom: Float) {
             y = next - view.top
             scale = StackGeometry.scale(index, open)
             val cut = StackGeometry.reveal(index, next, previousBottom, height)
-            clip = if (cut == 0) baseClip else Rect(0, cut, view.width, height)
+            // Preserve Samsung's own lateral insets throughout the reveal.
+            clip = if (cut == 0) baseClip else revealClip.apply {
+                set(maxOf(0, baseClip?.left ?: 0), cut,
+                    minOf(this@Row.width, baseClip?.right ?: this@Row.width), this@Row.height)
+            }
             if (view.translationY != y) view.translationY = y
             if (view.scaleX != scale) view.scaleX = scale
             if (view.clipBounds != clip) view.clipBounds = clip
             if (lastOpen != open) {
                 lastOpen = open
                 background?.invalidate()
+                effect?.invalidate()
             }
         }
 
@@ -274,6 +298,7 @@ internal object LockNotificationStack {
             if (view.scaleX == scale && scale != 1f) view.scaleX = 1f
             if (view.clipBounds == clip && clip != baseClip) view.clipBounds = baseClip
             background?.invalidate()
+            effect?.invalidate()
         }
     }
 
@@ -320,6 +345,7 @@ internal object LockNotificationStack {
 
         fun canInteract(group: ViewGroup): Boolean =
             group.isAttachedToWindow && group.hasWindowFocus() && group.isShown &&
+                group.windowVisibility == View.VISIBLE && !PinKeyMotion.showingPanel() &&
                 group.display?.displayId == 0 && group.rootView.height > group.rootView.width &&
                 group.field("mStatusBarState")?.let { it == 1 } != false &&
                 group.field("mPulsing") != true && group.field("mQsExpanded") != true &&
@@ -331,7 +357,8 @@ internal object LockNotificationStack {
                 group.field("mAnimationRunning") != true
 
         private fun eligible(v: View) =
-            (v.field("mOnKeyguard") == true || v.field("mBackgroundNormal").field("mOnKeyguard") == true) &&
+            (v.field("mOnKeyguard") == true || v.field("mBackgroundNormal").field("mOnKeyguard") == true ||
+                v.field("mBackgroundNormalEffect").field("mOnKeyguard") == true) &&
             v.alpha > .99f &&
             v.width > 0 && v.height > 0 && !v.isPressed && abs(v.translationX) < 1f && v.scaleY == 1f &&
             v.field("mDrawingAppearAnimation") != true && v.field("mExpandAnimationRunning") != true &&
@@ -359,7 +386,7 @@ internal object LockNotificationStack {
                 val v = row.view
                 StackGeometry.Slot(row.top, row.bottom, row.height > 0 &&
                     row.top >= 0f && row.bottom <= group.height && v.scaleX == 1f &&
-                    row.baseClip?.contains(0, 0, v.width, row.height) != false && eligible(v))
+                    row.hasFullHeight() && eligible(v))
             }, d)
             if (run.isEmpty()) return
             val candidates = all.subList(run.first, run.last + 1)
@@ -384,6 +411,7 @@ internal object LockNotificationStack {
             }
             hit.set(rows.minOf { it.view.left }, rows.first().top.toInt(),
                 rows.maxOf { it.view.right }, rows.last().bottom.toInt())
+            if (progress < 1f) HookReporter.stackSurfaceDrawn()
         }
 
         fun contains(x: Float, y: Float): Boolean {
@@ -414,11 +442,30 @@ internal object LockNotificationStack {
             old?.cancel()
         }
 
+        fun beginMiddle(group: ViewGroup, slop: Float, dy: Float): Boolean {
+            if (pull != null) return true
+            if (expanded) {
+                if (dy <= 0f) return false
+                expanded = false
+                build(group, 1f)
+                if (rows.isEmpty()) { expanded = true; return false }
+                if (beginPull(slop)) return true
+                restore()
+                expanded = true
+                return false
+            }
+            if (dy > 0f && (rows.isEmpty() || progress == 0f)) return false
+            if (rows.isEmpty()) fold(group)
+            return beginPull(slop)
+        }
+
         fun beginPull(slop: Float): Boolean {
             if (pull != null) return true
             if (expanded || rows.isEmpty()) return false
             val group = host.get() ?: return false
-            if (!suitable(group) || rows.any { it.view.parent !== group || !eligible(it.view) }) return false
+            if (!suitable(group) || rows.any {
+                    it.view.parent !== group || !it.unchanged() || !eligible(it.view)
+                }) return false
             stopAnimation()
             val d = group.resources.displayMetrics.density
             pull = StackPull(progress, d, slop, anchor - rows.first().top)
@@ -517,13 +564,18 @@ internal object LockNotificationStack {
                 if (!enabled()) { reset(); return@guarded }
                 // Some One UI versions re-show this same host without a
                 // fresh layout or a new row background display list.
-                if (!group.isShown) {
+                if (!group.isShown || group.windowVisibility != View.VISIBLE ||
+                    !group.hasWindowFocus() || PinKeyMotion.showingPanel()) {
                     if (rows.isNotEmpty()) restore()
                     touching = false
                     expanded = false
                     return@guarded
                 }
-                if (rows.isEmpty()) { schedule(group); return@guarded }
+                if (rows.isEmpty()) {
+                    if (expanded && visibleRows(group) < 2) expanded = false
+                    schedule(group)
+                    return@guarded
+                }
                 if (!suitable(group) || rows.any {
                         it.view.parent !== group || !it.view.isShown || !it.unchanged() || !eligible(it.view)
                     } || untouched.any {
@@ -535,15 +587,20 @@ internal object LockNotificationStack {
                     schedule(group)
                     return@guarded
                 }
-                var visible = 0
-                for (i in 0 until group.childCount) {
-                    val child = group.getChildAt(i)
-                    if (rowType?.isInstance(child) == true && child.visibility == View.VISIBLE && child.alpha > 0f) visible++
-                }
-                if (visible != rows.size + untouched.size) { restore(); schedule(group) }
+                if (visibleRows(group) != rows.size + untouched.size) { restore(); schedule(group) }
                 else if (animation != null || pull != null) layout(group)
             }
             return true
+        }
+
+        private fun visibleRows(group: ViewGroup): Int {
+            var visible = 0
+            for (i in 0 until group.childCount) {
+                val child = group.getChildAt(i)
+                if (rowType?.isInstance(child) == true && child.visibility == View.VISIBLE && child.alpha > 0f)
+                    visible++
+            }
+            return visible
         }
     }
 }

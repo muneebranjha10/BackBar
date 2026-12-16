@@ -64,6 +64,20 @@ object HookReporter {
     // Capability only. Never record individual controls, presses or event times.
     private var pinMotionEnabled = false
     private var pinKeypadDrawn = false
+    private var stackEnabled = false
+    private var stackDrawn = false
+
+    internal fun stackSetting(enabled: Boolean) {
+        if (stackEnabled == enabled) return
+        stackEnabled = enabled
+        stackDrawn = false
+        if (registered) scheduleSend()
+    }
+
+    internal fun stackSurfaceDrawn() {
+        // Report a single capability bit on the next normal status request.
+        if (stackEnabled) stackDrawn = true
+    }
 
     internal fun pinSetting(enabled: Boolean) {
         if (pinMotionEnabled == enabled) return
@@ -156,7 +170,9 @@ object HookReporter {
                 logs = logs.toList(),
                 safeMode = safe,
                 pinMotionEnabled = pinMotionEnabled,
-                pinKeypadDrawn = pinKeypadDrawn
+                pinKeypadDrawn = pinKeypadDrawn,
+                stackEnabled = stackEnabled,
+                stackDrawn = stackDrawn
             )
             context.sendBroadcast(
                 Intent(ReportContract.ACTION_REPORT)

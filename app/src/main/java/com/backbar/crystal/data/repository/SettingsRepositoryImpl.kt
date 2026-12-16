@@ -1,5 +1,6 @@
 package com.backbar.crystal.data.repository
 
+import com.backbar.crystal.BuildConfig
 import com.backbar.crystal.data.mapper.GlassPrefMapper
 import com.backbar.crystal.data.mapper.SyncedPrefKeys
 import com.backbar.crystal.data.source.LocalPrefsSource
@@ -72,7 +73,8 @@ class SettingsRepositoryImpl(
     }
 
     private fun isRetired(toggle: GlassToggle): Boolean =
-        toggle == GlassToggle.SHADE_BACKGROUND || toggle == GlassToggle.CRYSTAL_LOCKSCREEN_CARDS
+        toggle == GlassToggle.SHADE_BACKGROUND || toggle == GlassToggle.CRYSTAL_LOCKSCREEN_CARDS ||
+            (toggle == GlassToggle.HOME_COVER_GLASS && !BuildConfig.HOME_SLIDE_AVAILABLE)
 
     override suspend fun setToggle(toggle: GlassToggle, enabled: Boolean) = withContext(writes) {
         val key = GlassPrefMapper.key(toggle)

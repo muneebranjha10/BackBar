@@ -42,15 +42,20 @@ internal object StackGeometry {
         var first = 0
         var best = IntRange.EMPTY
         var length = 1
+        var furthest = Float.NEGATIVE_INFINITY
         for ((i, slot) in slots.withIndex()) {
             if (!slot.top.isFinite() || !slot.bottom.isFinite() || slot.bottom < slot.top)
                 return IntRange.EMPTY
             if (i > 0) {
-                val gap = slot.top - slots[i-1].bottom
-                if (gap < -1f) return IntRange.EMPTY
-                if (gap > 24f * density) first = i
+                if (slot.top < slots[i-1].top) return IntRange.EMPTY
+                if (slot.top - slots[i-1].bottom > 24f * density) first = i
             }
-            if (!slot.foldable) first = i + 1
+            // One UI can pile clipped rows into the shelf. Exclude both sides
+            // of an overlap, including every row covered by a taller one.
+            val overlaps = slot.top < furthest - 1f ||
+                (i < slots.lastIndex && slots[i+1].top < slot.bottom - 1f)
+            furthest = maxOf(furthest, slot.bottom)
+            if (!slot.foldable || overlaps || slot.top == slot.bottom) first = i + 1
             val size = i + 1 - first
             if (size > length && size <= 12) {
                 best = first..i

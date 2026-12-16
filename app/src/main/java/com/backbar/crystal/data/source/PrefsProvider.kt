@@ -10,6 +10,7 @@ import android.os.Process
 import android.os.UserHandle
 import android.os.ParcelFileDescriptor
 import java.io.FileNotFoundException
+import com.backbar.crystal.BuildConfig
 
 class PrefsProvider : ContentProvider() {
     @Volatile private var clockFrame: Bundle? = null
@@ -19,6 +20,9 @@ class PrefsProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        // The remaining calls are exclusively for the Home slide. Keep
+        // regular preferences available to System UI and the other hosts.
+        if (!BuildConfig.HOME_SLIDE_AVAILABLE && method != PrefsContract.METHOD_READ) return null
         if (method == PrefsContract.METHOD_COVER_STACK) {
             val ctx = context ?: return null
             val uid = Binder.getCallingUid()
@@ -157,6 +161,7 @@ class PrefsProvider : ContentProvider() {
     // The optional image is intentionally not available to the general
     // preferences allowlist. Only same-user SystemUI and this app may read it.
     private fun enforceClockPackCaller(ctx:android.content.Context) {
+            if (!BuildConfig.HOME_SLIDE_AVAILABLE) throw FileNotFoundException("Home slide disabled")
             val uid=Binder.getCallingUid()
             if(uid!=Process.myUid()) {
                 val expected="com.sec.android.app.launcher"

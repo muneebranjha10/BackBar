@@ -103,7 +103,7 @@ internal object LockscreenGestureRouter {
                         owner.field("isDraggingDownStarted") == false && owner.field("isUnlockExecuted") == false) {
                         val dx = event.rawX - start.x
                         val dy = event.rawY - start.y
-                        if (start.pulling || (-dy > start.slop && -dy > kotlin.math.abs(dx))) {
+                        if (start.pulling || kotlin.math.abs(dy) > maxOf(start.slop, kotlin.math.abs(dx))) {
                             // Once the deck owns a vertical drag, don't also move
                             // the lock screen. Finish Samsung's DOWN with CANCEL.
                             val drawn = LockNotificationStack.pullFromMiddle(dx, dy, event.eventTime, start.slop)
@@ -117,13 +117,17 @@ internal object LockscreenGestureRouter {
                 MotionEvent.ACTION_UP -> {
                     val start = starts.remove(owner)
                     if (start?.pulling == true) {
+                        val valid = start.panel.get() === panel && event.pointerCount == 1 &&
+                            event.getPointerId(0) == start.pointerId
+                        if (valid) LockNotificationStack.updateMiddle(event.rawX - start.x,
+                            event.rawY - start.y, event.eventTime)
                         val cancel = MotionEvent.obtain(event)
                         cancel.action = MotionEvent.ACTION_CANCEL
                         try {
                             chain.proceedWithArgs { it[0] = cancel }
                         } finally {
                             cancel.recycle()
-                            LockNotificationStack.finishMiddle(false)
+                            LockNotificationStack.finishMiddle(!valid)
                         }
                         return@intercept true
                     }

@@ -88,4 +88,18 @@ class StackGeometryTest {
         val slots = listOf(card(0f), card(105f), card(300f), card(410f), card(520f))
         assertEquals(2..4, StackGeometry.stableRun(slots, 2f))
     }
+
+    @Test fun overlappedShelfDoesNotVetoTwoClearCardsAboveIt() {
+        val slots = listOf(card(0f), card(107f), card(214f, false), card(219f, false), card(219f, false))
+        assertEquals(0..1, StackGeometry.stableRun(slots, 1f))
+        assertTrue(StackGeometry.stableRun(listOf(card(0f), card(107f), card(198f, false)), 1f).isEmpty())
+    }
+
+    @Test fun skipTheEntireOverlapAndRejectInvalidOrder() {
+        val tall = StackGeometry.Slot(0f, 320f, false)
+        val rows = listOf(tall, card(20f), card(126f), card(232f), card(338f), card(444f))
+        assertEquals(4..5, StackGeometry.stableRun(rows, 1f))
+        assertTrue(StackGeometry.stableRun(listOf(card(0f), card(108f), card(2f)), 1f).isEmpty())
+        assertTrue(StackGeometry.stableRun(listOf(card(0f), StackGeometry.Slot(108f,108f,true)), 1f).isEmpty())
+    }
 }
