@@ -154,12 +154,14 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 status.pinHooks == 0 -> "No compatible keypad hooks. See Diagnostics."
                 status.pinHooks == null -> "Waiting for the keypad report"
                 !android.animation.ValueAnimator.areAnimatorsEnabled() -> "System animations are turned off"
-                !state.settings.isOn(GlassToggle.PIN_KEY_MOTION) -> "Glass keys rise, brighten on hold and spring back. Falling dots on supported PIN screens."
+                !state.settings.isOn(GlassToggle.PIN_KEY_MOTION) -> "Repositions Samsung’s number keys. Delete moves right and OK moves left. Portrait phones only."
                 !status.pinMotionEnabled -> "Waiting for System UI to apply the setting. Check Diagnostics if it stays here."
-                status.pinKeypadDrawn -> "Glass keys drawn · Try tapping, holding and deleting"
+                status.pinLayout == "unavailable" -> "Samsung layout kept. This screen couldn’t fit the reference layout."
+                status.pinLayout == "adjusted" -> "Layout adjusted to leave room for system controls"
+                status.pinLayout == "reference" && status.pinKeypadDrawn -> "Reference layout active · Delete on the right, OK on the left"
                 else -> "Open the phone’s PIN screen once, then return here to check the effect"
             }
-            RootedMenuRow("PIN keypad animation", summary, R.drawable.ic_section_lockscreen,
+            RootedMenuRow("Reference PIN layout", summary, R.drawable.ic_section_lockscreen,
                 state.settings.isOn(GlassToggle.PIN_KEY_MOTION), enabled,
                 { viewModel.onToggle(GlassToggle.PIN_KEY_MOTION, it) }, onOpenStatus)
         }

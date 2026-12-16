@@ -1,90 +1,237 @@
 package com.backbar.crystal.xposed.systemui
 
 import android.annotation.SuppressLint
+import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import kotlin.math.abs
 
-/** Align the native controls inside the space already allocated to Samsung.
- * View translations keep the projected button and its hit area together.
- * Never extend the keypad over the reserved fingerprint or emergency area.
+/**
+ * Lay out the existing controls. No proxy keypad, new input surface or
+ * changes to the hierarchy. Compute and validate all bounds before moving
+ * anything. A subsequent Samsung layout may reset any subset of the views.
  */
 internal class PinPanelFit {
-    private val shifts = mutableMapOf<View, Float>()
-    private val columns = mutableMapOf<View, Float>()
+    private class Slot(val view: View, val target: Rect) {
+        val parent = view.parent
+        val original = Rect(view.left, view.top, view.right, view.bottom)
+        fun matches(r: Rect) = view.top == r.top && view.left == r.left &&
+            view.bottom == r.bottom && view.right == r.right
+        fun place(r: Rect) {
+            if (!matches(r)) view.layout(r.left, r.top, r.right, r.bottom)
+        }
+    }
+
+    private val slots = ArrayList<Slot>(28)
+    private val digits = ArrayList<PinDigits>(10)
+    private val artwork = LinkedHashMap<View, Float>()
+    private var owner: ViewGroup? = null
+    private var messages: View? = null
+    private var lineHeight = 0
+    private var iconParent: ViewGroup? = null
+    private var iconIds = intArrayOf()
+    private var applied = false
+    private var baseWidth = 0
+    private var baseHeight = 0
+    var adjusted = false
+        private set
+
+    private fun slot(v: View, x: Int, y: Int, w: Int, h: Int) {
+        slots.add(Slot(v, Rect(x, y, x + w, y + h)))
+    }
 
     fun restore() {
-        for ((v, value) in shifts) if (v.translationY == value) v.translationY = 0f
-        shifts.clear()
-        for ((v, value) in columns) if (v.translationX == value) v.translationX = 0f
-        columns.clear()
+        val panel = owner
+        owner = null
+        for ((v, original) in artwork) runCatching { if (v.alpha == 0f) v.alpha = original }
+        artwork.clear()
+        iconParent = null
+        for (label in digits) runCatching { label.restore() }
+        digits.clear()
+        if (applied) {
+            for (s in slots) runCatching {
+                if (s.view.parent === s.parent && s.matches(s.target)) s.place(s.original)
+            }
+            // Re-run OEM measurement after restoring the original type metrics.
+            panel?.requestLayout()
+        }
+        messages = null
+        applied = false
+        adjusted = false
+        slots.clear()
     }
 
-    fun fit(panel: ViewGroup, grid: LinearLayout, rows: List<LinearLayout>) {
-        val window = panel.rootView
-        if (window.height <= window.width || grid.width < window.width * .55f ||
-            grid.height == 0 || rows.any { it.translationY != 0f || it.scaleY != 1f ||
-                it.animation != null || it.height <= 0 || it.parent !== grid }) return
-        // Compute resting positions, excluding Samsung's entrance translation.
-        var y = 0
-        var x = 0
-        var ancestor: View = grid
-        while (ancestor !== window) {
-            val parent = ancestor.parent as? View ?: return
-            if (ancestor.scaleX != 1f || ancestor.scaleY != 1f || ancestor.rotation != 0f) return
-            y += ancestor.top - parent.scrollY
-            x += ancestor.left - parent.scrollX
-            ancestor = parent
-        }
-        if (abs(x + grid.width * .5f - window.width * .5f) > .05f * window.width) return
-        val top = y.toFloat()
-        val bottom = top + grid.height
-        val offsets = PinReference.rowOffsets(window.height.toFloat(),
-            rows.map { top + it.top + it.height * .5f }, rows.map { it.height.toFloat() },
-            top, bottom) ?: return
-        // An in-display sensor may be rendered by another window. The bounds
-        // above are always respected. Also defer to a visible in-panel icon.
-        val origin = IntArray(2)
-        window.getLocationOnScreen(origin)
-        val pos = IntArray(2)
-        for (name in listOf("udfps_lockscreen_fp", "udfps_animation_view", "udfps_keyguard_fp_bg",
-                "fingerprint_icon", "keyguard_fingerprint_icon")) {
-            val id = systemId(panel, name)
+    // Only passive artwork in the lock-screen decoration container. Never
+    // change a biometric prompt, sensor surface, accessibility view or AOD.
+    private fun lockArtwork() {
+        val group = iconParent ?: return
+        for (id in iconIds) {
             if (id == 0) continue
-            val icon = window.findViewById<View>(id) ?: continue
-            if (!icon.isShown || icon.height == 0) continue
-            icon.getLocationOnScreen(pos)
-            val iconTop = pos[1] - origin[1]
-            if (iconTop < bottom && iconTop + icon.height > top) return
-        }
-        for ((i, row) in rows.withIndex()) {
-            // Leave the mixed delete/enter row in Samsung's handedness.
-            if (i < 3) centerColumns(row, x + row.left, window.width)
-            if (abs(offsets[i]) < 1f) continue
-            shifts[row] = offsets[i]
-            row.translationY = offsets[i]
+            val v = group.findViewById<View>(id) ?: continue
+            if (v.parent !== group || !v.isShown || v.alpha <= 0f || v.isClickable ||
+                v.isLongClickable || v.isFocusable || v.isActivated || v.isAccessibilityFocused) continue
+            artwork[v] = v.alpha
+            v.alpha = 0f
         }
     }
 
-    private fun centerColumns(row: LinearLayout, left: Int, width: Int) {
-        if (row.childCount != 3 || row.translationX != 0f) return
-        val children = List(3) { row.getChildAt(it) }.sortedBy { it.left }
-        if (children.any { it.translationX != 0f || it.scaleX != 1f ||
-                it.animation != null || it.visibility != View.VISIBLE }) return
-        val offsets = PinReference.columnOffsets(width.toFloat(), left.toFloat(), (left + row.width).toFloat(),
-            children.map { left + it.left + it.width * .5f }, children.map { it.width.toFloat() }) ?: return
-        children.forEachIndexed { i, v ->
-            if (abs(offsets[i]) >= 1f) {
-                columns[v] = offsets[i]
-                v.translationX = offsets[i]
+    fun refresh(): Boolean {
+        val panel = owner ?: return false
+        val window = panel.rootView
+        if (baseWidth != window.width || baseHeight != window.height ||
+            slots.any { it.view.parent !== it.parent } ||
+            messages?.let { it.measuredHeight != lineHeight } == true) return false
+        applied = true
+        for (slot in slots) if (slot.view.visibility != View.GONE) slot.place(slot.target)
+        for (d in digits) d.apply()
+        lockArtwork()
+        return true
+    }
+
+    fun fit(panel: ViewGroup, grid: LinearLayout, rows: List<LinearLayout>): Boolean {
+        val window = panel.rootView
+        val w = window.width
+        val h = window.height
+        fun id(name: String) = systemId(panel, name)
+        fun child(name: String): View? = id(name).takeIf { it != 0 }?.let { panel.findViewById<View>(it) }
+        if (w <= 0 || h <= w || panel.resources.configuration.fontScale > 1.35f ||
+            grid.width < w * .5f || grid.height <= 0 || rows.size != 4 ||
+            rows.indices.any { rows[it] !== grid.getChildAt(it) }) return false
+
+        // Verify the exact phone hierarchy. Use resting coordinates, omitting
+        // the OEM's transient translation during entry and dismissal.
+        val wrapper = grid.parent as? LinearLayout ?: return false
+        val frame = wrapper.parent as? FrameLayout ?: return false
+        val input = frame.parent as? LinearLayout ?: return false
+        val body = input.parent as? LinearLayout ?: return false
+        val header = child("message_area") as? LinearLayout ?: return false
+        val message = child("message_container") as? LinearLayout ?: return false
+        val box = child("password_entry_box") as? ViewGroup ?: return false
+        val banner = box.parent as? FrameLayout ?: return false
+        val footer = child("keyguard_selector_fade_container") ?: return false
+        val split = child("split_touch_bottom_container") ?: return false
+        if (input !== child("input_container") || body !== child("bottom_container") ||
+            header.parent !== body || message.parent !== banner || banner.parent !== header ||
+            wrapper.getChildAt(0) !== grid || wrapper.childCount != 2 || footer.parent !== wrapper ||
+            frame.childCount != 2 || split.parent !== frame || input.childCount != 1 ||
+            child("emergency_call_button_flex")?.isShown == true ||
+            minOf(frame.width, wrapper.width, input.width) < w * .76f ||
+            box.height <= 0 || !box.isShown || footer.height <= 0) return false
+        val origin = IntArray(2)
+        fun position(v: View): Boolean {
+            var current = v
+            origin[0] = 0
+            origin[1] = 0
+            while (current !== window) {
+                val parent = current.parent as? View ?: return false
+                if (current.scaleX != 1f || current.scaleY != 1f || current.rotation != 0f ||
+                    parent.scrollX != 0 || parent.scrollY != 0) return false
+                origin[0] += current.left
+                origin[1] += current.top
+                current = parent
+            }
+            return true
+        }
+        if (!position(body)) return false
+        val bodyY = origin[1]
+        if (!position(wrapper)) return false
+        val startX = origin[0]
+        val oldY = origin[1]
+        if (abs(startX + wrapper.width / 2 - w / 2) > w * .035f ||
+            abs(startX + grid.left + grid.width / 2 - w / 2) > w * .055f) return false
+        val inputBottom = bodyY + input.bottom
+        if (inputBottom > h || oldY + footer.bottom > inputBottom + 1) return false
+        val internalId = id("udfps_animation_view_internal")
+        iconParent = if (internalId != 0) window.findViewById<View>(internalId) as? ViewGroup else null
+        iconIds = intArrayOf(id("udfps_lockscreen_fp"), id("udfps_keyguard_fp_bg"))
+        var limit = oldY + footer.top
+        // Do not place buttons over a visible sensor target in this window.
+        for (name in arrayOf("udfps_touch_overlay", "udfps_lockscreen_fp", "keyguard_fingerprint_icon")) {
+            val token = id(name)
+            if (token == 0) continue
+            val sensor = window.findViewById<View>(token) ?: continue
+            if (!sensor.isShown || sensor.alpha <= 0f || sensor.height !in 1..(h/4)) continue
+            val where = IntArray(2)
+            window.getLocationOnScreen(where)
+            val winY = where[1]
+            sensor.getLocationOnScreen(where)
+            if (where[1] - winY > h / 2) limit = minOf(limit, where[1] - winY)
+        }
+        val plan = PinLayoutSpec.create(w, h, panel.resources.displayMetrics.density, limit) ?: return false
+        val d = plan.diameter
+        val startY = plan.inputTop
+        val area = inputBottom - startY
+        if (startY < bodyY || startX > plan.left(0) || startX + wrapper.width < plan.left(2) + d ||
+            area <= 0 || plan.bottom > limit) return false
+        val promptTop = plan.promptY - message.height / 2
+        val boxTop = plan.dotsY - box.height / 2
+        val bannerHeight = boxTop + box.height - promptTop
+        if (promptTop < bodyY || promptTop + message.height > boxTop ||
+            boxTop + box.height > startY || bannerHeight <= 0) return false
+
+        // Keep the real status/error/hint area and the original indicator
+        // container. No inspection of any content inside either one.
+        slot(header, header.left, promptTop - bodyY, header.width, bannerHeight)
+        slot(banner, banner.left, 0, banner.width, bannerHeight)
+        slot(message, message.left, 0, message.width, message.height)
+        slot(box, box.left, boxTop - promptTop, box.width, box.height)
+        slot(input, input.left, startY - bodyY, input.width, area)
+        slot(frame, frame.left, 0, frame.width, area)
+        slot(split, split.left, 0, split.width, area)
+        slot(wrapper, wrapper.left, 0, wrapper.width, area)
+        // Preserve emergency and recovery actions as one unit with the
+        // complete hit regions, using their native location when constrained.
+        val emergency = child("emergency_call_button")
+        val originalFooter = oldY + footer.top
+        val targetFooter = if (emergency != null && emergency.isShown && position(emergency))
+            originalFooter + plan.emergencyY - (origin[1] + emergency.height / 2) else originalFooter
+        val footerY = if (targetFooter >= originalFooter && targetFooter + footer.height <= inputBottom)
+            targetFooter else originalFooter
+        slot(footer, footer.left, footerY - startY, footer.width, footer.height)
+        slot(grid, 0, plan.first - startY, wrapper.width, plan.bottom - plan.first)
+
+        val digitId = id("digit_text")
+        val lettersId = id("klondike_text")
+        val erase = child("delete_button") ?: return false
+        val enter = child("key_enter")
+        val enterLabel = child("key_enter_text")
+        val last = rows.last()
+        if (erase.parent !== last || enter?.isShown == true && enterLabel?.isShown == true) return false
+        for ((i,row) in rows.withIndex()) {
+            if (row.translationX != 0f || row.translationY != 0f || row.rotation != 0f ||
+                row.scaleX != 1f || row.scaleY != 1f) return false
+            slot(row, 0, plan.top(i) - plan.first, wrapper.width, d)
+            val cells = List(row.childCount) { row.getChildAt(it) }
+            val numbers = cells.filter { it.javaClass.name == "com.android.keyguard.SecNumPadKey" }
+                .sortedBy { it.left }
+            if (numbers.size != (if (i == 3) 1 else 3)) return false
+            for ((j,key) in numbers.withIndex()) {
+                val col = if (i == 3) 1 else j
+                val label = PinDigits.find(key as? ViewGroup ?: return false, digitId,
+                    lettersId, plan.fontPixels) ?: return false
+                digits.add(label)
+                slot(key, plan.left(col) - startX, 0, d, d)
+            }
+            for (cell in cells) {
+                if (cell in numbers) continue
+                if (i != 3 || cell !== erase && cell !== enter && cell !== enterLabel) return false
+                // Move the real actions. Preserve both Samsung confirmation variants.
+                slot(cell, plan.left(if (cell === erase) 2 else 0) - startX, 0, d, d)
             }
         }
+        if (digits.size != 10) return false
+        messages = message
+        lineHeight = message.measuredHeight
+        owner = panel
+        baseWidth = w
+        baseHeight = h
+        adjusted = plan.lift != 0
+        return refresh()
     }
 
     companion object {
-        // These are IDs in the installed System UI APK, unavailable in
-        // LiquidBar's R class and different across One UI builds.
         @SuppressLint("DiscouragedApi")
         fun systemId(panel: View, name: String): Int =
             runCatching { panel.resources.getIdentifier(name, "id", "com.android.systemui") }

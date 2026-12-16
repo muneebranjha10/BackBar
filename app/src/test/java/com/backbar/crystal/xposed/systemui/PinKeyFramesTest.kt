@@ -29,8 +29,8 @@ class PinKeyFramesTest {
     }
 
     @Test fun riseOvershootThenRest() {
-        assertEquals(0L, PinKeyFrames.stagger(0f))
-        assertEquals(45L, PinKeyFrames.stagger(1f))
+        assertEquals(0f, PinKeyFrames.entrance(0f).alpha, 0f)
+        assertEquals(1f, PinKeyFrames.entrance(.3f).alpha, 0f)
         assertTrue(PinKeyFrames.entrance(0f).shift > 0f)
         assertTrue(PinKeyFrames.entrance(.30f).shift < -.1f)
         assertTrue(PinKeyFrames.entrance(.30f).scale > 1f)
@@ -39,7 +39,7 @@ class PinKeyFramesTest {
 
     @Test fun heldKeyGrowsLightsAndSpringsBack() {
         val hold = PinKeyFrames.contact(PinKeyFrames.rest, true, 1f)
-        assertEquals(1.18f, hold.scale, .001f)
+        assertEquals(1.185f, hold.scale, .001f)
         assertEquals(1f, hold.light, 0f)
         assertTrue(PinKeyFrames.contact(hold, false, .37f).scale < 1f)
         assertEquals(PinKeyFrames.rest, PinKeyFrames.contact(hold, false, 1f))
@@ -80,8 +80,8 @@ class PinKeyFramesTest {
         for (i in 0..120) {
             val pose = PinKeyFrames.entrance(i / 120f, nativeArrival = true)
             assertEquals(1f, pose.alpha, 0f)
-            assertTrue(pose.shift in -.14f..0f)
-            assertTrue(pose.scale in .8f..1.08f)
+            assertTrue(pose.shift in -.218f..0f)
+            assertTrue(pose.scale in .98f..1.161f)
         }
         assertEquals(PinKeyFrames.rest, PinKeyFrames.entrance(1f, nativeArrival = true))
     }
@@ -114,11 +114,13 @@ class PinKeyFramesTest {
         assertEquals(0f, PinKeyFrames.radius(99, 97, Float.POSITIVE_INFINITY), 0f)
     }
 
-    @Test fun lightTravelsDuringTheSamsungEntranceAndReturnsToRest() {
+    @Test fun entranceHasNoPressFlashAndMatchesMeasuredScale() {
         for (native in listOf(true, false)) {
             assertEquals(0f, PinKeyFrames.entrance(0f, native).light, 0f)
             val pose = PinKeyFrames.entrance(.33f, native)
-            assertTrue(pose.light in 0.34f..0.38f)
+            assertEquals(0f, pose.light, 0f)
+            assertEquals(1.16f, PinKeyFrames.entrance(117f / 610f, native).scale, .001f)
+            assertEquals(-.217f, PinKeyFrames.entrance(117f / 610f, native).shift, .001f)
             assertEquals(pose, PinKeyFrames.contact(pose, true, 0f))
             assertEquals(0f, PinKeyFrames.entrance(1f, native).light, 0f)
         }

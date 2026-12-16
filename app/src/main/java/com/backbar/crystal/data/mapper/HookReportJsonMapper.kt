@@ -28,6 +28,7 @@ object HookReportJsonMapper {
         .put("safeMode", report.safeMode)
         .put("pinMotionEnabled", report.pinMotionEnabled)
         .put("pinKeypadDrawn", report.pinKeypadDrawn)
+        .put("pinLayout", report.pinLayout)
         .put("stackEnabled", report.stackEnabled)
         .put("stackDrawn", report.stackDrawn)
         .toString()
@@ -55,6 +56,7 @@ object HookReportJsonMapper {
             safeMode = root.optBoolean("safeMode"),
             pinMotionEnabled = root.optBoolean("pinMotionEnabled"),
             pinKeypadDrawn = root.optBoolean("pinKeypadDrawn"),
+            pinLayout = root.optString("pinLayout"),
             stackEnabled = root.optBoolean("stackEnabled"),
             stackDrawn = root.optBoolean("stackDrawn")
         )

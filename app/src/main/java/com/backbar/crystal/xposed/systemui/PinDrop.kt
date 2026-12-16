@@ -13,7 +13,7 @@ import android.view.ViewGroup
 import android.view.animation.LinearInterpolator
 import kotlin.math.roundToInt
 
-/** Decoration below the native dot box. No editable field or credential state. */
+/** Decorative wave from the real indicator line. No editable field or credential state. */
 internal class PinDrop(private val panel: ViewGroup) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private var radius = 0f
@@ -35,17 +35,17 @@ internal class PinDrop(private val panel: ViewGroup) : Drawable() {
         panel.getLocationOnScreen(origin)
         box.getLocationOnScreen(location)
         val top = (location[1] - origin[1]).toFloat()
-        val width = minOf(panel.width, box.width).toFloat()
+        val width = window.width.toFloat()
         center = location[0] - origin[0] + box.width * .5f
         window.getLocationOnScreen(location)
         val strip = PinReference.dropStrip(top, box.height.toFloat(), firstKeyTop,
             window.height * PinReference.DOT_LINE + (location[1] - origin[1]), window.height.toFloat(),
-            minOf(width * .0134f, 6f * panel.resources.displayMetrics.density)) ?: return
+            minOf(width * .0134f, 6f * panel.resources.displayMetrics.density), aligned = true) ?: return
         radius = strip.radius
         spacing = width * .061f
         startY = strip.start
         distance = strip.distance
-        val margin = spacing * 2.7f + radius * 1.55f
+        val margin = spacing * 2.88f + radius * 1.55f
         if (center < margin || center + margin > panel.width ||
             startY + distance + radius * 1.55f > panel.height) return
         setBounds(0, 0, panel.width, panel.height)

@@ -17,6 +17,7 @@ data class HookReport(
     val safeMode: Boolean = false,
     val pinMotionEnabled: Boolean = false,
     val pinKeypadDrawn: Boolean = false,
+    val pinLayout: String = "",
     val stackEnabled: Boolean = false,
     val stackDrawn: Boolean = false
 ) {

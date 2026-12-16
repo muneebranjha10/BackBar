@@ -64,6 +64,7 @@ object HookReporter {
     // Capability only. Never record individual controls, presses or event times.
     private var pinMotionEnabled = false
     private var pinKeypadDrawn = false
+    private var layoutState = ""
     private var stackEnabled = false
     private var stackDrawn = false
 
@@ -83,7 +84,14 @@ object HookReporter {
         if (pinMotionEnabled == enabled) return
         pinMotionEnabled = enabled
         pinKeypadDrawn = false
+        layoutState = ""
         if (registered) scheduleSend()
+    }
+
+    internal fun pinLayout(state: String) {
+        if (!pinMotionEnabled || state == layoutState) return
+        layoutState = state
+        if (state == "unavailable") pinKeypadDrawn = false
     }
 
     internal fun pinSurfaceDrawn() {
@@ -171,6 +179,7 @@ object HookReporter {
                 safeMode = safe,
                 pinMotionEnabled = pinMotionEnabled,
                 pinKeypadDrawn = pinKeypadDrawn,
+                pinLayout = layoutState,
                 stackEnabled = stackEnabled,
                 stackDrawn = stackDrawn
             )
