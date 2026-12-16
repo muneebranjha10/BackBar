@@ -1,20 +1,24 @@
 package com.backbar.crystal.xposed.systemui
 
+import android.annotation.SuppressLint
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import kotlin.math.abs
 
-/** Only move whole native rows in the space already allocated to Samsung.
+/** Align the native controls inside the space already allocated to Samsung.
  * View translations keep the projected button and its hit area together.
  * Never extend the keypad over the reserved fingerprint or emergency area.
  */
 internal class PinPanelFit {
     private val shifts = mutableMapOf<View, Float>()
+    private val columns = mutableMapOf<View, Float>()
 
     fun restore() {
         for ((v, value) in shifts) if (v.translationY == value) v.translationY = 0f
         shifts.clear()
+        for ((v, value) in columns) if (v.translationX == value) v.translationX = 0f
+        columns.clear()
     }
 
     fun fit(panel: ViewGroup, grid: LinearLayout, rows: List<LinearLayout>) {
@@ -46,7 +50,7 @@ internal class PinPanelFit {
         val pos = IntArray(2)
         for (name in listOf("udfps_lockscreen_fp", "udfps_animation_view", "udfps_keyguard_fp_bg",
                 "fingerprint_icon", "keyguard_fingerprint_icon")) {
-            val id = panel.resources.getIdentifier(name, "id", "com.android.systemui")
+            val id = systemId(panel, name)
             if (id == 0) continue
             val icon = window.findViewById<View>(id) ?: continue
             if (!icon.isShown || icon.height == 0) continue
@@ -55,9 +59,35 @@ internal class PinPanelFit {
             if (iconTop < bottom && iconTop + icon.height > top) return
         }
         for ((i, row) in rows.withIndex()) {
+            // Leave the mixed delete/enter row in Samsung's handedness.
+            if (i < 3) centerColumns(row, x + row.left, window.width)
             if (abs(offsets[i]) < 1f) continue
             shifts[row] = offsets[i]
             row.translationY = offsets[i]
         }
+    }
+
+    private fun centerColumns(row: LinearLayout, left: Int, width: Int) {
+        if (row.childCount != 3 || row.translationX != 0f) return
+        val children = List(3) { row.getChildAt(it) }.sortedBy { it.left }
+        if (children.any { it.translationX != 0f || it.scaleX != 1f ||
+                it.animation != null || it.visibility != View.VISIBLE }) return
+        val offsets = PinReference.columnOffsets(width.toFloat(), left.toFloat(), (left + row.width).toFloat(),
+            children.map { left + it.left + it.width * .5f }, children.map { it.width.toFloat() }) ?: return
+        children.forEachIndexed { i, v ->
+            if (abs(offsets[i]) >= 1f) {
+                columns[v] = offsets[i]
+                v.translationX = offsets[i]
+            }
+        }
+    }
+
+    companion object {
+        // These are IDs in the installed System UI APK, unavailable in
+        // LiquidBar's R class and different across One UI builds.
+        @SuppressLint("DiscouragedApi")
+        fun systemId(panel: View, name: String): Int =
+            runCatching { panel.resources.getIdentifier(name, "id", "com.android.systemui") }
+                .getOrDefault(0)
     }
 }

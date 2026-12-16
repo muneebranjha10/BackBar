@@ -10,7 +10,6 @@ import kotlin.math.sin
 internal object PinReference {
     const val FIRST = .466f
     const val LAST = .789f
-    const val DIAMETER = .1875f
     const val DOT_LINE = .315f
     const val DROP_MS = 790L
     const val DOTS = 6
@@ -49,6 +48,46 @@ internal object PinReference {
         if (progress < rise) return PinKeyFrames.contact(from, true, progress / rise, deleting)
         val peak = if (rise > 0f) PinKeyFrames.contact(from, true, 1f, deleting) else from
         return PinKeyFrames.contact(peak, false, (progress - rise) / (1f - rise), deleting)
+    }
+
+    /** Reference column centers are quarters of the screen width. Keep
+     * each key in its own column with a margin for its pressed scale. */
+    fun columnOffsets(width: Float, left: Float, right: Float, centers: List<Float>,
+                      sizes: List<Float>): List<Float>? {
+        if (!width.isFinite() || width <= 0f || !left.isFinite() || !right.isFinite() ||
+            left < 0f || right > width || right <= left || centers.size != 3 || sizes.size != 3 ||
+            centers.any { !it.isFinite() } || sizes.any { !it.isFinite() || it <= 0f }) return null
+        val starts = List(3) { centers[it] - sizes[it] * .5f }
+        val ends = List(3) { centers[it] + sizes[it] * .5f }
+        if (starts.first() < left || ends.last() > right ||
+            (1..2).any { starts[it] < ends[it - 1] }) return null
+        return List(3) { i ->
+            val pad = .09f * sizes[i]
+            val before = if (i == 0) starts[i] - left else (starts[i] - ends[i-1]) * .5f - pad
+            val after = if (i == 2) right - ends[i] else (starts[i+1] - ends[i]) * .5f - pad
+            val limit = .13f * sizes[i]
+            (width * (i + 1) * .25f - centers[i])
+                .coerceIn(-before.coerceIn(0f, limit), after.coerceIn(0f, limit))
+        }
+    }
+
+    data class DropStrip(val start: Float, val distance: Float, val radius: Float)
+
+    /** The indicator box includes a large amount of blank space below its
+     * center line. Fit both the glow and the drop above the first key. */
+    fun dropStrip(boxTop: Float, boxHeight: Float, firstKeyTop: Float, ideal: Float,
+                  screenHeight: Float, nominalRadius: Float): DropStrip? {
+        if (!boxTop.isFinite() || !boxHeight.isFinite() || !firstKeyTop.isFinite() ||
+            !ideal.isFinite() || !screenHeight.isFinite() || !nominalRadius.isFinite() ||
+            boxHeight <= 0f || nominalRadius <= 0f || screenHeight <= 0f || boxTop < 0f) return null
+        val line = boxTop + boxHeight * .5f
+        val space = firstKeyTop - line
+        if (space < 3.5f * nominalRadius) return null
+        val r = minOf(nominalRadius, space / 7.5f)
+        // The core and halo stay below the text baseline even at frame zero.
+        val start = ideal.coerceIn(line + 2.6f * r, firstKeyTop - 4.8f * r)
+        val distance = minOf(firstKeyTop - start - 1.65f * r, screenHeight * .061f)
+        return DropStrip(start, distance, r)
     }
 
     data class Dot(val x: Float, val y: Float, val alpha: Float)

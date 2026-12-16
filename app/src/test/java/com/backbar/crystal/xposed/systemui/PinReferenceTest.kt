@@ -77,4 +77,33 @@ class PinReferenceTest {
         assertNull(PinReference.rowOffsets(2000f, c, List(3) { 100f }, 0f, 1700f))
         assertNull(PinReference.rowOffsets(Float.NaN, c, List(4) { 100f }, 0f, 1700f))
     }
+
+    @Test fun shortSamsungMarginStillLeavesRoomForTheErrorWave() {
+        // 44 dp native box, only 10 dp between the box and the keypad.
+        for (d in listOf(1f, 2.75f, 3f, 3.5f)) {
+            val top = 260f * d
+            val key = top + (44f + 10f) * d
+            val strip = PinReference.dropStrip(top, 44f*d, key, 245f*d, 780f*d, 4.8f*d)!!
+            assertTrue(strip.start - 1.55f * strip.radius > top + 22f*d)
+            assertTrue(strip.distance > 12f*d)
+            assertTrue(strip.start + strip.distance + strip.radius * 1.55f < key)
+        }
+    }
+
+    @Test fun spaciousSlotUsesReferenceLineAndTravel() {
+        val strip = PinReference.dropStrip(580f, 100f, 1050f, 761f, 2416f, 14.4f)!!
+        assertEquals(761f, strip.start, .001f)
+        assertEquals(2416f * .061f, strip.distance, .001f)
+        assertNull(PinReference.dropStrip(580f, 100f, 646f, 761f, 2416f, 14.4f))
+    }
+
+    @Test fun columnsMatchTheClipWithoutSwappingKeys() {
+        val centers = listOf(253f, 540f, 827f)
+        val offsets = PinReference.columnOffsets(1080f, 120f, 960f, centers, List(3) { 200f })!!
+        assertEquals(listOf(270f, 540f, 810f), centers.indices.map { centers[it] + offsets[it] })
+        val touching = PinReference.columnOffsets(1080f, 240f, 840f,
+            listOf(340f, 540f, 740f), List(3) { 200f })!!
+        assertTrue(touching.all { it == 0f })
+        assertNull(PinReference.columnOffsets(1080f, 120f, 960f, centers.reversed(), List(3) { 200f }))
+    }
 }

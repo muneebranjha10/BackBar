@@ -169,7 +169,7 @@ internal object LockscreenGestureRouter {
 
     private fun eligible(panel: Any, owner: Any): Boolean {
         if (!GlassConfig.enabled || !ModulePrefs.boolean(PrefKeys.IOS_LOCKSCREEN_GESTURES, false) ||
-            DozeTracker.isDozing || panel.field("mBarState") != 1 ||
+            DozeTracker.isDozing || PinKeyMotion.showingPanel() || panel.field("mBarState") != 1 ||
             panel.field("mDozing") != false || panel.field("mBouncerShowing") != false ||
             panel.field("mIsLockStarOnTouchDown") != false) return false
         val state = panel.field("mKeyguardStateController") ?: return false

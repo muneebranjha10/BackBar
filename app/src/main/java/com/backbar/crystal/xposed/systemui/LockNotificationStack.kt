@@ -54,10 +54,14 @@ internal object LockNotificationStack {
                 it.returnType == Boolean::class.javaPrimitiveType
         } ?: return 0
         touch.intercept { chain ->
+            // A hidden or detached stack has no gesture surface. In
+            // particular, never observe a bouncer's event stream.
+            if (Looper.myLooper() != Looper.getMainLooper() || session == null || bouncerShowing ||
+                !enabled() || PinKeyMotion.showingPanel()) return@intercept chain.proceed()
             val event = chain.args.firstOrNull() as? MotionEvent
             val window = chain.thisObject as? View
-            if (event != null && window != null && Looper.myLooper() == Looper.getMainLooper() &&
-                guarded(false) { handle(window, event) }) true else chain.proceed()
+            if (event != null && window != null && guarded(false) { handle(window, event) })
+                true else chain.proceed()
         } ?: return 0
         parentType = parent
         rowType = row
@@ -113,7 +117,7 @@ internal object LockNotificationStack {
         if (!host.isAttachedToWindow || host.display?.displayId != 0 ||
             parentType?.isInstance(host) != true) return
         if (lastHost?.get() !== host) lastHost = WeakReference(host)
-        if (!enabled() || session?.host?.get() === host || !host.isShown) return
+        if (!enabled() || session?.host?.get() === host) return
         reset()
         session = Session(host).also { it.attach(host) }
     }
@@ -134,8 +138,15 @@ internal object LockNotificationStack {
         }
     }
 
-    private fun reset() {
+    private fun clearGesture() {
         ownedDown = -1L
+        originX = 0f
+        originY = 0f
+        tapOnCard = false
+    }
+
+    private fun reset() {
+        clearGesture()
         val old = session
         session = null
         old?.detach()
@@ -158,19 +169,16 @@ internal object LockNotificationStack {
                 if (end) deck?.finishPull(false, tapOnCard)
             }
             if (end) {
-                ownedDown = -1L
+                clearGesture()
                 deck?.gestureFinished()
             }
             return true
         }
-        ownedDown = -1L
+        clearGesture()
         val deck = session ?: return false
         val host = deck.host.get() ?: return false
         if (!enabled() || !host.isShown || !window.hasWindowFocus() || host.rootView !== window.rootView ||
-            !deck.canInteract(host)) {
-            reset()
-            return false
-        }
+            !deck.canInteract(host)) return false
         deck.finishPull(true, false)
         val location = IntArray(2)
         val root = window.rootView
@@ -506,7 +514,15 @@ internal object LockNotificationStack {
         override fun onPreDraw(): Boolean {
             guarded(Unit) {
                 val group = host.get() ?: return@guarded
-                if (!enabled() || !group.isShown) { reset(); return@guarded }
+                if (!enabled()) { reset(); return@guarded }
+                // Some One UI versions re-show this same host without a
+                // fresh layout or a new row background display list.
+                if (!group.isShown) {
+                    if (rows.isNotEmpty()) restore()
+                    touching = false
+                    expanded = false
+                    return@guarded
+                }
                 if (rows.isEmpty()) { schedule(group); return@guarded }
                 if (!suitable(group) || rows.any {
                         it.view.parent !== group || !it.view.isShown || !it.unchanged() || !eligible(it.view)

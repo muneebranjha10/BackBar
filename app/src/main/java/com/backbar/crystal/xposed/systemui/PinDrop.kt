@@ -35,15 +35,14 @@ internal class PinDrop(private val panel: ViewGroup) : Drawable() {
         val top = (location[1] - origin[1]).toFloat()
         val width = minOf(panel.width, box.width).toFloat()
         center = location[0] - origin[0] + box.width * .5f
-        radius = minOf(width * .0134f, 6f * panel.resources.displayMetrics.density)
+        val strip = PinReference.dropStrip(top, box.height.toFloat(), firstKeyTop,
+            panel.rootView.height * PinReference.DOT_LINE - origin[1], panel.rootView.height.toFloat(),
+            minOf(width * .0134f, 6f * panel.resources.displayMetrics.density)) ?: return
+        radius = strip.radius
         spacing = width * .061f
-        // Draw over the decorative strip only. Leave the OEM message,
-        // native digit indicators and keys free of moving particles.
-        startY = top + box.height + radius
-        val ideal = panel.rootView.height * PinReference.DOT_LINE - origin[1]
-        if (ideal in startY..(firstKeyTop - 5f * radius)) startY = ideal
-        distance = minOf(firstKeyTop - startY - radius * 2f, panel.rootView.height * .061f)
-        if (radius <= 0f || distance < radius * 2f || startY < 0f || center !in 0f..panel.width.toFloat()) return
+        startY = strip.start
+        distance = strip.distance
+        if (center !in 0f..panel.width.toFloat()) return
         setBounds(0, 0, panel.width, panel.height)
         elapsed = 0f
         panel.overlay.add(this)

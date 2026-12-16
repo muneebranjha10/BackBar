@@ -149,6 +149,10 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
     private fun visible(root: ViewGroup) = root.isAttachedToWindow && root.isShown &&
         root.windowVisibility == View.VISIBLE && root.display?.displayId == 0
 
+    // Explicitly exclude every visible PIN panel from the stack gesture
+    // surface, even when the decorative key effect is turned off.
+    fun showingPanel(): Boolean = known.keys.any { visible(it) }
+
     private fun observe(root: ViewGroup, replay: Boolean) {
         if (known.put(root, true) == null) root.addOnAttachStateChangeListener(this)
         if (root.isAttachedToWindow && !watches.containsKey(root)) {
@@ -202,14 +206,14 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         private val fit = PinPanelFit()
         private val drop = PinDrop(root)
         private var delete: Key? = null
-        private val boxId = root.resources.getIdentifier("password_entry_box", "id", "com.android.systemui")
-        private val deleteId = root.resources.getIdentifier("delete_button", "id", "com.android.systemui")
+        private val boxId = PinPanelFit.systemId(root, "password_entry_box")
+        private val deleteId = PinPanelFit.systemId(root, "delete_button")
         private var generation = LockWallpaperTracker.generation
 
         fun showDrop() {
             if (!enabled() || !visible(root) || root.javaClass.name != SAMSUNG_PANEL ||
                 keys.size != 10 || boxId == 0 || accessibility?.isTouchExplorationEnabled == true) return
-            val box = root.findViewById<ViewGroup>(boxId) ?: return
+            val box = root.findViewById<View>(boxId) as? ViewGroup ?: return
             val first = keys.minByOrNull { it.top }?.view ?: return
             val xy = IntArray(2)
             root.getLocationOnScreen(xy)
