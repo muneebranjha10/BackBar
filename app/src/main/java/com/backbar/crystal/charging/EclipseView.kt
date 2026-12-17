@@ -11,6 +11,7 @@ import android.widget.FrameLayout
 import kotlin.math.max
 
 /** One decoder and one audio clock for both the demo and the live version. */
+@android.annotation.SuppressLint("ViewConstructor") // Programmatic only, requires module assets.
 internal class EclipseView(
     context: Context, private val assetsSource: AssetManager,
     private val level: Int?, private val finish: () -> Unit
@@ -35,7 +36,8 @@ internal class EclipseView(
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         video.surfaceTextureListener = this
-        video.alpha = 0f
+        // Keep the TextureView eligible for drawing while its first frame is prepared.
+        video.alpha = .005f
         addView(video, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
     }
 
@@ -77,7 +79,7 @@ internal class EclipseView(
         time = runCatching { mp.currentPosition / 1000f }.getOrDefault(time)
         // Crossfade the render into the actual keyguard without a black first frame.
         video.alpha = if (level == null) 1f else
-            EclipseMotion.smooth(time / .34f) * EclipseMotion.smooth((6f - time) / .48f)
+            (EclipseMotion.smooth(time / .34f) * EclipseMotion.smooth((6f - time) / .48f)).coerceAtLeast(.005f)
         if (level != null) invalidate()
     }
 
@@ -117,6 +119,11 @@ internal class EclipseView(
 
     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
     override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean { post { stop() }; return true }
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE && player != null) stop()
+    }
+
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         stop()

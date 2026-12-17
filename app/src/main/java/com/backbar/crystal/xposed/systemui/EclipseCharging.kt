@@ -1,5 +1,6 @@
 package com.backbar.crystal.xposed.systemui
 
+import java.lang.ref.WeakReference
 import android.animation.ValueAnimator
 import android.app.KeyguardManager
 import android.content.*
@@ -19,7 +20,8 @@ import com.backbar.crystal.xposed.hook.HostApplication
 internal object EclipseCharging {
     private val main = Handler(Looper.getMainLooper())
     private val plug = PlugEvents()
-    private var active: EclipseView? = null
+    private var activeRef: WeakReference<EclipseView>? = null
+    private val active get() = activeRef?.get()
     private var pendingUntil = 0L
     private var level: Int? = null
     private var registered = false
@@ -72,7 +74,7 @@ internal object EclipseCharging {
                         val start = plug.connected(powered)
                         if (!powered) cancel()
                         else if (start && enabled) {
-                            pendingUntil = SystemClock.uptimeMillis() + 3500
+                            pendingUntil = SystemClock.elapsedRealtime() + 3500
                             show(context)
                         }
                     }
@@ -85,7 +87,7 @@ internal object EclipseCharging {
     }
 
     private fun show(context: Context) {
-        if (pendingUntil <= SystemClock.uptimeMillis() || !enabled || active != null) return
+        if (pendingUntil <= SystemClock.elapsedRealtime() || !enabled || active != null) return
         if (context.getSystemService(PowerManager::class.java)?.isInteractive != true) return
         pendingUntil = 0
         if (context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true ||
@@ -109,10 +111,10 @@ internal object EclipseCharging {
         }
         lateinit var clip: EclipseView
         clip = EclipseView(window,assets,percent) {
-            if (active === clip) active = null
+            if (active === clip) activeRef = null
             if (clip.isAttachedToWindow) wm.removeViewImmediate(clip)
         }
-        active = clip
+        activeRef = WeakReference(clip)
         wm.addView(clip,lp)
     }
 }
