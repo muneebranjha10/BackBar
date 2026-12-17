@@ -48,7 +48,7 @@ internal class PinGlassKey(
     override fun onBoundsChange(bounds: Rect) {
         val d = minOf(bounds.width(), bounds.height()).toFloat()
         rim.strokeWidth = (d * (3.2f / 203f)).coerceAtLeast(1f)
-        radius = d * if (deleting) .36f else .5f
+        radius = if (deleting) d * .36f else (d * .5f - 1f).coerceAtLeast(0f)
         if (radius <= 0f) return
         val x = bounds.exactCenterX()
         val y = bounds.exactCenterY()
@@ -59,7 +59,7 @@ internal class PinGlassKey(
             intArrayOf(0x2EFFFFFF, 0x06FFFFFF, 0x00FFFFFF, 0x02FFFFFF, 0x18FFFFFF),
             floatArrayOf(0f, .17f, .38f, .78f, 1f), Shader.TileMode.CLAMP)
         rim.shader = LinearGradient(x-radius, y-radius*.92f, x+radius*.24f, y+radius*1.08f,
-            intArrayOf(0x21FFFFFF, 0xA4FFFFFF.toInt(), 0x20FFFFFF, 0x0CFFFFFF, 0x93FFFFFF.toInt()),
+            intArrayOf(0x6EFFFFFF, 0xA4FFFFFF.toInt(), 0x68FFFFFF, 0x57FFFFFF, 0x93FFFFFF.toInt()),
             floatArrayOf(0f, .14f, .35f, .68f, 1f), Shader.TileMode.CLAMP)
         // Concentrate light inside the moving edge, away from the digit.
         light.shader = RadialGradient(x, y, radius,

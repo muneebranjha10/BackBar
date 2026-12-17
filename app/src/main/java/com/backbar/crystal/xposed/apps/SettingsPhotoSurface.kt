@@ -2,46 +2,46 @@ package com.backbar.crystal.xposed.apps
 
 import android.content.res.Configuration
 import android.graphics.*
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import com.backbar.crystal.data.source.PhotoFit
-import com.backbar.crystal.xposed.glass.BackdropFrame
-import com.backbar.crystal.xposed.glass.BackdropV2Lens
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
+import kotlin.math.ceil
 
-/** A stationary photo under the scrolling list, with one shared lens.
- * Never draw over labels, icons, toggles, or touch targets. */
+/** One stationary, center-cropped photo per visible Settings window.
+ * Keep the OEM layout, icons, labels, focus and touch handling. */
 internal class SettingsPhotoSurface(group: ViewGroup, val image: Bitmap) :
     ViewTreeObserver.OnPreDrawListener {
     private val host = WeakReference(group)
-    private val original = group.background
-    private val cards = WeakHashMap<View, Pane>()
     private val dark = (group.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
         Configuration.UI_MODE_NIGHT_YES
-    private val density = group.resources.displayMetrics.density
-    private val photo = Pane(null, original)
-    private var lens: BackdropV2Lens? = null
-    private var rejected = false
-    private var frame: BackdropFrame? = null
-    private var width = 0
-    private var height = 0
-    private val filter = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val cardFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = if (dark) 0x95212A39.toInt() else 0xA8F5F8FF.toInt()
+    private val d = group.resources.displayMetrics.density
+    private val layers = WeakHashMap<View, Layer>()
+    private val panes = WeakHashMap<View, Section>()
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val divider = Paint().apply {
+        color = if (dark) 0x22FFFFFF else 0x200B1930
+        strokeWidth = maxOf(1f, .45f*d)
     }
-    private val shine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = maxOf(1f, density * .8f)
+    private var window = WeakReference<View>(null)
+    private var tree = WeakReference<ViewTreeObserver>(null)
+    private var ready = false
+    private class Layer(val saved: Drawable?, val applied: Drawable)
+    private companion object {
+        val owners = WeakHashMap<View, WeakReference<SettingsPhotoSurface>>()
     }
 
+    fun active() = ready
+
     fun start() {
-        val group = host.get() ?: return
-        replace(group, photo)
-        group.viewTreeObserver.addOnPreDrawListener(this)
-        group.invalidate()
+        val list = host.get() ?: return
+        tree = WeakReference(list.viewTreeObserver)
+        list.viewTreeObserver.addOnPreDrawListener(this)
+        list.invalidate()
     }
 
     private fun replace(v: View, value: Drawable?) {
@@ -54,62 +54,153 @@ internal class SettingsPhotoSurface(group: ViewGroup, val image: Bitmap) :
             v.setPadding(l,t,r,b)
     }
 
-    fun restore() {
-        val group = host.get()
-        if (group != null) {
-            group.viewTreeObserver.takeIf { it.isAlive }?.removeOnPreDrawListener(this)
-            if (group.background === photo) replace(group, original)
-        }
-        for ((view, pane) in cards.toMap()) if (view.background === pane) replace(view, pane.stock)
-        cards.clear()
-        lens = null
+    private fun apply(v: View, drawable: Drawable) {
+        if (v.background === drawable) return
+        layers[v] = Layer(v.background, drawable)
+        replace(v, drawable)
     }
 
+    private fun clear(v: View) {
+        val layer = layers.remove(v) ?: return
+        if (v.background === layer.applied) replace(v, layer.saved)
+    }
+
+    private fun release() {
+        ready = false
+        window.get()?.let { if (owners[it]?.get() === this) owners.remove(it) }
+        window.clear()
+        for (v in layers.keys.toList()) clear(v)
+        panes.clear()
+    }
+
+    fun restore() {
+        val observer = tree.get()?.takeIf { it.isAlive } ?: host.get()?.viewTreeObserver
+        observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(this)
+        release()
+    }
+
+    private fun transparent(v: View) {
+        val current = v.background ?: return
+        if (layers[v]?.applied === current) return
+        apply(v, ColorDrawable(Color.TRANSPARENT))
+    }
+
+    private fun header(v: View, depth: Int) {
+        if (depth > 5 || v !is ViewGroup || v === host.get()) return
+        val name = v.javaClass.simpleName
+        if (name.endsWith("Toolbar") || name.endsWith("AppBarLayout") ||
+            name.endsWith("CollapsingToolbarLayout") || name.endsWith("ActionBarContainer")) {
+            transparent(v)
+        }
+        if (name.contains("RecyclerView") || name.contains("ListView")) return
+        for (i in 0 until v.childCount) header(v.getChildAt(i), depth + 1)
+    }
+
+    private fun prepare(list: ViewGroup, root: View): Boolean {
+        if (window.get() !== root) {
+            release()
+            val old = owners[root]?.get()
+            if (old != null && old.host.get()?.isShown == true) return false
+            old?.release()
+            owners[root] = WeakReference(this)
+            window = WeakReference(root)
+            apply(root, Photo())
+        }
+        if (root.background !== layers[root]?.applied || root.background == null) apply(root, Photo())
+        var node: View = list
+        while (node !== root) {
+            transparent(node)
+            val parent = node.parent as? ViewGroup ?: return false
+            if (node !== list || !ready) {
+                for (i in 0 until parent.childCount) {
+                    val peer = parent.getChildAt(i)
+                    if (peer !== node && peer is ViewGroup &&
+                        (peer.javaClass.simpleName.contains("Bar") ||
+                            peer.javaClass.simpleName.contains("Toolbar") || !ready)) header(peer, 0)
+                }
+            }
+            node = parent
+        }
+        return true
+    }
+
+    private fun row(v: View?) = v != null && PhotoSection.row(v.height, d, v.visibility == View.VISIBLE)
+    private fun joined(a: View?, b: View?) = a != null && b != null && row(a) && row(b) &&
+        PhotoSection.joined(b.top - a.bottom, d)
+
     override fun onPreDraw(): Boolean {
-        val group = host.get() ?: return true
+        val list = host.get() ?: return true
         runCatching {
-            if (group.width <= 0 || group.height <= 0) return true
-            val resized = width != group.width || height != group.height
-            if (resized) {
-                width = group.width
-                height = group.height
-                val s = PhotoFit.cover(image.width, image.height, width, height)
-                val w = kotlin.math.ceil(image.width * s).toInt()
-                val h = kotlin.math.ceil(image.height * s).toInt()
-                val x = (width-w)/2
-                val y = (height-h)/2
-                frame = BackdropFrame(image, Rect(x,y,x+w,y+h), image.width.toFloat()/w)
-                photo.invalidateSelf()
+            if (!list.isShown || list.width <= 0 || list.height <= 0 || !list.isAttachedToWindow) {
+                if (ready) release()
+                return true
             }
-            for (i in 0 until group.childCount) {
-                val child = group.getChildAt(i)
-                if (child.width <= 0 || child.height <= 0) continue
-                var pane = cards[child]
-                if (pane == null || child.background !== pane) {
-                    pane = Pane(WeakReference(child), child.background)
-                    cards[child] = pane
-                    replace(child, pane)
+            if (!prepare(list, list.rootView)) return true
+            for (i in 0 until list.childCount) {
+                val child = list.getChildAt(i)
+                if (child.width <= 0) continue
+                if (!row(child)) {
+                    if (child.background is Section) clear(child)
+                    transparent(child)
+                    continue
                 }
-                if (resized || pane.lastY != child.y || pane.lastX != child.x) {
-                    pane.lastY = child.y
-                    pane.lastX = child.x
-                    pane.invalidateSelf()
+                val pane = panes.getOrPut(child) { Section() }
+                if (child.background !== pane) {
+                    clear(child)
+                    apply(child, pane)
                 }
+                pane.shape(!joined(list.getChildAt(i-1), child), !joined(child, list.getChildAt(i+1)))
             }
+            ready = true
         }.onFailure { runCatching { restore() } }
         return true
     }
 
-    private inner class Pane(val owner: WeakReference<View>?, val stock: Drawable?) : Drawable() {
-        private val path = Path()
-        private val radii = FloatArray(4)
-        private val area = RectF()
-        private var edge: LinearGradient? = null
-        var lastY = Float.NaN
-        var lastX = Float.NaN
-        private var pressed = false
+    private abstract class Surface : Drawable() {
+        override fun setAlpha(alpha: Int) = Unit
+        override fun setColorFilter(colorFilter: ColorFilter?) = Unit
+        @Deprecated("Deprecated in Android")
+        override fun getOpacity() = PixelFormat.TRANSLUCENT
+    }
 
-        override fun isStateful() = owner != null
+    private inner class Photo : Surface() {
+        private val dest = Rect()
+        private val filter = Paint(Paint.FILTER_BITMAP_FLAG)
+        private val veil = Paint()
+        override fun onBoundsChange(b: Rect) {
+            if (b.isEmpty) return
+            val scale = PhotoFit.cover(image.width, image.height, b.width(), b.height())
+            val w = ceil(image.width * scale).toInt()
+            val h = ceil(image.height * scale).toInt()
+            val x = b.left + (b.width()-w)/2
+            val y = b.top + (b.height()-h)/2
+            dest.set(x,y,x+w,y+h)
+            veil.shader = LinearGradient(0f,b.top.toFloat(),0f,b.bottom.toFloat(),
+                if (dark) intArrayOf(0x86040A16.toInt(),0x35040A16,0x31040A16,0x73040A16)
+                else intArrayOf(0xAAFFFFFF.toInt(),0x46FFFFFF,0x46FFFFFF,0x96FFFFFF.toInt()),
+                floatArrayOf(0f,.19f,.8f,1f), Shader.TileMode.CLAMP)
+        }
+        override fun draw(c: Canvas) {
+            if (dest.isEmpty) return
+            c.drawBitmap(image, null, dest, filter)
+            c.drawRect(bounds, veil)
+        }
+    }
+
+    private inner class Section : Surface() {
+        private val path = Path()
+        private var first = false
+        private var last = false
+        private var pressed = false
+        private val reflection = Paint(Paint.ANTI_ALIAS_FLAG)
+        fun shape(top: Boolean, bottom: Boolean) {
+            if (top == first && bottom == last) return
+            first = top
+            last = bottom
+            onBoundsChange(bounds)
+            invalidateSelf()
+        }
+        override fun isStateful() = true
         override fun onStateChange(state: IntArray): Boolean {
             val next = state.contains(android.R.attr.state_pressed) || state.contains(android.R.attr.state_focused)
             if (next == pressed) return false
@@ -117,51 +208,26 @@ internal class SettingsPhotoSurface(group: ViewGroup, val image: Bitmap) :
             invalidateSelf()
             return true
         }
-
-        override fun onBoundsChange(bounds: Rect) {
-            if (owner == null || bounds.isEmpty) return
-            val side = minOf(8f*density, bounds.width() * .025f)
-            val gap = minOf(2f*density, bounds.height() * .06f)
-            area.set(side, gap, bounds.width() - side, bounds.height() - gap)
-            val radius = minOf(22f*density, area.height()*.48f, area.width()*.5f)
-            radii.fill(radius)
+        override fun onBoundsChange(b: Rect) {
             path.rewind()
-            path.addRoundRect(0f,0f,area.width(),area.height(),radius,radius,Path.Direction.CW)
-            edge = LinearGradient(0f,0f,area.width()*.68f,area.height(),
-                intArrayOf(0xBFFFFFFF.toInt(),0x20FFFFFF,0x0CFFFFFF,0x75FFFFFF),
-                floatArrayOf(0f,.26f,.64f,1f), Shader.TileMode.CLAMP)
+            if (b.isEmpty) return
+            val r = PhotoSection.radius(b.width(), b.height(), d)
+            val t = if (first) r else 0f
+            val u = if (last) r else 0f
+            path.addRoundRect(RectF(b), floatArrayOf(t,t,t,t,u,u,u,u), Path.Direction.CW)
+            reflection.shader = LinearGradient(0f,0f,0f,minOf(9f*d,b.height().toFloat()),
+                0x30FFFFFF,0x00FFFFFF,Shader.TileMode.CLAMP)
         }
-
-        override fun draw(canvas: Canvas) {
-            val source = frame ?: return
-            if (owner == null) {
-                canvas.drawBitmap(image, null, source.screenRect, filter)
-                canvas.drawColor(if (dark) 0x290A1526 else 0x28FFFFFF)
-                return
+        override fun draw(c: Canvas) {
+            fill.color = if (dark) 0x72111C2C else 0xA6FBFCFF.toInt()
+            c.drawPath(path, fill)
+            if (first) c.drawPath(path, reflection)
+            if (!last && bounds.width() > 84f*d)
+                c.drawLine(60f*d,bounds.bottom-.5f*d,bounds.right-16f*d,bounds.bottom-.5f*d,divider)
+            if (pressed) {
+                fill.color = if (dark) 0x34FFFFFF else 0x20003060
+                c.drawPath(path, fill)
             }
-            if (area.isEmpty || !lastX.isFinite() || !lastY.isFinite()) return
-            val save = canvas.save()
-            try {
-                canvas.translate(area.left, area.top)
-                if (!rejected && canvas.isHardwareAccelerated) runCatching {
-                    val optics = lens ?: BackdropV2Lens().also { lens = it }
-                    optics.draw(canvas,path,source,lastX+area.left,lastY+area.top,area.width(),area.height(),
-                        radii,minOf(12f*density,area.height()*.23f),6f*density,continuousEdge=true,
-                        fast=true,opacity=.92f,dispersionOverride=.33f,clearCover=true)
-                }.onFailure { rejected = true }
-                canvas.drawPath(path,cardFill)
-                if (pressed) {
-                    filter.color = if (dark) 0x39FFFFFF else 0x24003060
-                    canvas.drawPath(path,filter)
-                    filter.color = Color.WHITE
-                }
-                shine.shader = edge
-                canvas.drawPath(path,shine)
-            } finally { canvas.restoreToCount(save) }
         }
-        override fun setAlpha(alpha: Int) = Unit
-        override fun setColorFilter(colorFilter: ColorFilter?) = Unit
-        @Deprecated("Deprecated in Android")
-        override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 }

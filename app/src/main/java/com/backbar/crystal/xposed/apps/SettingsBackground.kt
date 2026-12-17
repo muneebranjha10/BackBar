@@ -40,6 +40,14 @@ internal object SettingsBackground {
         if (installed) return
         val base = HookEnv.findClass("androidx.preference.PreferenceFragmentCompat") ?: return
         installed = true
+        // Samsung paints opaque corner masks and dividers above the list.
+        // Replace only those decorations while a themed list is visible.
+        val decoration = HookEnv.findClass("androidx.preference.PreferenceFragmentCompat\$DividerDecoration")
+        for (name in listOf("onDraw", "onDrawOver")) decoration.hookAll(name) { chain ->
+            val list = chain.args.getOrNull(1) as? ViewGroup
+            if (Looper.myLooper() == Looper.getMainLooper() && list != null &&
+                surfaces[list]?.active() == true) null else chain.proceed()
+        }
         base.hookAllAfter("onViewCreated") { chain, _ ->
             val fragment = chain.thisObject ?: return@hookAllAfter
             runCatching { attach(fragment) }

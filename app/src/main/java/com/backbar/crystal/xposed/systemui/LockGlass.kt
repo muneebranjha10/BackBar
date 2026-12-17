@@ -9,18 +9,14 @@ import android.graphics.Path
 import android.graphics.Shader
 import android.view.View
 import com.backbar.crystal.xposed.glass.BackdropFrame
-import com.backbar.crystal.xposed.glass.BackdropV2Lens
 
 /**
- * A single wallpaper material per host. The existing Kyant lens bends the
- * rim. The center samples the aligned wallpaper once without a frost filter.
+ * A single wallpaper material per host. The center samples the aligned wallpaper once without a frost filter.
  * Never sample the window, notification content or any keypad view.
  */
 internal class LockGlass {
     private val location = IntArray(2)
     private val shape = Path()
-    private val radii = FloatArray(4)
-    private var lens: BackdropV2Lens? = null
     private var source: Bitmap? = null
     private var texture: BitmapShader? = null
     private val transform = Matrix()
@@ -29,13 +25,12 @@ internal class LockGlass {
     private var noTexture = false
 
     fun release() {
-        lens = null
         texture = null
         source = null
         surface.shader = null
     }
 
-    /** Both layers are behind the number. Only the wallpaper supplies pixels. */
+    /** The material stays behind the number. Only the wallpaper supplies pixels. */
     fun key(canvas: Canvas, key: View, cx: Float, cy: Float, r: Float, light: Float) {
         if (unavailable || !canvas.isHardwareAccelerated || r <= 0f) return
         val save = canvas.save()
@@ -46,17 +41,12 @@ internal class LockGlass {
             val y = location[1] + cy - r
             val size = 2f * r
             if (!inside(frame, x, y, size, size)) return
-            radii.fill(r)
             canvas.translate(cx - r, cy - r)
             shape.rewind()
             shape.addCircle(r, r, r, Path.Direction.CW)
-            transmit(canvas, shape, frame, x, y, size, size, CrystalLight.KEY)
-            val optics = lens ?: BackdropV2Lens().also { lens = it }
-            // The continuous mode has its own curved signed-distance mask.
-            optics.draw(canvas, shape, frame, x, y, size, size, radii,
-                r * (.34f + .08f * light), r * (.18f + .05f * light),
-                continuousEdge = true, fast = true, opacity = .32f - .15f * light,
-                dispersionOverride = .41f, clearCover = true)
+            // A single circular mask prevents the square lens corners and
+            // an extra inner ring from showing through on high contrast photos.
+            transmit(canvas, shape, frame, x, y, size, size, CrystalLight.KEY * (1f - .4f * light))
         } catch (_: Throwable) {
             unavailable = true
             release()

@@ -41,3 +41,26 @@ class SettingsPhotoTest {
     @Test(expected = IllegalArgumentException::class)
     fun invalidDimensions() { PhotoFit.cover(0,200,1080,2340) }
 }
+
+class PhotoSectionTest {
+    @Test fun spacersAreNeverCards() {
+        for (density in listOf(1f, 2.625f, 3f, 4f)) {
+            assertFalse(PhotoSection.row((20*density).toInt(),density,true))
+            assertTrue(PhotoSection.row((52*density).toInt(),density,true))
+            assertFalse(PhotoSection.row((52*density).toInt(),density,false))
+        }
+    }
+
+    @Test fun groupNeighborsAcrossHairlinesButNotAcrossSections() {
+        assertTrue(PhotoSection.joined(0, 2.625f))
+        assertTrue(PhotoSection.joined(2, 2.625f))
+        assertFalse(PhotoSection.joined(51, 2.625f))
+        assertFalse(PhotoSection.joined(-50, 2.625f))
+    }
+
+    @Test fun sectionEndsFitNarrowAndShortRows() {
+        assertEquals(63f,PhotoSection.radius(945,132,3f),.01f)
+        assertTrue(PhotoSection.radius(500,72,3f) < 36f)
+        assertEquals(25f,PhotoSection.radius(50,150,3f),.01f)
+    }
+}
