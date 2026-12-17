@@ -23,8 +23,11 @@ internal object PinReference {
         // key approaches its held pose. Avoid a jump between adjacent frames.
         val remaining = ((1f - from.light) / .65f).coerceIn(0f, 1f)
         val rise = TAP_RISE_MS.toFloat() / PinKeyFrames.RELEASE_MS * remaining
+        // Finish the short tap's glow without snapping a moving key to center.
         if (progress < rise) return PinKeyFrames.contact(from, true, progress / rise, deleting)
-        val peak = if (rise > 0f) PinKeyFrames.contact(from, true, 1f, deleting) else from
+            .copy(shift = from.shift, lateral = from.lateral)
+        val peak = if (rise > 0f) PinKeyFrames.contact(from, true, 1f, deleting)
+            .copy(shift = from.shift, lateral = from.lateral) else from
         return PinKeyFrames.contact(peak, false, (progress - rise) / (1f - rise), deleting)
     }
 

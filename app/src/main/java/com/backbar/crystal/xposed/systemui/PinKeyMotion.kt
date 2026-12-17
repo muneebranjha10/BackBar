@@ -381,7 +381,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         private var lightAnimation: ValueAnimator? = null
 
         fun render(entering: Boolean, nativeArrival: Boolean) {
-            if (!view.isAttachedToWindow || !view.isShown || !view.isEnabled ||
+            if (!view.isAttachedToWindow || !view.isShown ||
                 view.isAccessibilityFocused || view.width <= 0 || view.height <= 0) {
                 clear()
                 return
@@ -400,8 +400,10 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             }
             // Samsung also drives its recoil via drawable state. Use only the
             // presentation flag, with no touch listener or pointer coordinates.
-            val down = view.isPressed ||
-                background?.state?.contains(android.R.attr.state_pressed) == true
+            // Keep the glass in place during the controller's rejection
+            // animation, even if it briefly disables the native keys.
+            val down = view.isEnabled && (view.isPressed ||
+                background?.state?.contains(android.R.attr.state_pressed) == true)
             val phase = PinKeyFrames.phase(entering, pressed, down)
             if (phase == PinKeyFrames.Phase.KEEP) return
             if (phase == PinKeyFrames.Phase.PRESS) drop.stop()

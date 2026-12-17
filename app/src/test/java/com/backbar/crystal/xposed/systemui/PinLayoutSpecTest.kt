@@ -98,4 +98,29 @@ class PinLayoutSpecTest {
         assertEquals(147.38f, strip.distance, .1f)
         assertTrue(strip.start + strip.distance + 2 * strip.radius < 1025f)
     }
+
+    @Test fun multilineMessageKeepsOriginalPromptAndClearsIndicators() {
+        val plan = PinLayoutSpec.create(1080, 2340, 3f, 2150)!!
+        assertEquals(536, plan.messageTop(280,670,80)!! + 40)
+        assertEquals(536, plan.messageTop(280,670,160)!! + 80)
+        assertEquals(670, plan.messageTop(280,670,325)!! + 325)
+        assertNull(plan.messageTop(280,670,410))
+    }
+
+    @Test fun largeSensorMarginFitsWhenSafe() {
+        for (end in listOf(1750, 1800, 1850, 1900, 1950)) {
+            val plan = PinLayoutSpec.create(1080, 2340, 3f, end)!!
+            assertTrue(plan.adjusted)
+            assertTrue(plan.bottom + plan.diameter * .17f < end)
+            assertTrue(plan.inputTop > plan.dotsY)
+            assertTrue(plan.diameter >= 144)
+            for (i in 0..2) assertTrue(plan.y(i+1) - plan.y(i) >= plan.diameter * 1.12f)
+        }
+    }
+
+    @Test fun earlyReleaseKeepsDriftWhileCompletingTheTap() {
+        val p = PinKeyFrames.sustain(PinKeyFrames.rest, 132f/1020f, false, true)
+        assertEquals(p.lateral, PinReference.release(p, .001f, false).lateral, .00001f)
+        assertEquals(p.shift, PinReference.release(p, .001f, false).shift, .00001f)
+    }
 }

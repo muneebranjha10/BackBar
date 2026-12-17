@@ -28,8 +28,10 @@ internal class PinPanelFit {
     private val digits = ArrayList<PinDigits>(10)
     private val artwork = LinkedHashMap<View, Float>()
     private var owner: ViewGroup? = null
-    private var messages: View? = null
-    private var lineHeight = 0
+    private var messageSlot: Slot? = null
+    private var messageStart = 0
+    private var messageEnd = 0
+    private var layout: PinLayoutSpec? = null
     private var iconParent: ViewGroup? = null
     private var iconIds = intArrayOf()
     private var applied = false
@@ -57,7 +59,8 @@ internal class PinPanelFit {
             // Re-run OEM measurement after restoring the original type metrics.
             panel?.requestLayout()
         }
-        messages = null
+        messageSlot = null
+        layout = null
         applied = false
         adjusted = false
         slots.clear()
@@ -81,8 +84,12 @@ internal class PinPanelFit {
         val panel = owner ?: return false
         val window = panel.rootView
         if (baseWidth != window.width || baseHeight != window.height ||
-            slots.any { it.view.parent !== it.parent } ||
-            messages?.let { it.measuredHeight != lineHeight } == true) return false
+            slots.any { it.view.parent !== it.parent }) return false
+        val msg = messageSlot ?: return false
+        val size = msg.view.measuredHeight
+        val top = layout?.messageTop(messageStart, messageEnd, size) ?: return false
+        msg.target.top = top - messageStart
+        msg.target.bottom = msg.target.top + size
         applied = true
         for (slot in slots) if (slot.view.visibility != View.GONE) slot.place(slot.target)
         for (d in digits) d.apply()
@@ -165,10 +172,10 @@ internal class PinPanelFit {
         val area = inputBottom - startY
         if (startY < bodyY || startX > plan.left(0) || startX + wrapper.width < plan.left(2) + d ||
             area <= 0 || plan.bottom > limit) return false
-        val promptTop = plan.promptY - message.height / 2
+        val promptTop = maxOf(bodyY, (h * .12f).toInt())
         val boxTop = plan.dotsY - box.height / 2
         val bannerHeight = boxTop + box.height - promptTop
-        if (promptTop < bodyY || promptTop + message.height > boxTop ||
+        if (plan.messageTop(promptTop, boxTop, message.measuredHeight) == null ||
             boxTop + box.height > startY || bannerHeight <= 0) return false
 
         // Keep the real status/error/hint area and the original indicator
@@ -176,6 +183,10 @@ internal class PinPanelFit {
         slot(header, header.left, promptTop - bodyY, header.width, bannerHeight)
         slot(banner, banner.left, 0, banner.width, bannerHeight)
         slot(message, message.left, 0, message.width, message.height)
+        messageSlot = slots.last()
+        messageStart = promptTop
+        messageEnd = boxTop
+        layout = plan
         slot(box, box.left, boxTop - promptTop, box.width, box.height)
         slot(input, input.left, startY - bodyY, input.width, area)
         slot(frame, frame.left, 0, frame.width, area)
@@ -222,12 +233,10 @@ internal class PinPanelFit {
             }
         }
         if (digits.size != 10) return false
-        messages = message
-        lineHeight = message.measuredHeight
         owner = panel
         baseWidth = w
         baseHeight = h
-        adjusted = plan.lift != 0
+        adjusted = plan.adjusted
         return refresh()
     }
 
