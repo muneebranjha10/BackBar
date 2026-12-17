@@ -1,10 +1,20 @@
 package com.backbar.crystal.xposed.systemui
 
 import com.backbar.crystal.xposed.notifications.StackGeometry
+import kotlin.math.roundToInt
 
 /** Host-local coordinates. Keep the lower edge fixed while cards unfold. */
 internal data class StackPlacement(val front: Float, val offset: Float, val bottom: Float) {
     companion object {
+        // Cards can sit closer to the fingerprint area than keys that
+        // expand and move on press. Keep a gap above the measured artwork.
+        fun clearance(height: Int, density: Float, sensorTop: Int?, externalS23: Boolean): Int {
+            if (height <= 0 || !density.isFinite() || density <= 0f) return 0
+            if (sensorTop != null && sensorTop in (height / 2 + 1) until height)
+                return (sensorTop - 6f * density).roundToInt().coerceIn(0, height)
+            return if (externalS23) (height * .77f).roundToInt() else height
+        }
+
         fun fit(screenHeight: Int, hostY: Int, viewportBottom: Int, safetyLimit: Int,
                 first: Float, firstHeight: Int, last: Float, count: Int, next: Float?,
                 density: Float): StackPlacement? {

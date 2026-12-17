@@ -157,19 +157,17 @@ internal class PinPanelFit {
         val inputBottom = bodyY + input.bottom
         if (inputBottom > h || oldY + footer.bottom > inputBottom + 1) return false
         val scanner = panel.context.packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
-        var limit = PinLegibility.limit(Build.MODEL, scanner, h, oldY + footer.top)
-        // Do not place buttons over a visible sensor target in this window.
-        for (name in arrayOf("udfps_touch_overlay", "udfps_lockscreen_fp", "keyguard_fingerprint_icon", "device_entry_icon_view")) {
-            val token = id(name)
-            if (token == 0) continue
-            val sensor = window.findViewById<View>(token) ?: continue
-            if (!sensor.isShown || sensor.alpha <= 0f || sensor.height !in 1..(h/4)) continue
-            val where = IntArray(2)
-            window.getLocationOnScreen(where)
-            val winY = where[1]
-            sensor.getLocationOnScreen(where)
-            if (where[1] - winY > h / 2) limit = minOf(limit, where[1] - winY)
-        }
+        // Find the lowest safe footer before choosing the grid. The old
+        // Samsung footer position can otherwise hold the keypad too high.
+        val emergency = child("emergency_call_button")
+        val originalFooter = oldY + footer.top
+        val footerY = if (emergency != null && emergency.isShown && position(emergency)) {
+            val delta = (h * .933f).toInt() - (origin[1] + emergency.height / 2)
+            minOf(originalFooter + delta, inputBottom - footer.height).coerceAtLeast(originalFooter)
+        } else originalFooter
+        val option = LockClearance.fingerprintOption()
+        val limit = PinLegibility.keypadLimit(Build.MODEL, scanner, option, h, footerY,
+            LockClearance(panel).sensorTop(window, option))
         val plan = PinLayoutSpec.create(w, h, panel.resources.displayMetrics.density, limit) ?: return false
         val d = plan.diameter
         val startY = plan.inputTop
@@ -198,12 +196,6 @@ internal class PinPanelFit {
         slot(wrapper, wrapper.left, 0, wrapper.width, area)
         // Preserve emergency and recovery actions as one unit with the
         // complete hit regions, using their native location when constrained.
-        val emergency = child("emergency_call_button")
-        val originalFooter = oldY + footer.top
-        val targetFooter = if (emergency != null && emergency.isShown && position(emergency))
-            originalFooter + plan.emergencyY - (origin[1] + emergency.height / 2) else originalFooter
-        val footerY = if (targetFooter >= originalFooter && targetFooter + footer.height <= inputBottom)
-            targetFooter else originalFooter
         slot(footer, footer.left, footerY - startY, footer.width, footer.height)
         slot(grid, 0, plan.first - startY, wrapper.width, plan.bottom - plan.first)
 
@@ -213,11 +205,14 @@ internal class PinPanelFit {
         // Keep all of Samsung's localized prompts. Never replace lockout
         // instructions with a mock string. Respect enlarged system text.
         if (panel.resources.configuration.fontScale <= 1.02f) {
-            val title = child("sec_bouncer_message_area") as? TextView
-            if (title != null && title.parent === message)
+            for (id in arrayOf("sec_bouncer_message_area", "bouncer_message_area", "bouncer_primary_message_area")) {
+                val title = child(id) as? TextView ?: continue
+                if (title.parent !== message || !title.isShown) continue
                 captions.add(PinTypeStyle(title, face, plan.promptPixels, plan.promptPixels / 75f))
+                break
+            }
             if (emergency is TextView)
-                captions.add(PinTypeStyle(emergency, face, plan.emergencyPixels))
+                captions.add(PinTypeStyle(emergency, face, plan.emergencyPixels, plan.emergencyPixels / 60f))
         }
         val digitId = id("digit_text")
         val lettersId = id("klondike_text")

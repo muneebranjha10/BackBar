@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.view.View
 import com.backbar.crystal.xposed.glass.BackdropFrame
@@ -14,7 +13,7 @@ import com.backbar.crystal.xposed.glass.BackdropV2Lens
 
 /**
  * A single wallpaper material per host. The existing Kyant lens bends the
- * rim. A softer interior scatters the wallpaper underneath the highlight.
+ * rim. The center samples the aligned wallpaper once without a frost filter.
  * Never sample the window, notification content or any keypad view.
  */
 internal class LockGlass {
@@ -22,17 +21,15 @@ internal class LockGlass {
     private val shape = Path()
     private val radii = FloatArray(4)
     private var lens: BackdropV2Lens? = null
-    private var frost: RuntimeShader? = null
     private var source: Bitmap? = null
     private var texture: BitmapShader? = null
     private val transform = Matrix()
     private val surface = Paint(Paint.ANTI_ALIAS_FLAG)
     private var unavailable = false
-    private var noFrost = false
+    private var noTexture = false
 
     fun release() {
         lens = null
-        frost = null
         texture = null
         source = null
         surface.shader = null
@@ -53,12 +50,12 @@ internal class LockGlass {
             canvas.translate(cx - r, cy - r)
             shape.rewind()
             shape.addCircle(r, r, r, Path.Direction.CW)
-            card(canvas, shape, frame, x, y, size, size, key.resources.displayMetrics.density, 255)
+            transmit(canvas, shape, frame, x, y, size, size, CrystalLight.KEY)
             val optics = lens ?: BackdropV2Lens().also { lens = it }
             // The continuous mode has its own curved signed-distance mask.
             optics.draw(canvas, shape, frame, x, y, size, size, radii,
                 r * (.34f + .08f * light), r * (.18f + .05f * light),
-                continuousEdge = true, fast = true, opacity = .83f - .20f * light,
+                continuousEdge = true, fast = true, opacity = .32f - .15f * light,
                 dispersionOverride = .41f, clearCover = true)
         } catch (_: Throwable) {
             unavailable = true
@@ -68,11 +65,10 @@ internal class LockGlass {
         }
     }
 
-    fun card(canvas: Canvas, path: Path, frame: BackdropFrame, x: Float, y: Float,
-             width: Float, height: Float, density: Float, alpha: Int) {
-        if (noFrost || !canvas.isHardwareAccelerated || !inside(frame, x, y, width, height)) return
+    fun transmit(canvas: Canvas, path: Path, frame: BackdropFrame, x: Float, y: Float,
+             width: Float, height: Float, opacity: Float) {
+        if (noTexture || !canvas.isHardwareAccelerated || !inside(frame, x, y, width, height)) return
         try {
-            val shader = frost ?: RuntimeShader(FROST).also { frost = it }
             val image = texture?.takeIf { source === frame.bitmap } ?: BitmapShader(
                 frame.bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP
             ).apply { filterMode = BitmapShader.FILTER_MODE_LINEAR }.also {
@@ -83,14 +79,11 @@ internal class LockGlass {
                 frame.screenRect.height().toFloat() / frame.bitmap.height)
             transform.postTranslate(frame.screenRect.left - x, frame.screenRect.top - y)
             image.setLocalMatrix(transform)
-            shader.setInputShader("wall", image)
-            shader.setFloatUniform("spread", minOf(density * 6.5f, height * .12f))
-            surface.shader = shader
-            // Keep most of the native contrast layer under system text.
-            surface.alpha = (alpha * .45f).toInt().coerceIn(0, 255)
+            surface.shader = image
+            surface.alpha = (255f * opacity).toInt().coerceIn(0, 255)
             canvas.drawPath(path, surface)
         } catch (_: Throwable) {
-            noFrost = true
+            noTexture = true
             release()
         }
     }
@@ -98,20 +91,4 @@ internal class LockGlass {
     private fun inside(frame: BackdropFrame, x: Float, y: Float, w: Float, h: Float) =
         !frame.bitmap.isRecycled && !frame.screenRect.isEmpty && x >= frame.screenRect.left &&
             y >= frame.screenRect.top && x + w <= frame.screenRect.right && y + h <= frame.screenRect.bottom
-
-    private companion object {
-        // Weighted, symmetric taps on the downsampled lock wallpaper.
-        const val FROST = """
-            uniform shader wall;
-            uniform float spread;
-            half4 main(float2 p) {
-                float2 a = float2(spread, 0.0);
-                float2 b = float2(0.0, spread);
-                half4 sum = wall.eval(p) * 4.0;
-                sum += 2.0 * (wall.eval(p+a) + wall.eval(p-a) + wall.eval(p+b) + wall.eval(p-b));
-                sum += wall.eval(p+a+b) + wall.eval(p+a-b) + wall.eval(p-a+b) + wall.eval(p-a-b);
-                return sum * 0.0625;
-            }
-        """
-    }
 }

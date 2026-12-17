@@ -39,7 +39,7 @@ internal object IosNotificationCards {
     private var lensFailed = false
     private var firstMaterial = true
     private var firstLens = true
-    private val frost = LockGlass()
+    private val glass = LockGlass()
 
     private fun active() = GlassConfig.enabled && !DozeTracker.isDozing &&
         (GlassConfig.iosNotificationCenter || GlassConfig.stackNotifications)
@@ -79,7 +79,8 @@ internal object IosNotificationCards {
         if (interpolation?.intercept { chain ->
             val row = chain.thisObject as? View
             if (row == null || !active() || Looper.myLooper() != Looper.getMainLooper() ||
-                !rowType.isInstance(row) || (!GlassConfig.iosNotificationCenter && !onLockScreen(row)) ||
+                !rowType.isInstance(row) || !GlassConfig.iosNotificationCenter ||
+                (GlassConfig.stackNotifications && onLockScreen(row)) ||
                 row.call("isPinned") == true || row.call("isHeadsUp") == true ||
                 row.call("isChildInGroup") == true || row.call("isGroupExpanded") == true ||
                 chain.args.firstOrNull() == null) chain.proceed()
@@ -108,9 +109,13 @@ internal object IosNotificationCards {
     private fun draw(v: View, c: Canvas, rowType: Class<*>) {
         if (!v.isAttachedToWindow || !v.isShown || v.display?.displayId != 0 || v.alpha <= 0f) return
         val row = findRow(v, rowType) ?: return
-        if (row.alpha <= 0f || row.field("mDrawingAppearAnimation") == true) return
+        if (row.alpha <= 0f) return
         val locked = v.field("mOnKeyguard") == true || onLockScreen(row)
         if (!locked && !GlassConfig.iosNotificationCenter) return
+        // Keep a single surface during normal arrivals. Only paint inside
+        // the already checked native bounds, never on a heads-up banner.
+        val stacked = locked && GlassConfig.stackNotifications
+        if (!stacked && row.field("mDrawingAppearAnimation") == true) return
         if (locked) LockNotificationStack.observe(row)
         // Samsung sometimes composites two backgrounds for the same row.
         // Avoid doubling the tint and rim when the main layer already draws.
@@ -146,13 +151,13 @@ internal object IosNotificationCards {
         val save = c.save()
         try {
             c.translate(card.bounds.left, card.bounds.top)
-            if (locked && GlassConfig.stackNotifications) card.frost(c, alpha)
-            card.draw(c, alpha)
+            if (!stacked) card.draw(c, alpha)
+            if (locked || !lensFailed) drawOptics(c, v, card, locked, alpha, d)
+            if (stacked) card.crystal(c, alpha)
             if (firstMaterial) {
                 firstMaterial = false
                 HookEnv.log("$TAG: native background glass rendered")
             }
-            if (!lensFailed) drawOptics(c, v, card, locked, alpha, d)
             card.reflect(c, alpha, if (locked) LockNotificationStack.tilt(row) else 0f, locked)
         } finally {
             c.restoreToCount(save)
@@ -168,7 +173,11 @@ internal object IosNotificationCards {
             val y = xy[1] + b.top
             if (x < frame.screenRect.left || y < frame.screenRect.top ||
                 x + b.width() > frame.screenRect.right || y + b.height() > frame.screenRect.bottom) return
-            if (locked) frost.card(c, card.path, frame, x, y, b.width(), b.height(), d, alpha)
+            if (locked) {
+                val transmission = if (GlassConfig.stackNotifications) CrystalLight.CARD else .45f
+                glass.transmit(c, card.path, frame, x, y, b.width(), b.height(), transmission * alpha / 255f)
+            }
+            if (lensFailed) return
             val lens = sharedLens ?: BackdropV2Lens().also { sharedLens = it }
             // The shader masks the bevel itself. No per-row layer, path clip or second row draw.
             val drawn = lens.draw(c, card.path, frame, x, y, b.width(), b.height(), card.radii,
@@ -246,7 +255,7 @@ internal object IosNotificationCards {
     private val redraw = Runnable {
         Guard.run("$TAG.refresh", Unit) {
             LockNotificationStack.refresh()
-            frost.release()
+            glass.release()
             cachedFrame = null
             lockFrameTime = -1L
             if (!active()) sharedLens = null

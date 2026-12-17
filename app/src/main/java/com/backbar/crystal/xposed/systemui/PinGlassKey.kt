@@ -53,20 +53,24 @@ internal class PinGlassKey(
         val x = bounds.exactCenterX()
         val y = bounds.exactCenterY()
         body.shader = RadialGradient(x, y, radius,
-            intArrayOf(0x80091220.toInt(), 0x760A1321, 0x391C2A3B, 0x51E8F5FF, 0x54081323),
-            floatArrayOf(0f, .58f, .84f, .966f, 1f), Shader.TileMode.CLAMP)
+            intArrayOf(0x21FFFFFF, 0x25FFFFFF, 0x2DFFFFFF, 0x36FFFFFF),
+            floatArrayOf(0f, .58f, .91f, 1f), Shader.TileMode.CLAMP)
         sheen.shader = LinearGradient(x-radius*.55f, y-radius, x+radius*.48f, y+radius,
-            intArrayOf(0x64FFFFFF, 0x18E9F3FF, 0x00FFFFFF, 0x09C2E1FF, 0x43FFFFFF),
+            intArrayOf(0x2EFFFFFF, 0x06FFFFFF, 0x00FFFFFF, 0x02FFFFFF, 0x18FFFFFF),
             floatArrayOf(0f, .17f, .38f, .78f, 1f), Shader.TileMode.CLAMP)
         rim.shader = LinearGradient(x-radius, y-radius*.92f, x+radius*.24f, y+radius*1.08f,
-            intArrayOf(0x48FFFFFF, 0xE4FFFFFF.toInt(), 0x36FFFFFF, 0x11FFFFFF, 0xB8FFFFFF.toInt()),
+            intArrayOf(0x21FFFFFF, 0xA4FFFFFF.toInt(), 0x20FFFFFF, 0x0CFFFFFF, 0x93FFFFFF.toInt()),
             floatArrayOf(0f, .14f, .35f, .68f, 1f), Shader.TileMode.CLAMP)
-        light.color = 0xFFFFFDF5.toInt()
+        // Concentrate light inside the moving edge, away from the digit.
+        light.shader = RadialGradient(x, y, radius,
+            intArrayOf(0x80FFFFFF.toInt(), 0x9CFFFFFF.toInt(), 0xBDFFFFFF.toInt(), 0xF1FFFFFF.toInt()),
+            floatArrayOf(0f, .56f, .86f, 1f), Shader.TileMode.CLAMP)
     }
 
     fun illuminate(value: Float) {
-        if (glow == value) return
-        glow = value.coerceIn(0f,1f)
+        val next = CrystalLight.intensity(value)
+        if (glow == next) return
+        glow = next
         invalidateSelf()
     }
 
@@ -78,16 +82,16 @@ internal class PinGlassKey(
             optics.key(canvas, owner, cx, cy, radius, glow)
             body.alpha = opacity
             canvas.drawCircle(cx, cy, radius, body)
-            sweep.setTranslate(glow * radius * .34f, -glow * radius * .12f)
+            sweep.setTranslate(glow * radius * .68f, -glow * radius * .2f)
             sheen.shader?.setLocalMatrix(sweep)
             sheen.alpha = opacity
             canvas.drawCircle(cx, cy, radius, sheen)
         }
         if (glow > 0f) {
-            light.alpha = (opacity * glow * (if (deleting) 66f else 87f) / 255f).roundToInt()
+            light.alpha = (opacity * glow * (if (deleting) .68f else 1f)).roundToInt()
             canvas.drawCircle(cx, cy, radius, light)
         }
-        sweep.setTranslate(glow * radius * .17f, 0f)
+        sweep.setTranslate(glow * radius * .34f, 0f)
         rim.shader?.setLocalMatrix(sweep)
         rim.alpha = if (deleting) (opacity * glow).roundToInt() else opacity
         canvas.drawCircle(cx, cy, radius - rim.strokeWidth*.5f, rim)

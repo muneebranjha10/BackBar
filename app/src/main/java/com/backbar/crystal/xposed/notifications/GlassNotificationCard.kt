@@ -23,7 +23,7 @@ internal class GlassNotificationCard {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sweep = Matrix()
-    private val frost = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val crystal = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private var density = 0f
 
@@ -39,8 +39,8 @@ internal class GlassNotificationCard {
         fill.shader = LinearGradient(0f, 0f, 0f, height,
             intArrayOf(0x26FFFFFF, 0x0DFFFFFF, 0x05FFFFFF, 0x0A000000, 0x06FFFFFF, 0x24FFFFFF),
             floatArrayOf(0f, bevel / 6f, bevel, .54f, 1f - bevel, 1f), Shader.TileMode.CLAMP)
-        frost.shader = LinearGradient(0f, 0f, width * .3f, height,
-            intArrayOf(0x60EBF4FF, 0x26CDDBEF, 0x19102740, 0x48EEF5FF),
+        crystal.shader = LinearGradient(0f, 0f, width * .3f, height,
+            intArrayOf(0x45FFFFFF, 0x15FFFFFF, 0x0BFFFFFF, 0x39F6FFFF),
             floatArrayOf(0f, .28f, .84f, 1f), Shader.TileMode.CLAMP)
         // Soft angled reflection remains available without the wallpaper lens.
         sheen.shader = LinearGradient(0f, 0f, width * .84f, height * .72f,
@@ -53,9 +53,9 @@ internal class GlassNotificationCard {
     }
 
     /** Consistent translucent fill even when the wallpaper texture is unavailable. */
-    fun frost(c: Canvas, alpha: Int) {
-        frost.alpha = alpha
-        c.drawPath(path, frost)
+    fun crystal(c: Canvas, alpha: Int) {
+        crystal.alpha = alpha
+        c.drawPath(path, crystal)
     }
 
     fun draw(c: Canvas, alpha: Int) {
@@ -84,7 +84,7 @@ internal class GlassNotificationCard {
             shader.setFloatUniform("angle", .7853982f + tilt.coerceIn(-.5f, .5f))
             specular.shader = shader
             specular.strokeWidth = rim.strokeWidth
-            specular.alpha = (alpha * (if (locked) .72f else .44f)).toInt()
+            specular.alpha = (alpha * (if (locked) .90f else .44f)).toInt()
             c.drawPath(path, specular)
         } catch (failure: Throwable) {
             rejected = true

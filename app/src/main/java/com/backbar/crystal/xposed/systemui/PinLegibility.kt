@@ -14,9 +14,22 @@ internal object PinLegibility {
         screenHeight > 0 && iconHeight in 1..(screenHeight / 4) &&
             center > screenHeight * .55f && center <= screenHeight
 
+    /** The Samsung unlock option, when available, takes precedence over
+     * hardware presence. Never place a key over a real visible target. */
+    fun keypadLimit(model: String, hardware: Boolean, option: Boolean?,
+                    height: Int, available: Int, target: Int?): Int {
+        val active = option ?: hardware
+        val safe = limit(model, active, height, available, target)
+        return if (active && height > 0) minOf(safe, (height * .76f).roundToInt()) else safe
+    }
+
     /** The base S23 may expose only the external sensor window. Reserve
      * its lower band, even if no sensor target can be measured in System UI. */
-    fun limit(model: String, hasScanner: Boolean, height: Int, available: Int): Int {
+    fun limit(model: String, hasScanner: Boolean, height: Int, available: Int,
+              measuredTop: Int? = null): Int {
+        // Use the space the device actually offers when its target is measurable.
+        if (measuredTop != null && measuredTop in (height / 2 + 1) until height)
+            return minOf(available, measuredTop)
         if (!hasScanner || !model.startsWith("SM-S911") || height <= 0) return available
         return minOf(available,(height * .732f).roundToInt())
     }
