@@ -410,7 +410,10 @@ internal object LockNotificationStack {
         private var anchorScreenHeight = 0
         private var nextRowTop: Float? = null
         private val accessibility = group.context.getSystemService(AccessibilityManager::class.java)
-        private val header = StackHeader(group)
+        private val header = StackHeader(group) {
+            (controller.get().field("mKeyguardStatusBase").field("mClockContainer") as? View)
+                ?.takeIf { it.rootView === host.get()?.rootView }
+        }
         fun closeAt(x: Float, y: Float): Boolean {
             val group = host.get() ?: return false
             if (!expanded) return false

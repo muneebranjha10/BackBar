@@ -62,10 +62,13 @@ internal object LiquidBanners {
                 phase = prior
             }
         }
-        hooks += type.hookAll("performClick") { chain ->
-            val row = chain.thisObject as? View
-            if (row != null && Looper.myLooper() == Looper.getMainLooper() &&
-                Guard.run("LiquidBanners.expand", false) { expand(row) }) true else chain.proceed()
+        // Samsung's performClick checks work/private profiles first. Only
+        // handle the subsequent row-body click, never a child action.
+        val clicker = HookEnv.findClass("com.android.systemui.statusbar.notification.NotificationClicker")
+        hooks += clicker.hookAll("onClick") { chain ->
+            val row = chain.args.firstOrNull() as? View
+            if (row != null && type.isInstance(row) && Looper.myLooper() == Looper.getMainLooper() &&
+                Guard.run("LiquidBanners.expand", false) { expand(row) }) null else chain.proceed()
         }
         val base = HookEnv.findClass("com.android.systemui.statusbar.notification.row.ActivatableNotificationView")
         hooks += base.hookAllBefore("onDetachedFromWindow") { chain ->
@@ -86,6 +89,9 @@ internal object LiquidBanners {
     // Delegate to the same visible control the user could press. Do not
     // traverse hidden templates, synthesize actions, or send pending intents.
     private fun expand(row: View): Boolean {
+        if (!row.isShown || row.call("areGutsExposed") == true ||
+            row.field("mExpandAnimationRunning") == true || row.call("isHeadsUpAnimatingAway") == true)
+            return false
         val locked = row.field("mOnKeyguard") == true || row.parent.field("mStatusBarState") == 1
         if (locked) {
             if (!LockNotificationStack.configured() || DozeTracker.isDozing ||
@@ -115,7 +121,14 @@ internal object LiquidBanners {
         }
         phase = if (start < 0L || row.isPressed || row.field("mPrivateLayout").field("mRemoteInputVisible") == true)
             1f else ((now-start)/BannerMotion.DURATION.toFloat()).coerceIn(0f, 1f)
-        if (phase >= 1f) return
+        if (phase >= 1f) {
+            if (start >= 0) {
+                starts[row] = -1L
+                (row.field("mBackgroundNormal") as? View)?.invalidate()
+                (row.field("mBackgroundNormalEffect") as? View)?.invalidate()
+            }
+            return
+        }
         val style = GlassConfig.notificationStyle
         val d = row.resources.displayMetrics.density
         val spring = BannerMotion.spring(phase)
@@ -123,7 +136,10 @@ internal object LiquidBanners {
         c.translate(0f, (spring-1f) * (if (style == 3) 36f else 23f)*d)
         c.scale(BannerMotion.width(style, phase), 1f + (spring-1f)*.23f, row.width*.5f, h*.5f)
         row.postInvalidateOnAnimation()
-        if (style != 0) (row.field("mBackgroundNormal") as? View)?.postInvalidateOnAnimation()
+        if (style != 0) {
+            (row.field("mBackgroundNormal") as? View)?.postInvalidateOnAnimation()
+            (row.field("mBackgroundNormalEffect") as? View)?.postInvalidateOnAnimation()
+        }
     }
 
     fun painting(row: View) = row === painting && enabled()

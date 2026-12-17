@@ -7,10 +7,10 @@ import android.view.ViewGroup
 import java.lang.ref.WeakReference
 
 /** Decorative heading in the same coordinate space as the card deck. */
-internal class StackHeader(group: ViewGroup) : Drawable() {
+internal class StackHeader(group: ViewGroup, private val samsungClock: () -> View?) : Drawable() {
     private val d = group.resources.displayMetrics.density
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 23f * group.resources.displayMetrics.scaledDensity
+        textSize = 23f * d * group.resources.configuration.fontScale.coerceIn(.9f, 1.28f)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         setShadowLayer(4*d, 0f, d, 0x88000000.toInt())
     }
@@ -20,14 +20,20 @@ internal class StackHeader(group: ViewGroup) : Drawable() {
     }
     private var opacity = 0f
     private var attached = false
-    private val clock = WeakReference(listOf("keyguard_clock_container", "keyguard_clock_switch",
+    private var clock = WeakReference(samsungClock() ?: listOf("keyguard_clock_container", "keyguard_clock_switch",
         "lockscreen_clock_view", "keyguard_clock_view").firstNotNullOfOrNull { name ->
         val id = PinPanelFit.systemId(group, name)
         if (id == 0) null else group.rootView.findViewById<View>(id)
     })
     private var assigned = 1f
     private fun scale(f: Float) {
-        val v = clock.get() ?: return
+        val v = clock.get()?.takeIf { it.isAttachedToWindow } ?: run {
+            if (f == 0f) return
+            val current = samsungClock() ?: return
+            clock = WeakReference(current)
+            assigned = 1f
+            current
+        }
         if (v.scaleX != assigned || v.scaleY != assigned || v.height <= 0 ||
             v.height > v.rootView.height*.52f) return
         assigned = 1f - .31f*f
