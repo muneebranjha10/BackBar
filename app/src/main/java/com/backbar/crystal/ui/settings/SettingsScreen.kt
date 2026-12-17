@@ -262,6 +262,16 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         }
         item(key = "engine_heading") { SectionLabel("PERFORMANCE & SUPPORT") }
         item(key = "optimizer") { RootedMenuRow("Liquid Glass Optimizer", "Frame pacing, battery and thermal", R.drawable.ic_section_frame_rate, onOpen = { onOpen(GlassPage.PERFORMANCE) }) }
+        item(key = "settings_photo") {
+            val on = state.settings.isOn(GlassToggle.SETTINGS_PHOTO)
+            RootedMenuRow("Settings background",
+                if (on) "Choose a photo here or at the bottom of Samsung Settings. Include Settings in LSPosed."
+                else "Turn on to add a photo and glass cards to Samsung Settings",
+                R.drawable.ic_section_system_apps, on, enabled,
+                { viewModel.onToggle(GlassToggle.SETTINGS_PHOTO, it) },
+                if (on) ({ context.startActivity(Intent(context,
+                    com.backbar.crystal.ui.display.SettingsPhotoActivity::class.java)) }) else null)
+        }
         item(key = "status") { RootedMenuRow("Diagnostics", "Module scope and hook status", R.drawable.ic_pulse, onOpen = onOpenStatus) }
         item(key = "about") { RootedMenuRow("About", "S23_Hype · Telegram", R.drawable.ic_info, onOpen = onOpenAbout) }
     }

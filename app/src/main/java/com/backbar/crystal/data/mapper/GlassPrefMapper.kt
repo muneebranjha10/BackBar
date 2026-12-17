@@ -37,6 +37,7 @@ object GlassPrefMapper {
         GlassToggle.FACE_UNLOCK_MOTION -> PrefKeys.FACE_UNLOCK_MOTION
         GlassToggle.HOME_COVER_GLASS -> PrefKeys.HOME_COVER_GLASS
         GlassToggle.IOS_NOTIFICATION_CENTER -> PrefKeys.IOS_NOTIFICATION_CENTER
+        GlassToggle.SETTINGS_PHOTO -> PrefKeys.SETTINGS_PHOTO
         GlassToggle.STACK_NOTIFICATIONS -> PrefKeys.STACK_NOTIFICATIONS
         GlassToggle.SLIDERS -> PrefKeys.SLIDERS
         GlassToggle.BUTTONS -> PrefKeys.BUTTONS
@@ -60,6 +61,7 @@ object GlassPrefMapper {
     fun default(toggle: GlassToggle): Boolean = when (toggle) {
         GlassToggle.ENABLED -> PrefKeys.DEFAULT_ENABLED
         GlassToggle.SWITCH_SINGLE_TAP -> true
+        GlassToggle.SETTINGS_PHOTO -> false
         GlassToggle.PIN_KEY_MOTION -> false
         GlassToggle.CRYSTAL_PIN_SURFACES, GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, GlassToggle.IOS_LOCKSCREEN_GESTURES, GlassToggle.IOS_NAV_BAR, GlassToggle.FLUID_UNLOCK, GlassToggle.FACE_UNLOCK_MOTION, GlassToggle.HOME_COVER_GLASS, GlassToggle.IOS_NOTIFICATION_CENTER, GlassToggle.STACK_NOTIFICATIONS -> false
         GlassToggle.SEARCH_BARS, GlassToggle.SWITCH_COLOR_GREEN, GlassToggle.SWITCHES, GlassToggle.LAUNCHER_POPUP, GlassToggle.NOTIFICATIONS,

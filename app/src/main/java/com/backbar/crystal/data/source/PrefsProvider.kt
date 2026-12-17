@@ -174,6 +174,18 @@ class PrefsProvider : ContentProvider() {
             }
     }
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        if (uri == PrefsContract.SETTINGS_PHOTO_URI && mode == "r") {
+            val ctx = context ?: throw FileNotFoundException()
+            val uid = Binder.getCallingUid()
+            val host = "com.android.settings"
+            if (UserHandle.getUserHandleForUid(uid) != Process.myUserHandle() ||
+                callingPackage != host || ctx.packageManager.getPackagesForUid(uid)?.contains(host) != true)
+                throw SecurityException("Settings only")
+            val prefs = PrefsStorage.of(ctx)
+            if (!PrefsStorage.isUnlocked(ctx) || !prefs.getBoolean(PrefKeys.ENABLED, false) ||
+                !prefs.getBoolean(PrefKeys.SETTINGS_PHOTO, false)) throw FileNotFoundException()
+            return ParcelFileDescriptor.open(SettingsPhoto.file(ctx), ParcelFileDescriptor.MODE_READ_ONLY)
+        }
         if(uri==PrefsContract.COVER_CLOCK_PACK_URI && mode=="r") {
             val ctx=context ?: throw FileNotFoundException("No context")
             enforceClockPackCaller(ctx)
@@ -190,6 +202,7 @@ class PrefsProvider : ContentProvider() {
 
     override fun getType(uri: Uri): String? = when(uri) {
         PrefsContract.COVER_CLOCK_PACK_URI -> "application/octet-stream"
+        PrefsContract.SETTINGS_PHOTO_URI -> "image/jpeg"
         PrefsContract.PIN_WALLPAPER_URI -> "image/jpeg"
         else -> null
     }

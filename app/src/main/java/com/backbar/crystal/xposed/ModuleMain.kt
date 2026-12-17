@@ -49,6 +49,8 @@ class ModuleMain : XposedModule() {
                 }
                 ModulePrefs.addListener { NativeCrystalSwitch.refresh() }
                 SearchBarGlass.install()
+                runCatching { com.backbar.crystal.xposed.apps.SettingsBackground.install() }
+                    .onFailure { HookEnv.log("Settings background unavailable", it) }
                 DisplayGlassPreference.install()
                 HookEnv.log("LiquidBarSwitch Settings: $hooks draw hooks; preferences initialized")
                 android.util.Log.i("LiquidBarSwitch", "Settings installed $hooks hooks; master=" + ModulePrefs.boolean(PrefKeys.ENABLED, false) + ", switches=" + ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false))

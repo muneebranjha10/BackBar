@@ -44,6 +44,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.display.SettingsPhotoActivity"
+            android:exported="true"
+            android:label="Settings background"
+            android:theme="@style/Theme.GlassLayer" />
+
         <!-- Opens an ordinary user-controlled settings page. No extras can change preferences. -->
         <activity
             android:name=".ui.display.GlassAppearanceActivity"
