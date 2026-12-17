@@ -8,6 +8,7 @@ import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
 import android.view.animation.Interpolator
 import com.backbar.crystal.xposed.glass.BackdropFrame
 import com.backbar.crystal.xposed.glass.BackdropV2Lens
@@ -20,7 +21,10 @@ import com.backbar.crystal.xposed.hook.findMethod
 import com.backbar.crystal.xposed.hook.intercept
 import com.backbar.crystal.xposed.hook.proceedWithArgs
 import com.backbar.crystal.xposed.notifications.GlassNotificationCard
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Draw the ControlCenter 2.61 material on the existing background only.
@@ -33,6 +37,10 @@ internal object IosNotificationCards {
     private const val ROW = "com.android.systemui.statusbar.notification.row.ExpandableNotificationRow"
     private val main = Handler(Looper.getMainLooper())
     private val cards = WeakHashMap<View, GlassNotificationCard?>()
+    private val stackRows = WeakHashMap<View, StackBinding>()
+    private var rowKind: Class<*>? = null
+    private var backgroundKind: Class<*>? = null
+    private var firstShell = true
     private val spring = Interpolator { NotificationSpring.progress(it) }
     private val xy = IntArray(2)
     private var sharedLens: BackdropV2Lens? = null
@@ -60,50 +68,55 @@ internal object IosNotificationCards {
             if (Looper.myLooper() != Looper.getMainLooper() || !canvas.isHardwareAccelerated) {
                 return@intercept chain.proceed()
             }
-            // Reduce only the stock background ink, even if a live wallpaper
-            // has no texture. Never fade the parent, icons, text or controls.
+            val row = if (active() || GlassConfig.headsUp) findRow(view, rowType) else null
             var banner = false
+            var stack = false
+            var stackMode = DrawMode.NATIVE
             val layer = Guard.run("$TAG.tint", -1) {
-                if (GlassConfig.enabled && GlassConfig.headsUp && !DozeTracker.isDozing) {
-                    val owner = findRow(view, rowType)
-                    val bounds = (view.field("mBackground") as? Drawable)?.bounds
-                    if (owner != null && bounds != null && LiquidBanners.painting(owner)) {
-                        val saved = LiquidBanners.material(view, owner, canvas, bounds)
-                        banner = saved >= 0
-                        return@run saved
-                    }
+                if (row == null) return@run -1
+                if (GlassConfig.enabled && GlassConfig.headsUp && !DozeTracker.isDozing &&
+                    LiquidBanners.painting(row)) {
+                    val bounds = (view.field("mBackground") as? Drawable)?.bounds ?: return@run -1
+                    val saved = LiquidBanners.material(view, row, canvas, bounds)
+                    banner = saved >= 0
+                    return@run saved
                 }
-                if (active() && GlassConfig.stackNotifications && view.width > 0 && view.height > 0 &&
-                    !view.isPressed && view.isShown && view.display?.displayId == 0) {
-                    val row = findRow(view, rowType)
-                    if (row != null && !row.isPressed && onLockScreen(row) &&
-                        !headsUp(row) && row.call("isPinned") != true &&
-                        row.call("isHeadsUpAnimatingAway") != true && row.call("isChildInGroup") != true &&
-                        row.call("isGroupExpanded") != true && row.field("mShowNoBackground") != true &&
-                        row.field("mExpandAnimationRunning") != true && row.call("isGroupExpansionChanging") != true)
-                        if (duplicateEffect(view, row)) {
-                            // Run the OEM callback once for its state/bounds, but
-                            // don't lay a second dark fill over the primary glass.
-                            canvas.save().also { canvas.clipRect(0, 0, 0, 0) }
-                        } else canvas.saveLayerAlpha(0f, 0f, view.width.toFloat(),
-                            view.height.toFloat(), StackMaterial.STOCK_INK)
-                    else -1
-                } else -1
+                if (!active()) return@run -1
+                val locked = view.field("mOnKeyguard") == true || onLockScreen(row)
+                stack = locked && GlassConfig.stackNotifications
+                if (locked && view.isAttachedToWindow && view.isShown && view.display?.displayId == 0)
+                    LockNotificationStack.observe(row)
+                if (!stack || !LockNotificationStack.materialAllowed(row) || !safeRow(row))
+                    return@run -1
+                val binding = stackRows[row] ?: bindStack(row)
+                stackMode = binding?.forView(view) ?: DrawMode.NATIVE
+                if (stackMode == DrawMode.NATIVE || stackClip(view) == null) return@run -1
+                // A coincident second OEM pass is just ink. Never discard the
+                // complete native draw based on another layer's stale bounds.
+                val ink = if (stackMode == DrawMode.GLASS) StackMaterial.STOCK_INK
+                    else StackMaterial.COINCIDENT_INK
+                canvas.saveLayerAlpha(0f, 0f, view.width.toFloat(), view.height.toFloat(), ink)
             }
-            // Run exactly once to preserve drawable bounds and native animation.
+            // Run the real callback exactly once: it assigns the bounds and
+            // owns the native ripple, clipping, contents and interaction.
             val result = try { chain.proceed() } finally {
                 if (layer >= 0) canvas.restoreToCount(layer)
             }
             Guard.run("$TAG.paint", Unit) {
-                // Remember stock rows too so enabling glass updates existing display lists.
                 if (!cards.containsKey(view)) cards[view] = null
                 if (banner) {
                     val bounds = (view.field("mBackground") as? Drawable)?.bounds
                     if (bounds != null) LiquidBanners.rim(view, canvas, bounds)
-                } else if (active()) draw(view, canvas, rowType)
+                } else if (row != null && stack && LockNotificationStack.materialAllowed(row) && safeRow(row)) {
+                    if (stackMode == DrawMode.GLASS) draw(view, canvas, row, true)
+                    else if (stackRows[row]?.owner == StackMaterial.Layer.NONE)
+                        bindStack(row) // the native drawable just received its first real bounds
+                } else if (row != null && !stack && active()) draw(view, canvas, row, false)
             }
             result
         } ?: return 0
+        rowKind = rowType
+        backgroundKind = type
 
         var count = 1
         val activatable = HookEnv.findClass(ACTIVATABLE)
@@ -141,44 +154,152 @@ internal object IosNotificationCards {
     internal fun headsUp(row: View): Boolean =
         (row.call("isHeadsUpState") ?: row.field("mIsHeadsUp") ?: row.call("isHeadsUp")) == true
 
-    private fun duplicateEffect(v: View, row: View): Boolean {
-        if (v !== row.field("mBackgroundNormalEffect")) return false
-        val main = row.field("mBackgroundNormal") as? View ?: return false
-        return main !== v && main.parent === v.parent && main.isShown && main.alpha >= .99f &&
-            main.width == v.width && main.height == v.height &&
-            (main.field("mDrawableAlpha") as? Number)?.toInt() != 0 &&
-            (main.field("mBackground") as? Drawable)?.bounds?.isEmpty == false
+    private enum class DrawMode { NATIVE, GLASS, COINCIDENT_INK }
+    private class StackBinding(main: View?, effect: View?, val owner: StackMaterial.Layer,
+                               val coincident: Boolean) {
+        val main = WeakReference(main)
+        val effect = WeakReference(effect)
+
+        fun forView(view: View): DrawMode = when (owner) {
+            StackMaterial.Layer.MAIN -> when {
+                view === main.get() -> DrawMode.GLASS
+                coincident && view === effect.get() -> DrawMode.COINCIDENT_INK
+                else -> DrawMode.NATIVE
+            }
+            StackMaterial.Layer.EFFECT -> when {
+                view === effect.get() -> DrawMode.GLASS
+                coincident && view === main.get() -> DrawMode.COINCIDENT_INK
+                else -> DrawMode.NATIVE
+            }
+            StackMaterial.Layer.NONE -> DrawMode.NATIVE
+        }
     }
 
-    private fun draw(v: View, c: Canvas, rowType: Class<*>) {
-        if (!v.isAttachedToWindow || !v.isShown || v.display?.displayId != 0 || v.alpha <= 0f) return
-        val row = findRow(v, rowType) ?: return
-        if (row.alpha <= 0f) return
-        val locked = v.field("mOnKeyguard") == true || onLockScreen(row)
+    private fun isGroup(row: View) = row.call("isChildInGroup") == true ||
+        row.call("isGroupExpanded") == true || row.field("mShowNoBackground") == true
+
+    private fun stockTransient(row: View) = row.call("isPinned") == true || headsUp(row) ||
+        row.call("isHeadsUpAnimatingAway") == true || row.field("mExpandAnimationRunning") == true ||
+        row.call("isGroupExpansionChanging") == true
+
+    private fun safeRow(row: View) = row.isAttachedToWindow && row.isShown && row.alpha > 0f &&
+        !isGroup(row) && !stockTransient(row)
+
+    private fun drawableAlpha(v: View, stock: Drawable) =
+        StackMaterial.alpha(stock.alpha, v.field("mDrawableAlpha") as? Int, 1f)
+
+    private fun stackClip(v: View): StackMaterial.Clip? =
+        (v.field("mBackground") as? Drawable)?.bounds?.let { stackClip(v, it) }
+
+    private fun stackClip(v: View, bounds: Rect): StackMaterial.Clip? {
+        val height = (v.field("mActualHeight") as? Number)?.toInt() ?: -1
+        val top = (v.field("mClipTopAmount") as? Number)?.toInt() ?: 0
+        val bottom = (v.field("mClipBottomAmount") as? Number)?.toInt() ?: 0
+        return StackMaterial.clip(bounds.left, bounds.top, bounds.right, bounds.bottom, v.width,
+            v.height, height, top, bottom)
+    }
+
+    private fun layerAlpha(v: View?): Int {
+        if (v == null || !cards.containsKey(v) || !v.isAttachedToWindow || !v.isShown || v.display?.displayId != 0 ||
+            v.field("mIsPinned") == true || v.field("mExpandAnimationRunning") == true) return 0
+        val stock = v.field("mBackground") as? Drawable ?: return 0
+        if (!stock.isVisible || stackClip(v, stock.bounds) == null) return 0
+        return StackMaterial.alpha(stock.alpha, v.field("mDrawableAlpha") as? Int, v.alpha)
+    }
+
+    private fun overlap(main: View, effect: View): Boolean {
+        if (main.parent !== effect.parent || main.left != effect.left || main.top != effect.top ||
+            main.width != effect.width || main.height != effect.height ||
+            main.translationX != effect.translationX || main.translationY != effect.translationY ||
+            main.scaleX != effect.scaleX || main.scaleY != effect.scaleY) return false
+        val one = (main.field("mBackground") as? Drawable)?.bounds ?: return false
+        val two = (effect.field("mBackground") as? Drawable)?.bounds ?: return false
+        // One UI can advance the two insets on successive frames. One
+        // rounded pixel does not make this a separate opaque background.
+        val tolerance = (2f * main.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
+        return abs(one.left - two.left) <= tolerance && abs(one.right - two.right) <= tolerance &&
+            StackMaterial.sameClip(stackClip(main, one), stackClip(effect, two), tolerance)
+    }
+
+    private fun bindStack(row: View): StackBinding? {
+        val type = backgroundKind ?: return null
+        val old = stackRows[row]
+        val main = (row.field("mBackgroundNormal") as? View)?.takeIf { type.isInstance(it) }
+        val effect = (row.field("mBackgroundNormalEffect") as? View)?.takeIf {
+            it !== main && type.isInstance(it)
+        }
+        if (main == null && effect == null) { clearStackRow(row); return null }
+        val mainAlpha = layerAlpha(main)
+        val effectAlpha = layerAlpha(effect)
+        val same = old != null && old.main.get() === main && old.effect.get() === effect
+        val owner = StackMaterial.owner(mainAlpha, effectAlpha,
+            if (same && old != null) old.owner else StackMaterial.Layer.NONE)
+        val coincident = main != null && effect != null && mainAlpha > 0 && effectAlpha > 0 &&
+            overlap(main, effect)
+        if (same && old != null && old.owner == owner && old.coincident == coincident) return old
+        val next = StackBinding(main, effect, owner, coincident)
+        stackRows[row] = next
+        // Pre-draw changes both retained render nodes together. On the first
+        // actual bounds or a view rebind, schedule only one further redraw.
+        old?.main?.get()?.takeIf { it !== main && it !== effect }?.invalidate()
+        old?.effect?.get()?.takeIf { it !== main && it !== effect }?.invalidate()
+        main?.invalidate()
+        effect?.invalidate()
+        return next
+    }
+
+    private fun clearStackRow(row: View) {
+        val old = stackRows.remove(row) ?: return
+        old.main.get()?.invalidate()
+        old.effect.get()?.invalidate()
+    }
+
+    fun prepareStack(group: ViewGroup) = Guard.run("$TAG.stack", Unit) {
+        val rows = rowKind ?: return@run
+        for (i in 0 until group.childCount) {
+            val row = group.getChildAt(i)
+            if (!rows.isInstance(row)) continue
+            if (row.visibility == View.VISIBLE && row.alpha > 0f) bindStack(row)
+            else clearStackRow(row)
+        }
+    }
+
+    fun releaseStack(group: ViewGroup) {
+        for (row in stackRows.keys.toList()) if (row.parent === group || !row.isAttachedToWindow)
+            clearStackRow(row)
+    }
+
+    private fun draw(v: View, c: Canvas, row: View, stacked: Boolean) {
+        if (!v.isAttachedToWindow || !v.isShown || v.display?.displayId != 0 ||
+            v.alpha <= 0f || row.alpha <= 0f) return
+        val locked = stacked || v.field("mOnKeyguard") == true || onLockScreen(row)
         if (!locked && !GlassConfig.iosNotificationCenter) return
-        // Keep a single surface during normal arrivals. Only paint inside
-        // the already checked native bounds, never on a heads-up banner.
-        val stacked = locked && GlassConfig.stackNotifications
         if (!stacked && row.field("mDrawingAppearAnimation") == true) return
-        if (locked) LockNotificationStack.observe(row)
-        // Samsung sometimes composites two backgrounds for the same row.
-        // Avoid doubling the tint and rim when the main layer already draws.
-        if (locked && duplicateEffect(v, row)) return
         val stock = v.field("mBackground") as? Drawable ?: return
         val rect = stock.bounds
-        if (!IosNotificationGeometry.visibleBounds(rect.left, rect.top, rect.right, rect.bottom,
+        val clip = if (stacked) stackClip(v, rect) ?: return else null
+        if (!stacked && locked && v === row.field("mBackgroundNormalEffect")) {
+            val main = row.field("mBackgroundNormal") as? View
+            if (main != null && main !== v && main.isShown && main.alpha >= .99f &&
+                main.width == v.width && main.height == v.height &&
+                (main.field("mDrawableAlpha") as? Number)?.toInt() != 0 &&
+                (main.field("mBackground") as? Drawable)?.bounds?.isEmpty == false) return
+        }
+        if (!stacked && !IosNotificationGeometry.visibleBounds(rect.left, rect.top, rect.right, rect.bottom,
                 v.width, v.height, (v.field("mClipTopAmount") as? Number)?.toInt() ?: 0,
                 (v.field("mClipBottomAmount") as? Number)?.toInt() ?: 0)) return
 
-        val alpha = ((v.field("mDrawableAlpha") as? Number)?.toInt()?.takeIf { it >= 0 }
+        val alpha = if (stacked) drawableAlpha(v, stock)
+        else ((v.field("mDrawableAlpha") as? Number)?.toInt()?.takeIf { it >= 0 }
             ?: stock.alpha).coerceIn(0, 255)
-        val grouped = row.call("isChildInGroup") == true || row.call("isGroupExpanded") == true ||
-            row.field("mShowNoBackground") == true
-        val transient = v.isPressed || row.isPressed || stock.field("mIsPressed") == true ||
-            row.call("isPinned") == true || v.field("mIsPinned") == true || headsUp(row) ||
-            row.call("isHeadsUpAnimatingAway") == true || v.field("mExpandAnimationRunning") == true ||
-            row.field("mExpandAnimationRunning") == true || row.call("isGroupExpansionChanging") == true
-        if (!IosNotificationGeometry.eligible(alpha, locked, DozeTracker.isDozing, grouped, transient)) return
+        if (stacked) {
+            if (alpha <= 0 || !stock.isVisible || v.field("mIsPinned") == true ||
+                v.field("mExpandAnimationRunning") == true) return
+        } else {
+            val transient = v.isPressed || row.isPressed || stock.field("mIsPressed") == true ||
+                v.field("mIsPinned") == true || v.field("mExpandAnimationRunning") == true || stockTransient(row)
+            if (!IosNotificationGeometry.eligible(alpha, locked, DozeTracker.isDozing, isGroup(row), transient)) return
+        }
 
         val d = v.resources.displayMetrics.density
         val normal = IosNotificationGeometry.radius(rect.width().toFloat(), rect.height().toFloat(), d)
@@ -190,14 +311,19 @@ internal object IosNotificationCards {
             rect.height().toFloat(), radius, d)
         val save = c.save()
         try {
+            // Reuse the OEM's visible portion rather than dropping the
+            // whole material when a card is clipped by even one pixel.
+            if (clip != null && !c.clipRect(rect.left, clip.top, rect.right, clip.bottom)) return
             c.translate(card.bounds.left, card.bounds.top)
-            if (!stacked) card.draw(c, alpha)
-            if (stacked) c.clipPath(card.path)
-            // While dragging, let the real live wallpaper transmit through
-            // the card rather than replaying a spatially stale snapshot.
-            if ((!stacked || !LockNotificationStack.inMotion(row)) && (locked || !lensFailed))
-                drawOptics(c, v, card, locked, alpha, d)
-            if (stacked) card.crystal(c, alpha, LockNotificationStack.tilt(row))
+            if (stacked) {
+                c.clipPath(card.path)
+                card.crystal(c, alpha, LockNotificationStack.tilt(row))
+                if (firstShell) {
+                    firstShell = false
+                    HookEnv.log("$TAG: continuous stack glass shell rendered")
+                }
+            } else card.draw(c, alpha)
+            if (locked || !lensFailed) drawOptics(c, v, card, locked, stacked, alpha, d)
             if (firstMaterial) {
                 firstMaterial = false
                 HookEnv.log("$TAG: native background glass rendered")
@@ -208,7 +334,8 @@ internal object IosNotificationCards {
         }
     }
 
-    private fun drawOptics(c: Canvas, v: View, card: GlassNotificationCard, locked: Boolean, alpha: Int, d: Float) {
+    private fun drawOptics(c: Canvas, v: View, card: GlassNotificationCard, locked: Boolean,
+                           stacked: Boolean, alpha: Int, d: Float) {
         try {
             val frame = (if (locked) lockFrame(v) else AppShadeCover.visibleWallpaperFrame(v)) ?: return
             val b = card.bounds
@@ -217,16 +344,15 @@ internal object IosNotificationCards {
             val y = xy[1] + b.top
             if (x < frame.screenRect.left || y < frame.screenRect.top ||
                 x + b.width() > frame.screenRect.right || y + b.height() > frame.screenRect.bottom) return
-            if (locked) {
-                val transmission = if (GlassConfig.stackNotifications) CrystalLight.CARD else .45f
-                glass.transmit(c, card.path, frame, x, y, b.width(), b.height(), transmission * alpha / 255f)
-            }
+            if (locked && !stacked)
+                glass.transmit(c, card.path, frame, x, y, b.width(), b.height(), .45f * alpha / 255f)
             if (lensFailed) return
             val lens = sharedLens ?: BackdropV2Lens().also { sharedLens = it }
             // The shader masks the bevel itself. No per-row layer, path clip or second row draw.
             val drawn = lens.draw(c, card.path, frame, x, y, b.width(), b.height(), card.radii,
                 minOf((if (locked) 14f else 8f) * d, b.height() * .23f), (if (locked) 7.5f else 4f) * d, continuousEdge = true, fast = true,
-                opacity = .82f * alpha / 255f, dispersionOverride = .32f, clearCover = true)
+                opacity = (if (stacked) StackMaterial.EDGE_OPACITY else .82f) * alpha / 255f,
+                dispersionOverride = .32f, clearCover = true)
             if (drawn && firstLens) {
                 firstLens = false
                 HookEnv.log("$TAG: wallpaper refraction rendered")
@@ -243,17 +369,21 @@ internal object IosNotificationCards {
     // a worker. Never sample the shade or the secure window.
     private var lockFrameTime = -1L
     private var cachedUser = -1
+    private var cachedRoot = WeakReference<View>(null)
     private var cachedFrame: BackdropFrame? = null
     fun lockFrame(v: View): BackdropFrame? {
         val root = v.rootView
         if (root.width <= 0 || root.height <= root.width) return null
         val user = v.context.call("getUserId") as? Int ?: return null
+        if (user < 0) return null
         val time = v.drawingTime
-        if (time > 0 && lockFrameTime == time && cachedUser == user) return cachedFrame
+        if (time > 0 && lockFrameTime == time && cachedUser == user && cachedRoot.get() === root)
+            return cachedFrame
+        if (ActivityManager::class.java.callStatic("getCurrentUser") != user) return null
         lockFrameTime = time
         cachedUser = user
+        if (cachedRoot.get() !== root) cachedRoot = WeakReference(root)
         cachedFrame = null
-        if (user < 0 || ActivityManager::class.java.callStatic("getCurrentUser") != user) return null
         val frame = trackedFrame(root, user) ?: recentFrame(root) ?: LockGlassAsset.frame(root, user) ?: return null
         cachedFrame = frame
         return frame
@@ -301,6 +431,7 @@ internal object IosNotificationCards {
             LockNotificationStack.refresh()
             glass.release()
             cachedFrame = null
+            cachedRoot.clear()
             lockFrameTime = -1L
             if (!active()) sharedLens = null
             else Guard.run("$TAG.release", Unit) { sharedLens?.clearTexture() }

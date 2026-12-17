@@ -68,21 +68,65 @@ class NotificationStackPreviewTest {
         assertEquals(0..1, StackGeometry.stableRun(slots, d))
     }
 
-    @Test fun longSwipeReusesTheBackgroundBetweenFirstAndLastFrame() {
-        // Modes read by Row.apply: new -> 120 drag/settle frames -> settled.
-        // Native view geometry may move on every frame, without forcing a
-        // new glass display list or a 12dp jump in its wallpaper sample.
+    @Test fun longSwipeKeepsTheSameShellBetweenFirstAndLastFrame() {
+        // The first frame builds the persistent shell. A 120-frame drag
+        // does not discard the glass or switch to an opaque stale bitmap.
+        // One recalibration at rest realigns the edge texture.
         var renders = 0
-        var prior = false
         for (frame in 0..121) {
-            val moving = frame in 1..120
-            if (StackMaterial.refresh(true, frame == 0, moving, prior, true)) renders++
-            prior = moving
+            if (StackMaterial.refresh(true, frame == 0, frame in 1..120, true)) renders++
         }
-        assertEquals(3, renders)
-        assertTrue(StackMaterial.refresh(true, true, true, true, true)) // rear card newly exposed
-        assertFalse(StackMaterial.refresh(false, true, true, false, true))
-        assertFalse(StackMaterial.refresh(true, false, false, false, false))
+        assertEquals(2, renders)
+        assertTrue(StackMaterial.refresh(true, true, true, true)) // a rear card becomes visible
+        assertFalse(StackMaterial.refresh(false, true, true, true))
+        assertFalse(StackMaterial.refresh(true, false, false, false))
         assertTrue(StackMaterial.STOCK_INK in 1..80)
+        assertTrue(StackMaterial.EDGE_OPACITY in .2f..0.4f)
+    }
+
+    @Test fun smallNativeClipsDoNotMakeTheEntireGlassDisappear() {
+        fun clip(t: Int, b: Int, height: Int = 240, rectBottom: Int = 240) =
+            StackMaterial.clip(20, 0, 1050, rectBottom, 1080, 290, height, t, b)
+        assertEquals(StackMaterial.Clip(0, 240), clip(0, 0))
+        assertEquals(StackMaterial.Clip(1, 237), clip(1, 3))
+        assertEquals(StackMaterial.Clip(1, 237), clip(1, 3, rectBottom = 237))
+        assertTrue(StackMaterial.sameClip(clip(0, 0), clip(1, 1), 3))
+        assertFalse(StackMaterial.sameClip(clip(0, 0), clip(50, 0), 3))
+        assertFalse(StackMaterial.sameClip(clip(0, 0), null, 3))
+        for (top in 0..239) assertEquals(StackMaterial.Clip(top, 240), clip(top, 0))
+        assertNull(clip(240, 0))
+        assertNull(clip(30, 221))
+        assertNull(clip(-1, 0))
+        assertNull(clip(0, 0, 0))
+        assertNull(StackMaterial.clip(-1, 0, 1050, 240, 1080, 290, 240, 0, 0))
+    }
+
+    @Test fun crossfadingOemBackgroundsKeepJustOneEligibleGlassOwner() {
+        val main = StackMaterial.Layer.MAIN
+        val effect = StackMaterial.Layer.EFFECT
+        val none = StackMaterial.Layer.NONE
+        // Alpha and clipping are proven by the *same* candidate rules used
+        // for attenuation. No checking the presence of a drawable alone.
+        assertEquals(0, StackMaterial.alpha(0, 255, 1f))
+        assertEquals(0, StackMaterial.alpha(255, 0, 1f))
+        assertEquals(0, StackMaterial.alpha(255, null, 0f))
+        assertEquals(128, StackMaterial.alpha(255, null, .5f))
+        assertEquals(effect, StackMaterial.owner(0, 255, main))
+        assertEquals(main, StackMaterial.owner(255, 0, effect))
+        assertEquals(none, StackMaterial.owner(0, 0, effect))
+        var owner = main
+        for (fade in 0..255) {
+            owner = StackMaterial.owner(255 - fade, fade, owner)
+            assertNotEquals(none, owner)
+            val effective = if (owner == main) 255 - fade else fade
+            assertTrue("One background remains visibly coated", effective >= 121)
+        }
+        assertEquals(effect, owner)
+        repeat(20) {
+            owner = StackMaterial.owner(131, 124, owner)
+            assertEquals(effect, owner)
+            owner = StackMaterial.owner(124, 131, owner)
+            assertEquals(effect, owner)
+        }
     }
 }

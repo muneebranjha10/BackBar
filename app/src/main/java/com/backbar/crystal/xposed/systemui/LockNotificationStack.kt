@@ -320,19 +320,18 @@ internal object LockNotificationStack {
     }
 
     fun tilt(row: View): Float = session?.tilt(row) ?: 0f
-    fun inMotion(row: View): Boolean = session?.movingRow(row) == true
+
+    fun materialAllowed(row: View): Boolean = enabled() && row.hasWindowFocus() &&
+        !PinKeyMotion.showingPanel() && inKeyguardHost(row)
 
     private class Row(val view: View) {
-        private val background = view.field("mBackgroundNormal") as? View
-        private val effect = view.field("mBackgroundNormalEffect") as? View
         private val revealClip = Rect()
         private val readClip = Rect()
         private var lastCut = 0
         private var sampleTop = Float.NaN
-        private var lastMotion = false
-        private var lastOpen = -1f
+        private var sampleOpen = -1f
+        private var sampleScale = Float.NaN
         private var lastTop = Float.NaN
-        private var lastScale = Float.NaN
         private var lastIndex = -1
         private var painted = false
         var separateBanner = false
@@ -399,21 +398,19 @@ internal object LockNotificationStack {
             if (view.translationY != y) view.translationY = y
             if (view.scaleX != scale) view.scaleX = scale
             if (currentClip() != clip) view.clipBounds = clip
-            // In motion, the glass lets the actual wallpaper show through.
-            // Reuse that display list instead of stepping a stale bitmap under
-            // text every 12dp. Refresh the refracted texture at the final pose.
+            // Keep the same glass display list throughout motion. Its
+            // clear center uses real wallpaper; only the edge texture is
+            // resampled once the geometry settles, not at movement start.
             if (StackMaterial.refresh(cut < height, !painted || cut < height && lastCut >= height ||
-                    lastIndex != index, moving, lastMotion,
-                    sampleTop != next || lastOpen != open || lastScale != scale)) {
+                    lastIndex != index, moving,
+                    sampleTop != next || sampleOpen != open || sampleScale != scale)) {
                 sampleTop = next
-                background?.invalidate()
-                effect?.invalidate()
+                sampleOpen = open
+                sampleScale = scale
+                invalidateMaterial()
             }
-            lastMotion = moving
             lastCut = cut
-            lastOpen = open
             lastTop = next
-            lastScale = scale
             lastIndex = index
             painted = true
             return next + height
@@ -425,8 +422,13 @@ internal object LockNotificationStack {
             if (view.translationY == y && y != baseY) view.translationY = baseY
             if (view.scaleX == scale && scale != 1f) view.scaleX = 1f
             if (currentClip() == clip && clip != baseClip) view.clipBounds = baseClip
-            background?.invalidate()
-            effect?.invalidate()
+            invalidateMaterial()
+        }
+
+        // A Samsung row can replace either background on reuse.
+        private fun invalidateMaterial() {
+            (view.field("mBackgroundNormal") as? View)?.invalidate()
+            (view.field("mBackgroundNormalEffect") as? View)?.invalidate()
         }
     }
 
@@ -500,6 +502,7 @@ internal object LockNotificationStack {
             group?.removeCallbacks(settle)
             group?.removeOnAttachStateChangeListener(this)
             group?.viewTreeObserver?.takeIf { it.isAlive }?.removeOnPreDrawListener(this)
+            group?.let(IosNotificationCards::releaseStack)
             restore()
         }
         override fun onViewAttachedToWindow(v: View) = Unit
@@ -699,7 +702,6 @@ internal object LockNotificationStack {
         private var lastLayoutArrival = Float.NaN
         private var lastLayoutMotion = false
         private fun materialMoving() = arriving != null || animation != null || pull?.moved == true
-        fun movingRow(row: View) = materialMoving() && rows.any { it.view === row }
 
         private fun layout(group: ViewGroup) {
             val moving = materialMoving()
@@ -889,9 +891,12 @@ internal object LockNotificationStack {
                     revealUntil = 0L
                     pendingPull = null
                     if (rows.isNotEmpty()) restore()
+                    IosNotificationCards.releaseStack(group)
                     expanded = false
                     return@guarded
                 }
+                if (keyguardHost(group)) IosNotificationCards.prepareStack(group)
+                else IosNotificationCards.releaseStack(group)
                 val before = visibleCount
                 val count = visibleRows(group)
                 visibleCount = count

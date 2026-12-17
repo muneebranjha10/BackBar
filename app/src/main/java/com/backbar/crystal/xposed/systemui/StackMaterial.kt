@@ -1,10 +1,51 @@
 package com.backbar.crystal.xposed.systemui
 
-/** Keep the native row content opaque. Only its background ink is attenuated. */
-internal object StackMaterial {
-    const val STOCK_INK = 68 // 27% ink, leaving light and detail from the live wallpaper.
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
-    fun refresh(visible: Boolean, newlyVisible: Boolean, moving: Boolean,
-                wasMoving: Boolean, poseChanged: Boolean) =
-        visible && (newlyVisible || moving != wasMoving || (!moving && poseChanged))
+/** Visual-only policy for two Samsung drawables covering one real card. */
+internal object StackMaterial {
+    enum class Layer { NONE, MAIN, EFFECT }
+
+    const val STOCK_INK = 68
+    const val COINCIDENT_INK = 20
+    // Refraction is additive on the bevel only. The center always transmits
+    // the actual wallpaper, whether the texture is present, stale or absent.
+    const val EDGE_OPACITY = .36f
+
+    data class Clip(val top: Int, val bottom: Int)
+
+    fun clip(left: Int, top: Int, right: Int, bottom: Int, width: Int,
+             height: Int, actualHeight: Int, clipTop: Int, clipBottom: Int): Clip? {
+        if (left < 0 || right <= left || right > width || top < 0 || bottom <= top ||
+            bottom > height || clipTop < 0 || clipBottom < 0) return null
+        val maxHeight = if (actualHeight < 0) height else minOf(height, actualHeight)
+        val visibleTop = maxOf(top, clipTop)
+        val visibleBottom = minOf(bottom, maxHeight - clipBottom)
+        return if (visibleTop < visibleBottom) Clip(visibleTop, visibleBottom) else null
+    }
+
+    fun sameClip(main: Clip?, effect: Clip?, tolerance: Int): Boolean =
+        main != null && effect != null && tolerance >= 0 &&
+            abs(main.top - effect.top) <= tolerance && abs(main.bottom - effect.bottom) <= tolerance
+
+    fun alpha(stock: Int, hostAlpha: Int?, viewAlpha: Float): Int {
+        if (!viewAlpha.isFinite() || viewAlpha <= 0f) return 0
+        val ink = minOf(stock.coerceIn(0, 255), hostAlpha?.takeIf { it in 0..255 } ?: 255)
+        return (ink * viewAlpha.coerceAtMost(1f)).roundToInt()
+    }
+
+    fun owner(main: Int, effect: Int, previous: Layer): Layer = when {
+        main <= 0 -> if (effect > 0) Layer.EFFECT else Layer.NONE
+        effect <= 0 -> Layer.MAIN
+        // Keep one layer through a native crossfade. A small fluctuation
+        // near equal alpha must not make both display lists take turns.
+        previous == Layer.MAIN && main + 12 >= effect -> Layer.MAIN
+        previous == Layer.EFFECT && effect + 12 >= main -> Layer.EFFECT
+        main >= effect -> Layer.MAIN
+        else -> Layer.EFFECT
+    }
+
+    fun refresh(visible: Boolean, newlyVisible: Boolean, moving: Boolean, poseChanged: Boolean) =
+        visible && (newlyVisible || (!moving && poseChanged))
 }

@@ -19,6 +19,7 @@ import com.backbar.crystal.xposed.hook.Guard
 internal class GlassNotificationCard {
     val bounds = RectF()
     val path = Path()
+    private val insetRim = Path()
     val radii = FloatArray(4)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -36,6 +37,12 @@ internal class GlassNotificationCard {
         radii.fill(radius)
         path.rewind()
         path.addRoundRect(0f, 0f, width, height, radius, radius, Path.Direction.CW)
+        // A real inset bevel remains legible when the Canvas clips to the
+        // outside outline or no sampled wallpaper is available.
+        val inset = minOf(1.25f * d, width * .22f, height * .22f)
+        val inner = (radius - inset).coerceAtLeast(0f)
+        insetRim.rewind()
+        insetRim.addRoundRect(inset, inset, width - inset, height - inset, inner, inner, Path.Direction.CW)
         val bevel = minOf(.25f, 6f * d / height)
         fill.shader = LinearGradient(0f, 0f, 0f, height,
             intArrayOf(0x26FFFFFF, 0x0DFFFFFF, 0x05FFFFFF, 0x0A000000, 0x06FFFFFF, 0x24FFFFFF),
@@ -67,7 +74,7 @@ internal class GlassNotificationCard {
         sheen.alpha = alpha * 2 / 3
         c.drawPath(path, sheen)
         glint.alpha = alpha
-        c.drawPath(path, glint)
+        c.drawPath(insetRim, glint)
     }
 
     fun draw(c: Canvas, alpha: Int) {
