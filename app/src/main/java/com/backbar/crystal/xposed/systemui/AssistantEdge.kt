@@ -27,7 +27,12 @@ import java.lang.reflect.Method
 /** Wait only at the assistant entry point, after the OS has classified the gesture.
  * Do not listen to key events, select an app or retain an Xposed chain. */
 internal object AssistantEdge {
-    private const val PANEL = 2024 // SystemUI's navigation bar panel for invocation lights
+    // Resolve the host's own invocation-light panel. This SystemUI window
+    // type is absent from the public SDK. If unavailable, keep stock behavior.
+    private val navigationPanel by lazy {
+        runCatching { LayoutParams::class.java.getField("TYPE_NAVIGATION_BAR_PANEL").getInt(null) }
+            .getOrNull()?.takeIf { it == LayoutParams.FIRST_SYSTEM_WINDOW + 24 }
+    }
     private val main = Handler(Looper.getMainLooper())
     private var active: Pending? = null
     private var forwarding = false
@@ -66,10 +71,11 @@ internal object AssistantEdge {
                     return@run false
                 }
                 args[args.lastIndex] = Bundle(request)
-                val window = context.createWindowContext(display, PANEL, null)
+                val panel = navigationPanel ?: return@run false
+                val window = context.createWindowContext(display, panel, null)
                 val wm = window.getSystemService(WindowManager::class.java) ?: return@run false
                 val view = AssistantLightView(window,warm,SystemClock.uptimeMillis())
-                val pending = Pending(target,managerInstance,args,user,view,wm)
+                val pending = Pending(target,managerInstance,args,user,view,wm,panel)
                 if (!pending.start()) return@run false
                 warm = !warm
                 true
@@ -90,13 +96,13 @@ internal object AssistantEdge {
     }
 
     private class Pending(val target: Method, val owner: Any, val args: Array<Any?>, val user: Int,
-                          val view: AssistantLightView, val wm: WindowManager) {
+                          val view: AssistantLightView, val wm: WindowManager, val panel: Int) {
         private val done = Runnable { finish(true) }
         private val stop = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) { finish(false) }
         }
         fun start(): Boolean {
-            val lp = LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT,PANEL,
+            val lp = LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT,panel,
                 LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE or
                     LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT).apply {

@@ -14,6 +14,7 @@ internal fun modLabel(name: String): Int? = when (name) {
     "BrightnessGlass" -> R.string.page_brightness_title
     "MediaGlass" -> R.string.page_media_title
     "LockNotificationStack" -> R.string.mod_report_notification_stack
+    "AssistantEdge" -> R.string.mod_report_assistant_edge
     "NotificationGlass", "IosNotificationCards" -> R.string.page_notifications_title
     "LockscreenShortcutGlass" -> R.string.page_lockscreen_shortcuts_title
     "LockscreenClockGlass" -> R.string.page_lockscreen_clock_title

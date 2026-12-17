@@ -11,6 +11,7 @@ import android.os.Process
 import android.os.SystemClock
 import com.backbar.crystal.data.mapper.HookReportJsonMapper
 import com.backbar.crystal.data.source.ReportContract
+import com.backbar.crystal.data.source.PrefsContract
 import com.backbar.crystal.domain.model.HookReport
 import com.backbar.crystal.domain.model.ModReport
 import com.backbar.crystal.xposed.glass.BackdropCapture
@@ -144,7 +145,8 @@ object HookReporter {
             }
             if (!registered) {
                 updatedAt = moduleUpdatedAt(context)
-                context.registerReceiver(requestReceiver, IntentFilter(ReportContract.ACTION_REQUEST), Context.RECEIVER_EXPORTED)
+                context.registerReceiver(requestReceiver, IntentFilter(ReportContract.ACTION_REQUEST),
+                    PrefsContract.PERMISSION, mainHandler, Context.RECEIVER_EXPORTED)
                 registered = true
             }
             send()

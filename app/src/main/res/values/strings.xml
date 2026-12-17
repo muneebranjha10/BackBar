@@ -286,7 +286,7 @@
         <item quantity="other">%1$d paused</item>
     </plurals>
     <string name="report_help_title">Something not working?</string>
-    <string name="report_help_body">Save a report with logs and send it to the developer</string>
+    <string name="report_help_body">Reports may include device details, app activity and system logs. Review the saved file and remove personal information before sharing.</string>
     <string name="action_save">Save</string>
     <string name="action_saving">Saving</string>
     <string name="action_saved">Saved</string>
@@ -342,6 +342,7 @@
     <string name="version_label">Version %1$s</string>
     <string name="licenses">Licenses</string>
     <string name="mod_report_notification_stack">Lock screen notification stack</string>
+    <string name="mod_report_assistant_edge">Assistant edge light</string>
     <string name="license_ionic">Ionic Theme iOS27 (MIT)</string>
     <string name="license_liquid_glass">AndroidLiquidGlass / Backdrop</string>
     <string name="license_roboto_flex">Roboto Flex</string>

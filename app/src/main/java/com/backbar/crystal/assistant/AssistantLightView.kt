@@ -12,6 +12,8 @@ import java.lang.ref.WeakReference
 
 /** Both the local preview and SystemUI render this same non-interactive surface. */
 internal class AssistantLightView(context: Context, warm: Boolean, val started: Long) : View(context) {
+    constructor(context: Context) : this(context,false,SystemClock.uptimeMillis())
+
     private val light = RuntimeShader(EDGE_LIGHT)
     private val ink = Paint().apply { shader = light }
     private var radius = 0f
