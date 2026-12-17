@@ -1,6 +1,10 @@
 package com.backbar.crystal.xposed.systemui
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
+import android.hardware.fingerprint.FingerprintManager
+import com.backbar.crystal.xposed.hook.call
+import com.backbar.crystal.xposed.hook.callStatic
 import android.content.pm.PackageManager
 import android.os.Build
 import android.graphics.Rect
@@ -156,10 +160,16 @@ internal class PinPanelFit {
             abs(startX + grid.left + grid.width / 2 - w / 2) > w * .055f) return false
         val inputBottom = bodyY + input.bottom
         if (inputBottom > h || oldY + footer.bottom > inputBottom + 1) return false
-        val scanner = panel.context.packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
+        val hardware = panel.context.packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
+        // Only query enrollment for the active user; an inaccessible or ambiguous
+        // state keeps the old conservative sensor reservation. Never inspect credentials.
+        val scanner = PinLegibility.reserveFingerprint(hardware, if (hardware) enrolled(panel) else false)
         var limit = PinLegibility.limit(Build.MODEL, scanner, h, oldY + footer.top)
         // Do not place buttons over a visible sensor target in this window.
         for (name in arrayOf("udfps_touch_overlay", "udfps_lockscreen_fp", "keyguard_fingerprint_icon", "device_entry_icon_view")) {
+            // The generic entry icon may be a lock/face icon, not a fingerprint.
+            // Explicit, visible fingerprint targets always retain their exclusion.
+            if (name == "device_entry_icon_view" && !scanner) continue
             val token = id(name)
             if (token == 0) continue
             val sensor = window.findViewById<View>(token) ?: continue
@@ -255,6 +265,18 @@ internal class PinPanelFit {
         adjusted = plan.adjusted
         return refresh()
     }
+
+    @Suppress("DEPRECATION")
+    @SuppressLint("MissingPermission")
+    private fun enrolled(panel: View): Boolean? = runCatching {
+        val context = panel.context
+        val user = context.call("getUserId") as? Int ?: return@runCatching null
+        val active = ActivityManager::class.java.callStatic("getCurrentUser") as? Int
+            ?: return@runCatching null
+        if (user != active || context.checkSelfPermission(android.Manifest.permission.USE_FINGERPRINT)
+            != PackageManager.PERMISSION_GRANTED) return@runCatching null
+        context.getSystemService(FingerprintManager::class.java)?.hasEnrolledFingerprints()
+    }.getOrNull()
 
     companion object {
         @SuppressLint("DiscouragedApi")
