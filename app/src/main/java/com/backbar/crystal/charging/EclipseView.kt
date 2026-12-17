@@ -31,7 +31,7 @@ internal class EclipseView(
         }
     }
     private val orbit = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val shader = runCatching {
+    private var shader = runCatching {
         val source = assetsSource.open("eclipse/orbit.agsl").bufferedReader().use { it.readText() }
         RuntimeShader(source).also { orbit.shader = it }
     }.getOrNull()
@@ -93,7 +93,8 @@ internal class EclipseView(
         if (elapsed >= 6000L) { stop(); return }
         postInvalidateOnAnimation()
         val time = elapsed / 1000f
-        if (EclipseMotion.envelope(time) <= 0f) return
+        val opacity = EclipseMotion.envelope(time)
+        if (opacity <= 0f) return
         val scale = min(width / 720f, height / 1280f)
         val hw = width / (2*scale)
         val hh = height / (2*scale)
@@ -103,24 +104,38 @@ internal class EclipseView(
             canvas.scale(scale,scale)
             val radius = EclipseMotion.radius(time)
             val outer = radius / .868f
-            if (shader != null && canvas.isHardwareAccelerated) {
-                shader.setFloatUniform("timeSec", time)
-                shader.setFloatUniform("ring", outer)
-                shader.setFloatUniform("halfHeight", hh)
-                canvas.drawRect(-hw,-hh,hw,hh,orbit)
-            } else if (outer > 1f) {
-                // Local backing for contrast if the GPU rejects the shader.
+            if (!paintOrbit(canvas, time, outer, hw, hh) && outer > 1f) {
+                // Keep a local, translucent backing if the GPU rejects the
+                // shader; even the fallback never paints over the whole wallpaper.
                 paint.style = Paint.Style.FILL
-                paint.color = 0xeb091022.toInt()
+                paint.color = 0xff091022.toInt()
+                paint.alpha = EclipseMotion.fallbackAlpha(time)
                 canvas.drawCircle(0f,0f,outer,paint)
                 paint.style = Paint.Style.STROKE
                 paint.color = 0xff76ceff.toInt()
+                paint.alpha = (240 * opacity).roundToInt()
                 paint.strokeWidth = 3f
                 canvas.drawCircle(0f,0f,outer,paint)
             }
             sparks.draw(canvas,time,outer,hh)
             if (radius > 1f) drawCharge(canvas,time,radius)
         } finally { canvas.restoreToCount(save) }
+    }
+
+    private fun paintOrbit(canvas: Canvas, time: Float, outer: Float, hw: Float, hh: Float): Boolean {
+        val program = shader ?: return false
+        if (!canvas.isHardwareAccelerated) return false
+        return try {
+            program.setFloatUniform("timeSec", time)
+            program.setFloatUniform("ring", outer)
+            program.setFloatUniform("halfHeight", hh)
+            canvas.drawRect(-hw, -hh, hw, hh, orbit)
+            true
+        } catch (_: RuntimeException) {
+            shader = null
+            orbit.shader = null
+            false
+        }
     }
 
     private fun drawCharge(canvas: Canvas, time: Float, radius: Float) {

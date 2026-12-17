@@ -92,7 +92,10 @@ internal object AssistantEdge {
     private fun locked(c: Context) = c.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false
 
     fun refresh() {
-        main.post { if (!enabled()) active?.finish(false) }
+        // Turning off only the animation must not swallow the user's
+        // already-issued native assistant request. finish still checks
+        // current user, age, unlocked state and screen visibility.
+        main.post { if (!enabled()) active?.finish(true) }
     }
 
     private class Pending(val target: Method, val owner: Any, val args: Array<Any?>, val user: Int,

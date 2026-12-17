@@ -28,6 +28,30 @@ class EclipseMotionTest {
             }
         }
     }
+    @Test fun samePlugCanPlayAfterAScreenOnOrderingRace() {
+        val req = EclipseStart()
+        val t = 1000L
+        assertEquals(EclipseStart.Route.STOP, req.screen(t, true, true, true, false))
+        req.request(t)
+        assertEquals(EclipseStart.Route.WAIT, req.screen(t, false, false, true, false))
+        // A real SCREEN_ON can precede isInteractive and default-display STATE_ON.
+        assertEquals(EclipseStart.Route.RETRY, req.screen(t + 100, false, false, true, true))
+        assertEquals(EclipseStart.Route.RETRY, req.screen(t + 220, true, false, true, true))
+        assertEquals(EclipseStart.Route.RETRY, req.screen(t + 340, true, true, false, true))
+        assertEquals(EclipseStart.Route.PLAY, req.screen(t + 460, true, true, true, true))
+        req.clear()
+        assertEquals(EclipseStart.Route.STOP, req.screen(t + 580, true, true, true, true))
+    }
+
+    @Test fun noLateOrOpaqueFallback() {
+        val req = EclipseStart()
+        req.request(1000L)
+        assertEquals(EclipseStart.Route.STOP, req.screen(1000L + EclipseStart.WINDOW_MS, true, true, true, true))
+        for (i in 0..600) assertTrue(EclipseMotion.fallbackAlpha(i / 100f) in 0..155)
+        assertEquals(0, EclipseMotion.fallbackAlpha(0.1f))
+        assertEquals(0, EclipseMotion.fallbackAlpha(5.90f))
+    }
+
     @Test fun readings() {
         assertEquals(68, EclipseMotion.level(34,50))
         assertNull(EclipseMotion.level(-1,100))

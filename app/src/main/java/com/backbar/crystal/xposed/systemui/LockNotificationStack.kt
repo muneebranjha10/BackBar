@@ -47,6 +47,9 @@ internal object LockNotificationStack {
     private var tracking = -1L
     private var trackingSlop = 0f
     private var ownedDown = -1L
+    // Visual sessions can reset between DOWN and UP. Android must still
+    // receive a complete gesture, or none if we already cancelled its DOWN.
+    private val touchClaim = StackTouchClaim()
     private var originX = 0f
     private var originY = 0f
     private var tapOnCard = false
@@ -98,16 +101,25 @@ internal object LockNotificationStack {
                 it.returnType == Boolean::class.javaPrimitiveType
         } ?: return 0
         touch.intercept { chain ->
-            if (Looper.myLooper() != Looper.getMainLooper() || !enabled() ||
-                PinKeyMotion.showingPanel()) return@intercept chain.proceed()
+            if (Looper.myLooper() != Looper.getMainLooper()) return@intercept chain.proceed()
             val event = chain.args.firstOrNull() as? MotionEvent ?: return@intercept chain.proceed()
             val window = chain.thisObject as? View ?: return@intercept chain.proceed()
-            if (event.actionMasked == MotionEvent.ACTION_DOWN && session == null)
+            val action = event.actionMasked
+            if (action == MotionEvent.ACTION_DOWN) touchClaim.clear()
+            val terminal = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
+            val mine = touchClaim.owns(window, event.downTime)
+            if (mine && terminal) touchClaim.clear()
+            if (!enabled() || PinKeyMotion.showingPanel()) return@intercept if (mine) true else chain.proceed()
+            if (action == MotionEvent.ACTION_DOWN && session == null)
                 guarded(Unit) { lastHost?.get()?.let(::watch) }
             when (guarded(Dispatch.PLATFORM) { handle(window, event) }) {
-                Dispatch.PLATFORM -> chain.proceed()
-                Dispatch.CONSUME -> true
+                Dispatch.PLATFORM -> if (mine) true else chain.proceed()
+                Dispatch.CONSUME -> {
+                    if (action == MotionEvent.ACTION_DOWN) touchClaim.claim(window, event.downTime)
+                    true
+                }
                 Dispatch.HANDOFF -> {
+                    if (!terminal) touchClaim.claim(window, event.downTime)
                     // The original DOWN went to Samsung so that an ordinary
                     // tap or long press works. Cancel it once, before Samsung
                     // can turn the first vertical MOVE into a shade drag.
@@ -248,7 +260,7 @@ internal object LockNotificationStack {
                 val decision = if (action == MotionEvent.ACTION_CANCEL || !deck.canInteract(host))
                     StackSwipe.Result.PASS else StackSwipe.decide(e.rawX - originX, e.rawY - originY,
                         trackingSlop, e.eventTime - e.downTime, ViewConfiguration.getLongPressTimeout(),
-                        deck.isExpanded() && !deck.canOpenList(host), e.pointerCount)
+                        e.pointerCount)
                 if (decision == StackSwipe.Result.TAKE) {
                     if (deck.canTake(host, e.rawY-originY)) return Dispatch.HANDOFF
                     // No deck and no verified native target: leave this entire
@@ -299,8 +311,8 @@ internal object LockNotificationStack {
         ownedDown = event.downTime
         val dx = event.rawX - originX
         val dy = event.rawY - originY
-        deck.beginMiddle(group, trackingSlop, dy, event.downTime)
-        deck.drag(dx, dy, event.eventTime)
+        if (deck.beginMiddle(group, trackingSlop, dy, event.downTime))
+            deck.drag(dx, dy, event.eventTime)
         if (event.actionMasked == MotionEvent.ACTION_UP) {
             deck.finishPull(false, false)
             clearGesture()
@@ -456,12 +468,12 @@ internal object LockNotificationStack {
             // after the last pre-draw tried to fold it. Recheck once before
             // cancelling the platform gesture, not on every unowned MOVE.
             if (!expanded && rows.isEmpty() && visibleRows(group) >= 2) fold(group)
-            return rows.isNotEmpty() || (!expanded && dy < 0f && canOpenList(group))
+            return StackSwipe.canHandoff(expanded, dy,
+                readyDeck = { dragReady(group) }, nativeList = { canOpenList(group) })
         }
         private var expanded = false
         private var revealUntil = 0L
         private var pendingPull: StackPull? = null
-        fun isExpanded() = expanded
         private val untouched = ArrayList<Row>()
         private var progress = 0f
         private var animation: ValueAnimator? = null
@@ -763,13 +775,16 @@ internal object LockNotificationStack {
             return true
         }
 
+        private fun dragReady(group: ViewGroup): Boolean =
+            rows.isNotEmpty() && suitable(group) && rows.all {
+                it.view.parent === group && it.unchanged() && eligible(it.view)
+            }
+
         fun beginPull(slop: Float, downTime: Long): Boolean {
             if (pull != null) return true
             if (expanded || rows.isEmpty()) return false
             val group = host.get() ?: return false
-            if (!suitable(group) || rows.any {
-                    it.view.parent !== group || !it.unchanged() || !eligible(it.view)
-                }) return false
+            if (!dragReady(group)) return false
             stopAnimation()
             // Finish settling the arrival from the current pose while the
             // gesture controls the open fraction.

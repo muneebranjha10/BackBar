@@ -4,8 +4,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StackSwipeTest {
-    private fun action(dx: Float, dy: Float, age: Long = 34L, expanded: Boolean = false,
-                       pointers: Int = 1) = StackSwipe.decide(dx, dy, 24f, age, 500, expanded, pointers)
+    @Test fun unsafeDeckNeverCancelsNativeDownwardSwipe() {
+        assertFalse(StackSwipe.canHandoff(false, 95f, { false }, { error("no native down fallback") }))
+        assertTrue(StackSwipe.canHandoff(false, -95f, { false }, { true }))
+        assertTrue(StackSwipe.canHandoff(false, -95f, { true }, { error("deck already ready") }))
+        assertFalse(StackSwipe.canHandoff(true, -95f, { error("expanded scroll is native") }, { false }))
+        assertTrue(StackSwipe.canHandoff(true, 95f, { true }, { false }))
+    }
+
+    @Test fun alreadyConsumedGestureCanDrainAfterVisualReset() {
+        val claim = StackTouchClaim()
+        val originalWindow = Any()
+        val anotherWindow = Any()
+        assertFalse(claim.owns(originalWindow, 42))
+        claim.claim(originalWindow, 42)
+        // A quick settings toggle/keyguard transition may clear the visuals.
+        // The terminal event of the already-cancelled stream still belongs to us.
+        assertTrue(claim.owns(originalWindow, 42))
+        assertFalse(claim.owns(anotherWindow, 42))
+        assertFalse(claim.owns(originalWindow, 43))
+        claim.clear()
+        assertFalse(claim.owns(originalWindow, 42))
+    }
+
+    private fun action(dx: Float, dy: Float, age: Long = 34L, pointers: Int = 1) =
+        StackSwipe.decide(dx, dy, 24f, age, 500, pointers)
 
     @Test fun foldedStackTakesTheFirstVerticalMotionInEitherDirection() {
         assertEquals(StackSwipe.Result.WAIT, action(1f, -24f))
@@ -22,9 +45,10 @@ class StackSwipeTest {
         assertEquals(StackSwipe.Result.PASS, action(Float.NaN, 50f))
     }
 
-    @Test fun expandedDeckOnlyCapturesCollapse() {
-        assertEquals(StackSwipe.Result.PASS, action(0f, -85f, expanded = true))
-        assertEquals(StackSwipe.Result.TAKE, action(0f, 85f, expanded = true))
+    @Test fun expandedDeckYieldsToStockUnlessTheVerifiedListCanOpen() {
+        assertFalse(StackSwipe.canHandoff(true, -85f, { true }, { false }))
+        assertTrue(StackSwipe.canHandoff(true, -85f, { false }, { true }))
+        assertTrue(StackSwipe.canHandoff(true, 85f, { true }, { false }))
     }
 
     @Test fun neitherEdgeBelongsToTheDeck() {

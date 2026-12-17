@@ -58,7 +58,8 @@ internal class AssistantLightView(context: Context, warm: Boolean, val started: 
         private var previous = WeakReference<AssistantLightView>(null)
         private var warmNext = false
         fun preview(root: ViewGroup): Boolean = runCatching {
-            require(root.isAttachedToWindow && root.width > 0 && root.height > 0)
+            require(root.isAttachedToWindow && root.isShown && root.isHardwareAccelerated &&
+                root.width > 0 && root.height > 0)
             previous.get()?.let { root.overlay.remove(it) }
             val light = AssistantLightView(root.context,warmNext,SystemClock.uptimeMillis())
             warmNext = !warmNext

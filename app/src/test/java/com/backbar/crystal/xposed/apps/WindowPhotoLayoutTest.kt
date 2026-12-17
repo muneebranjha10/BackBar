@@ -27,13 +27,23 @@ class WindowPhotoLayoutTest {
     }
 
     @Test fun stripsFollowThePhotoButFloatingControlsStayNative() {
-        assertTrue(WindowPhotoLayout.edgeBand(709,187,0,709,1536,187,false))
-        assertTrue(WindowPhotoLayout.edgeBand(709,46,1490,709,1536,187,false))
-        assertTrue(WindowPhotoLayout.edgeBand(709,174,-90,709,1536,187,false))
-        assertFalse(WindowPhotoLayout.edgeBand(467,95,1389,709,1536,187,false))
-        assertFalse(WindowPhotoLayout.edgeBand(709,187,0,709,1536,187,true))
-        assertFalse(WindowPhotoLayout.edgeBand(709,36,711,709,1536,187,false))
-        assertFalse(WindowPhotoLayout.edgeBand(709,1536,0,709,1536,187,false))
+        val list = WindowPhotoLayout.Box(28, 187, 681, 1484)
+        fun fills(left: Int, top: Int, right: Int, bottom: Int,
+                  interactive: Boolean = false, empty: Boolean = true) =
+            WindowPhotoLayout.edgeBand(WindowPhotoLayout.Box(left, top, right, bottom),
+                list, 709, 1536, 2.5f, interactive, empty)
+        assertTrue(fills(0, 0, 709, 187))
+        assertTrue(fills(0, 1484, 709, 1514)) // navigation inset ends short of decor
+        assertTrue(fills(0, -90, 709, 84))
+        assertTrue(fills(0, 187, 28, 1484))
+        assertTrue(fills(681, 187, 709, 1484))
+        assertFalse(fills(121, 1389, 588, 1484))
+        assertFalse(fills(0, 0, 709, 187, interactive = true))
+        assertFalse(fills(0, 711, 709, 747))
+        assertFalse(fills(0, 0, 709, 1536))
+        assertFalse(fills(0, 187, 45, 1484)) // overlaps active list
+        assertFalse(fills(0, 187, 28, 1484, empty = false)) // populated side pane
+        assertFalse(fills(681, 187, 709, 1484, interactive = true))
     }
 
     @Test fun gapsInTheMenuAreNotRoundedCards() {

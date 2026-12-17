@@ -54,7 +54,7 @@ class NotificationStackPreviewTest {
         assertEquals(0..1, ids)
         val deck = StackPlacement.fit(2340, 0, 2340, 1802, slots[0].top, 180, slots[1].bottom, 2, null, d)!!
         assertTrue(LockscreenGesturePolicy.middle(1120f, 2340f, d))
-        assertEquals(StackSwipe.Result.TAKE, StackSwipe.decide(0f, -160f, 12f, 40, 500, false, 1))
+        assertEquals(StackSwipe.Result.TAKE, StackSwipe.decide(0f, -160f, 12f, 40, 500, 1))
         fun drag(from: Float, dy: Float): Boolean {
             val pull = StackPull(from, d, 12f, 320f, 20L, openDownward = true)
             pull.move(0f, dy, 100L)

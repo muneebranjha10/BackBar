@@ -76,7 +76,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     val panel = panelOf(key)
                     if (panel != null) {
                         if (session?.root !== panel) observe(panel, false)
-                        else if (session?.waitingForLayout == true) session?.rescan = true
+                        else if (session?.waitingForLayout == true) session?.layoutChanged = true
                     }
                 }
             }
@@ -153,7 +153,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             return
         }
         if (session?.root === root) {
-            if (replay) session?.enter = true
+            if (replay) session?.restartEntrance()
             return
         }
         stop()
@@ -219,12 +219,17 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
 
         private val accessibility = root.context.getSystemService(AccessibilityManager::class.java)
         var layoutChanged = false
-        var enter = true
+        private var enter = true
         var rescan = false
         var waitingForLayout = true
             private set
-        private var attempts = 0
+        private val retry = PinMeasureRetry()
         private var stockUntilHidden = false
+
+        fun restartEntrance() {
+            enter = true
+            retry.reset()
+        }
 
         private fun restoreReadableLayout() {
             stockUntilHidden = true
@@ -322,7 +327,15 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     return@safe
                 }
                 if (stockUntilHidden || root.width == 0 || root.height == 0 || root.alpha <= 0f) return@safe
-                if (enter || rescan || lastWidth != root.width || lastHeight != root.height) {
+                val resized = lastWidth != root.width || lastHeight != root.height
+                if (resized) retry.reset()
+                val layoutRetry = !enter && !rescan && !resized &&
+                    retry.afterLayout(waitingForLayout, layoutChanged)
+                if (enter || rescan || resized || layoutRetry) {
+                    // Consume this real layout signal before trying the fit.
+                    // Our own cleanup may request layout, so the retry budget
+                    // bounds even a continuously incompatible OEM variant.
+                    layoutChanged = false
                     resetKeys()
                     lastWidth = root.width
                     lastHeight = root.height
@@ -332,7 +345,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     // Retry briefly, then wait for a layout callback. Never
                     // animate a partial pad or report it as fully drawn.
                     waitingForLayout = keys.size < 10
-                    if (waitingForLayout && attempts++ < 6) {
+                    if (waitingForLayout && retry.afterIncompleteMeasure()) {
                         rescan = true
                         root.postInvalidateOnAnimation()
                         return@safe
@@ -343,7 +356,6 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                         HookReporter.pinLayout("unavailable")
                         return@safe
                     }
-                    attempts = 0
                     if (!fitSamsungGrid()) {
                         if (fit.invalidLabels) { restoreReadableLayout(); return@safe }
                         resetKeys()
@@ -353,6 +365,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                         return@safe
                     }
                     layoutChanged = false
+                    retry.reset()
                     HookReporter.pinLayout(when {
                         !fit.previewTypeface -> "font_fallback"
                         fit.adjusted -> "adjusted"

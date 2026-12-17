@@ -66,7 +66,7 @@ jobs:
           import glob, xml.etree.ElementTree as ET
           suites=[ET.parse(f).getroot() for f in glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml')]
           assert any('PinKeyFramesTest' in s.get('name','') and int(s.get('tests','0')) >= 10 for s in suites)
-          for expected in ('BannerMotionTest', 'PinBetaFeaturesTest', 'PinKeyFramesTest', 'PinReferenceTest', 'PinLayoutSpecTest', 'PinVisibilityTest', 'StackPlacementTest', 'CrystalStackTest', 'StackContinuityTest', 'SettingsPhotoTest', 'PhotoSectionTest', 'WindowPhotoLayoutTest', 'EclipseMotionTest', 'AssistantMotionTest', 'StackPullTest', 'StackSwipeTest', 'NotificationStackPreviewTest', 'LockscreenGesturePolicyTest', 'CoverGestureGateTest', 'CoverSheetMotionTest', 'StackGeometryTest', 'IosNotificationGeometryTest', 'CoverNotificationPolicyTest'):
+          for expected in ('BannerMotionTest', 'PinBetaFeaturesTest', 'PinKeyFramesTest', 'PinMeasureRetryTest', 'PinReferenceTest', 'PinLayoutSpecTest', 'PinVisibilityTest', 'StackPlacementTest', 'CrystalStackTest', 'StackContinuityTest', 'SettingsPhotoTest', 'PhotoSectionTest', 'WindowPhotoLayoutTest', 'EclipseMotionTest', 'AssistantMotionTest', 'StackPullTest', 'StackSwipeTest', 'NotificationStackPreviewTest', 'LockscreenGesturePolicyTest', 'CoverGestureGateTest', 'CoverSheetMotionTest', 'StackGeometryTest', 'IosNotificationGeometryTest', 'CoverNotificationPolicyTest'):
               tested = next(s for s in suites if s.get('name', '').endswith('.'+expected))
               print(tested.attrib)
               assert int(tested.get('tests', '0')) > 0 and int(tested.get('skipped', '0')) == 0
@@ -77,12 +77,12 @@ jobs:
           set -euo pipefail
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
-          apk=LiquidBar-2.9.0-pin.18.apk
+          apk=LiquidBar-2.9.0-pin.19.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='89' versionName='2.9.0-pin.18'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='90' versionName='2.9.0-pin.19'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -100,6 +100,6 @@ jobs:
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.18
+          name: LiquidBar-2.9.0-pin.19
           path: dist/*
           if-no-files-found: error

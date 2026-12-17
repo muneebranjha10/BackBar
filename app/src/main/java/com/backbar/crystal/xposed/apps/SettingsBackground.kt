@@ -172,10 +172,13 @@ internal object SettingsBackground {
 
     private fun show(list: ViewGroup, image: Bitmap) {
         val current = surfaces[list]
-        if (current?.image === image) return
+        if (current?.image === image && current.running()) return
         current?.restore()
         val surface = SettingsPhotoSurface(list, image)
         surfaces[list] = surface
-        runCatching { surface.start() }.onFailure { surface.restore() }
+        runCatching { surface.start() }.onFailure {
+            surfaces.remove(list)
+            runCatching { surface.restore() }
+        }
     }
 }
