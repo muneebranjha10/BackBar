@@ -163,7 +163,13 @@ internal class PinPanelFit {
         // Only query enrollment for the active user; an inaccessible or ambiguous
         // state keeps the old conservative sensor reservation. Never inspect credentials.
         val scanner = PinLegibility.reserveFingerprint(hardware, if (hardware) enrolled(panel) else false)
-        var limit = PinLegibility.limit(Build.MODEL, scanner, h, oldY + footer.top)
+        val emergency = child("emergency_call_button")
+        val originalFooter = oldY + footer.top
+        val emergencyCenter = if (emergency != null && emergency.isShown && position(emergency))
+            origin[1] + emergency.height / 2 else null
+        val footerY = PinLegibility.footerTop(originalFooter, footer.height, inputBottom,
+            emergencyCenter, h, scanner)
+        var limit = PinLegibility.limit(Build.MODEL, scanner, h, footerY)
         // Do not place buttons over a visible sensor target in this window.
         for (name in arrayOf("udfps_touch_overlay", "udfps_lockscreen_fp", "keyguard_fingerprint_icon", "device_entry_icon_view")) {
             // The generic entry icon may be a lock/face icon, not a fingerprint.
@@ -207,13 +213,11 @@ internal class PinPanelFit {
         slot(wrapper, wrapper.left, 0, wrapper.width, area)
         // Preserve emergency and recovery actions as one unit with the
         // complete hit regions, using their native location when constrained.
-        val emergency = child("emergency_call_button")
-        val originalFooter = oldY + footer.top
-        val targetFooter = if (emergency != null && emergency.isShown && position(emergency))
-            originalFooter + plan.emergencyY - (origin[1] + emergency.height / 2) else originalFooter
-        val footerY = if (targetFooter >= originalFooter && targetFooter + footer.height <= inputBottom)
-            targetFooter else originalFooter
-        slot(footer, footer.left, footerY - startY, footer.width, footer.height)
+        val targetFooter = if (scanner && emergencyCenter != null)
+            originalFooter + plan.emergencyY - emergencyCenter else footerY
+        val finalFooter = if (targetFooter >= originalFooter && targetFooter + footer.height <= inputBottom)
+            targetFooter else footerY
+        slot(footer, footer.left, finalFooter - startY, footer.width, footer.height)
         slot(grid, 0, plan.first - startY, wrapper.width, plan.bottom - plan.first)
 
         val font = PinTypography.load(panel.context)
@@ -274,7 +278,9 @@ internal class PinPanelFit {
             ?: return@runCatching null
         if (user != active || context.checkSelfPermission(android.Manifest.permission.USE_FINGERPRINT)
             != PackageManager.PERMISSION_GRANTED) return@runCatching null
-        context.getSystemService("fingerprint")?.call("hasEnrolledFingerprints") as? Boolean
+        val service = context.getSystemService("fingerprint") ?: return@runCatching null
+        (runCatching { service.call("hasEnrolledFingerprints", active) }.getOrNull() as? Boolean)
+            ?: (service.call("hasEnrolledFingerprints") as? Boolean)
     }.getOrNull()
 
     companion object {
