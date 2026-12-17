@@ -21,6 +21,14 @@ internal data class StackPlacement(val front: Float, val offset: Float, val bott
             return StackPlacement(front, (bottom - last).coerceAtLeast(0f), bottom)
         }
 
+        // An incoming banner can cross the old row positions while the
+        // actual folded deck sits much lower on the screen. Keep it native
+        // and separate only when there is a clear gap to the visible deck.
+        fun separateBanner(entering: Boolean, top: Float, height: Int,
+                           front: Float, density: Float): Boolean =
+            entering && front.isFinite() && front > 0f && top.isFinite() && height > 0 &&
+                density.isFinite() && density > 0f && top + height + 4f * density <= front
+
         /** Changes in the native view list are committed together on pre-draw. */
         fun needsRebuild(tracked: Int, visible: Int, stale: Boolean, pending: Boolean,
                          animating: Boolean): Boolean =

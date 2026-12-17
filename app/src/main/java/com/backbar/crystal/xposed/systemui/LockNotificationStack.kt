@@ -261,6 +261,7 @@ internal object LockNotificationStack {
         private val effect = view.field("mBackgroundNormalEffect") as? View
         private val revealClip = Rect()
         private var lastOpen = -1f
+        var separateBanner = false
         var foldableAtBuild = false
         val baseY = view.translationY
         val top = view.top + baseY
@@ -403,17 +404,27 @@ internal object LockNotificationStack {
             }
         }
 
-        private fun build(group: ViewGroup, initial: Float) {
+        private fun entering(v: View) = v.field("mDrawingAppearAnimation") == true ||
+            v.call("isPinned") == true || IosNotificationCards.headsUp(v) ||
+            v.call("isHeadsUpAnimatingAway") == true
+
+        private fun build(group: ViewGroup, initial: Float, previousFront: Float = 0f) {
             if (touching || rows.isNotEmpty() || !suitable(group)) return
             val all = ArrayList<Row>()
+            val banners = ArrayList<Row>()
+            val d = group.resources.displayMetrics.density
             for (i in 0 until group.childCount) {
                 val child = group.getChildAt(i)
                 if (!visibleRow(child)) continue
-                all.add(Row(child))
+                val row = Row(child)
+                if (previousFront > 0f && StackPlacement.separateBanner(
+                        entering(child), row.top, row.height, previousFront, d)) {
+                    row.separateBanner = true
+                    banners.add(row)
+                } else all.add(row)
             }
             if (all.size < 2) return
             all.sortBy { it.top }
-            val d = group.resources.displayMetrics.density
             val run = StackGeometry.stableRun(all.map { row ->
                 row.foldableAtBuild = foldable(row, group)
                 StackGeometry.Slot(row.top, row.bottom, row.foldableAtBuild)
@@ -422,6 +433,9 @@ internal object LockNotificationStack {
             val candidates = all.subList(run.first, run.last + 1)
             val next = all.getOrNull(run.last+1)?.top
             val placement = placement(group, candidates, next) ?: return
+            if (banners.any { !StackPlacement.separateBanner(true, it.top, it.height, placement.front, d) })
+                return
+            untouched.addAll(banners)
             applyPlacement(placement)
             nextRowTop = next
             all.forEachIndexed { i, row -> if (i !in run) untouched.add(row) }
@@ -654,16 +668,24 @@ internal object LockNotificationStack {
                     return@guarded
                 }
                 val transient = group.field("mAnimationRunning") == true
+                val previousFront = if (progress == 0f && !expanded && animation == null && pull == null)
+                    anchor else 0f
                 val stale = rows.any {
                     it.view.parent !== group || !it.view.isShown || !it.unchanged() || !eligible(it.view)
                 } || untouched.any {
-                    it.view.parent !== group || !it.view.isShown || !it.unchanged() ||
-                        it.view.alpha <= 0f || it.foldableAtBuild != foldable(it, group)
+                    val v = it.view
+                    if (v.parent !== group || !v.isShown || v.alpha <= 0f) true
+                    else if (it.separateBanner) {
+                        val height = ((v.field("mActualHeight") as? Number)?.toInt() ?: v.height)
+                            .coerceAtMost(v.height)
+                        !StackPlacement.separateBanner(entering(v), v.y, height, previousFront,
+                            group.resources.displayMetrics.density)
+                    } else !it.unchanged() || it.foldableAtBuild != foldable(it, group)
                 }
                 if (StackPlacement.needsRebuild(rows.size + untouched.size, count, stale, recheck, transient)) {
                     val current = progress
                     releaseRows()
-                    build(group, current)
+                    build(group, current, previousFront)
                     if (rows.isEmpty()) {
                         stopAnimation()
                         pull = null

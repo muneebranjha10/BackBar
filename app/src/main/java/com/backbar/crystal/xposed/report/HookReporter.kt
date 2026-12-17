@@ -91,7 +91,7 @@ object HookReporter {
     internal fun pinLayout(state: String) {
         if (!pinMotionEnabled || state == layoutState) return
         layoutState = state
-        if (state == "unavailable") pinKeypadDrawn = false
+        if (state == "unavailable" || state == "label_fallback") pinKeypadDrawn = false
     }
 
     internal fun pinSurfaceDrawn() {

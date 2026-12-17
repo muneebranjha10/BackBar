@@ -46,6 +46,17 @@ class StackPlacementTest {
         assertNull(StackPlacement.fit(2340, 320, 1800, 1713, 100f, 200, 640f, 2, null, 0f))
     }
 
+    @Test fun temporaryBannersAboveAFoldedDeckDoNotUnfoldIt() {
+        // The banner crosses a former card position at 550px. The folded
+        // top edge is now at 1460px, well clear of that animation.
+        for (y in 320..620 step 10)
+            assertTrue(StackPlacement.separateBanner(true, y.toFloat(), 230, 1460f, 3f))
+        assertFalse(StackPlacement.separateBanner(false, 620f, 230, 1460f, 3f))
+        assertFalse(StackPlacement.separateBanner(true, 1220f, 230, 1460f, 3f))
+        assertFalse(StackPlacement.separateBanner(true, 620f, 230, 0f, 3f))
+        assertFalse(StackPlacement.separateBanner(true, Float.NaN, 230, 1460f, 3f))
+    }
+
     @Test fun handleAnArrivalDuringMotionAndRecheckWhenItSettles() {
         assertTrue(StackPlacement.needsRebuild(2, 3, false, false, true))
         assertFalse(StackPlacement.needsRebuild(3, 3, false, true, true))
