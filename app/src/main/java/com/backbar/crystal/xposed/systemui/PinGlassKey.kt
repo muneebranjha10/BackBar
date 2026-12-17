@@ -75,8 +75,10 @@ internal class PinGlassKey(
         val cx = bounds.exactCenterX()
         val cy = bounds.exactCenterY()
         if (!deleting) {
-            optics.key(canvas, owner, cx, cy, radius, glow)
-            body.alpha = opacity
+            val refracted = optics.key(canvas, owner, cx, cy, radius, glow)
+            // Keep the original contrast fallback when wallpaper optics are unavailable.
+            // With a valid lens, uncover the refracted colors rather than painting a dark disk.
+            body.alpha = if (refracted) (opacity * .42f).roundToInt() else opacity
             canvas.drawCircle(cx, cy, radius, body)
             sweep.setTranslate(glow * radius * .34f, -glow * radius * .12f)
             sheen.shader?.setLocalMatrix(sweep)
@@ -84,7 +86,7 @@ internal class PinGlassKey(
             canvas.drawCircle(cx, cy, radius, sheen)
         }
         if (glow > 0f) {
-            light.alpha = (opacity * glow * (if (deleting) 66f else 87f) / 255f).roundToInt()
+            light.alpha = (opacity * glow * (if (deleting) 66f else 126f) / 255f).roundToInt()
             canvas.drawCircle(cx, cy, radius, light)
         }
         sweep.setTranslate(glow * radius * .17f, 0f)
