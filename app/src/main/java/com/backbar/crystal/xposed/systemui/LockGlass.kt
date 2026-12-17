@@ -39,30 +39,31 @@ internal class LockGlass {
     }
 
     /** Both layers are behind the number. Only the wallpaper supplies pixels. */
-    fun key(canvas: Canvas, key: View, cx: Float, cy: Float, r: Float, light: Float) {
-        if (unavailable || !canvas.isHardwareAccelerated || r <= 0f) return
+    fun key(canvas: Canvas, key: View, cx: Float, cy: Float, r: Float, light: Float): Boolean {
+        if (unavailable || !canvas.isHardwareAccelerated || r <= 0f) return false
         val save = canvas.save()
-        try {
-            val frame = IosNotificationCards.lockFrame(key) ?: return
+        return try {
+            val frame = IosNotificationCards.lockFrame(key) ?: return false
             key.getLocationOnScreen(location)
             val x = location[0] + cx - r
             val y = location[1] + cy - r
             val size = 2f * r
-            if (!inside(frame, x, y, size, size)) return
+            if (!inside(frame, x, y, size, size)) return false
             radii.fill(r)
             canvas.translate(cx - r, cy - r)
             shape.rewind()
             shape.addCircle(r, r, r, Path.Direction.CW)
-            card(canvas, shape, frame, x, y, size, size, key.resources.displayMetrics.density, 255)
+            card(canvas, shape, frame, x, y, size, size, key.resources.displayMetrics.density, 190)
             val optics = lens ?: BackdropV2Lens().also { lens = it }
             // The continuous mode has its own curved signed-distance mask.
             optics.draw(canvas, shape, frame, x, y, size, size, radii,
-                r * (.34f + .08f * light), r * (.18f + .05f * light),
-                continuousEdge = true, fast = true, opacity = .83f - .20f * light,
-                dispersionOverride = .41f, clearCover = true)
+                r * (.46f + .08f * light), r * (.26f + .05f * light),
+                continuousEdge = true, fast = true, opacity = .98f - .10f * light,
+                dispersionOverride = .48f, clearCover = true)
         } catch (_: Throwable) {
             unavailable = true
             release()
+            false
         } finally {
             canvas.restoreToCount(save)
         }
