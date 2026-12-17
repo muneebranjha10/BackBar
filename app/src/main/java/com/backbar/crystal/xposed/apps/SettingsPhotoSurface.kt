@@ -7,10 +7,9 @@ import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
-import com.backbar.crystal.data.source.PhotoFit
+import com.backbar.crystal.xposed.hook.call
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
-import kotlin.math.ceil
 
 /** One stationary, center-cropped photo per visible Settings window.
  * Keep the OEM layout, icons, labels, focus and touch handling. */
@@ -30,8 +29,21 @@ internal class SettingsPhotoSurface(group: ViewGroup, val image: Bitmap) :
     private var window = WeakReference<View>(null)
     private var tree = WeakReference<ViewTreeObserver>(null)
     private var ready = false
+    private var layout: WindowPhotoLayout? = null
+    private val xy = IntArray(2)
+    private var rootX = 0
+    private var rootY = 0
+    private var listTop = 0
+    private val scrims = WeakHashMap<View, MutableMap<String,Layer>>()
+    private val headers = WeakHashMap<View, Boolean>()
+    private var rediscover = true
+    private val layoutListener = ViewTreeObserver.OnGlobalLayoutListener { rediscover = true }
+    private val filter = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val veil = Paint()
+    private val dest = Rect()
     private class Layer(val saved: Drawable?, val applied: Drawable)
     private companion object {
+        val SCRIMS = listOf("ContentScrim","StatusBarScrim")
         val owners = WeakHashMap<View, WeakReference<SettingsPhotoSurface>>()
     }
 
@@ -40,6 +52,7 @@ internal class SettingsPhotoSurface(group: ViewGroup, val image: Bitmap) :
     fun start() {
         val list = host.get() ?: return
         tree = WeakReference(list.viewTreeObserver)
+        list.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
         list.viewTreeObserver.addOnPreDrawListener(this)
         list.invalidate()
     }
@@ -69,13 +82,23 @@ internal class SettingsPhotoSurface(group: ViewGroup, val image: Bitmap) :
         ready = false
         window.get()?.let { if (owners[it]?.get() === this) owners.remove(it) }
         window.clear()
+        for ((view, saved) in scrims.toMap()) for ((name, layer) in saved) {
+            if (view.call("get$name") === layer.applied) view.call("set$name",layer.saved)
+        }
+        scrims.clear()
+        headers.clear()
+        layout = null
+        rediscover = true
         for (v in layers.keys.toList()) clear(v)
         panes.clear()
     }
 
     fun restore() {
         val observer = tree.get()?.takeIf { it.isAlive } ?: host.get()?.viewTreeObserver
-        observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(this)
+        observer?.takeIf { it.isAlive }?.let {
+            it.removeOnGlobalLayoutListener(layoutListener)
+            it.removeOnPreDrawListener(this)
+        }
         release()
     }
 
@@ -85,18 +108,67 @@ internal class SettingsPhotoSurface(group: ViewGroup, val image: Bitmap) :
         apply(v, ColorDrawable(Color.TRANSPARENT))
     }
 
-    private fun header(v: View, depth: Int) {
-        if (depth > 5 || v !is ViewGroup || v === host.get()) return
-        val name = v.javaClass.simpleName
-        if (name.endsWith("Toolbar") || name.endsWith("AppBarLayout") ||
-            name.endsWith("CollapsingToolbarLayout") || name.endsWith("ActionBarContainer")) {
-            transparent(v)
+    private fun updateLayout(root: View, list: ViewGroup) {
+        root.getLocationInWindow(xy)
+        rootX = xy[0]
+        rootY = xy[1]
+        list.getLocationInWindow(xy)
+        listTop = xy[1] - rootY
+        if (layout?.width == root.width && layout?.height == root.height) return
+        val crop = WindowPhotoLayout.create(image.width,image.height,root.width,root.height)
+        layout = crop
+        rediscover = true
+        veil.shader = LinearGradient(0f,0f,0f,crop.height.toFloat(),
+            if (dark) intArrayOf(0x76040A16,0x31040A16,0x30040A16,0x66040A16)
+            else intArrayOf(0xAAFFFFFF.toInt(),0x46FFFFFF,0x46FFFFFF,0x96FFFFFF.toInt()),
+            floatArrayOf(0f,.19f,.8f,1f), Shader.TileMode.CLAMP)
+    }
+
+    private fun wallpaper(view: View) {
+        val existing = layers[view]?.applied
+        val plane = if (existing is Photo && view.background === existing) existing else {
+            clear(view)
+            Photo().also { apply(view,it) }
         }
-        if (name.contains("RecyclerView") || name.contains("ListView")) return
-        for (i in 0 until v.childCount) header(v.getChildAt(i), depth + 1)
+        view.getLocationInWindow(xy)
+        plane.align(xy[0]-rootX,xy[1]-rootY)
+    }
+
+    private fun clearScrims(v: View) {
+        // Material draws these separately from the app-bar background.
+        for (name in SCRIMS) {
+            val stock = v.call("get$name") as? Drawable ?: continue
+            val saved = scrims.getOrPut(v) { HashMap() }
+            if (saved[name]?.applied === stock) continue
+            val empty = ColorDrawable(Color.TRANSPARENT)
+            v.call("set$name", empty)
+            if (v.call("get$name") === empty) saved[name] = Layer(stock,empty)
+        }
+    }
+
+    private fun discover(v: View, depth: Int) {
+        if (depth > 6 || v === host.get() || !v.isShown) return
+        val name = v.javaClass.simpleName
+        if (name.contains("RecyclerView") || name.contains("ListView") ||
+            name.contains("Search") || name.contains("Dialog")) return
+        val crop = layout ?: return
+        val bar = name.endsWith("Toolbar") || name.endsWith("AppBarLayout") ||
+            name.endsWith("CollapsingToolbarLayout") || name.endsWith("ActionBarContainer")
+        val strip = v.id == android.R.id.statusBarBackground || v.id == android.R.id.navigationBarBackground
+        if (bar || strip) {
+            headers[v] = name.endsWith("CollapsingToolbarLayout")
+        } else if (v.background != null && !v.isClickable && !v.isFocusable &&
+            (v is ViewGroup || v.javaClass == View::class.java) && v.width >= crop.width*.90f) {
+            v.getLocationInWindow(xy)
+            if (WindowPhotoLayout.edgeBand(v.width,v.height,xy[1]-rootY,crop.width,crop.height,
+                    listTop, v.isLongClickable)) headers[v] = false
+        }
+        if (v !is ViewGroup || name.endsWith("Toolbar")) return
+        for (i in 0 until v.childCount) discover(v.getChildAt(i),depth+1)
     }
 
     private fun prepare(list: ViewGroup, root: View): Boolean {
+        if (root.width <= 0 || root.height <= 0 || root === list) return false
         if (window.get() !== root) {
             release()
             val old = owners[root]?.get()
@@ -104,22 +176,33 @@ internal class SettingsPhotoSurface(group: ViewGroup, val image: Bitmap) :
             old?.release()
             owners[root] = WeakReference(this)
             window = WeakReference(root)
-            apply(root, Photo())
         }
-        if (root.background !== layers[root]?.applied || root.background == null) apply(root, Photo())
+        updateLayout(root,list)
+        wallpaper(root)
         var node: View = list
+        var backed = false
         while (node !== root) {
-            transparent(node)
             val parent = node.parent as? ViewGroup ?: return false
-            if (node !== list || !ready) {
-                for (i in 0 until parent.childCount) {
-                    val peer = parent.getChildAt(i)
-                    if (peer !== node && peer is ViewGroup &&
-                        (peer.javaClass.simpleName.contains("Bar") ||
-                            peer.javaClass.simpleName.contains("Toolbar") || !ready)) header(peer, 0)
-                }
+            // The nearest full-width host covers the gutters even when a
+            // Samsung background is drawn above the window's own drawable.
+            if (!backed && node !== list && node.width >= root.width && node.height >= list.height) {
+                wallpaper(node)
+                backed = true
+            } else if (node === list) wallpaper(node) else {
+                if (layers[node]?.applied is Photo) clear(node)
+                transparent(node)
+            }
+            if (rediscover) for (i in 0 until parent.childCount) {
+                val peer = parent.getChildAt(i)
+                if (peer !== node) discover(peer,0)
             }
             node = parent
+        }
+        rediscover = false
+        for ((v, collapsing) in headers) {
+            if (!v.isShown || v.rootView !== root) continue
+            if (collapsing) clearScrims(v)
+            wallpaper(v)
         }
         return true
     }
@@ -163,27 +246,31 @@ internal class SettingsPhotoSurface(group: ViewGroup, val image: Bitmap) :
         override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 
+    // Each layer samples the same bitmap in window coordinates. Changing
+    // the layer position only shifts the sampling origin, never the crop.
     private inner class Photo : Surface() {
-        private val dest = Rect()
-        private val filter = Paint(Paint.FILTER_BITMAP_FLAG)
-        private val veil = Paint()
-        override fun onBoundsChange(b: Rect) {
-            if (b.isEmpty) return
-            val scale = PhotoFit.cover(image.width, image.height, b.width(), b.height())
-            val w = ceil(image.width * scale).toInt()
-            val h = ceil(image.height * scale).toInt()
-            val x = b.left + (b.width()-w)/2
-            val y = b.top + (b.height()-h)/2
-            dest.set(x,y,x+w,y+h)
-            veil.shader = LinearGradient(0f,b.top.toFloat(),0f,b.bottom.toFloat(),
-                if (dark) intArrayOf(0x86040A16.toInt(),0x35040A16,0x31040A16,0x73040A16)
-                else intArrayOf(0xAAFFFFFF.toInt(),0x46FFFFFF,0x46FFFFFF,0x96FFFFFF.toInt()),
-                floatArrayOf(0f,.19f,.8f,1f), Shader.TileMode.CLAMP)
+        private var x = 0
+        private var y = 0
+        private var crop: WindowPhotoLayout? = null
+        fun align(newX: Int, newY: Int) {
+            if (crop === layout && x == newX && y == newY) return
+            x = newX
+            y = newY
+            crop = layout
+            invalidateSelf()
         }
         override fun draw(c: Canvas) {
-            if (dest.isEmpty) return
-            c.drawBitmap(image, null, dest, filter)
-            c.drawRect(bounds, veil)
+            val frame = crop ?: return
+            if (bounds.isEmpty || image.isRecycled) return
+            val save = c.save()
+            try {
+                c.clipRect(bounds)
+                dest.set(frame.localX(frame.left,x),frame.localY(frame.top,y),
+                    frame.localX(frame.right,x),frame.localY(frame.bottom,y))
+                c.drawBitmap(image,null,dest,filter)
+                c.translate(-x.toFloat(),-y.toFloat())
+                c.drawRect(0f,0f,frame.width.toFloat(),frame.height.toFloat(),veil)
+            } finally { c.restoreToCount(save) }
         }
     }
 

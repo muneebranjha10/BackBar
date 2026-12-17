@@ -8,6 +8,7 @@ import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
+import com.backbar.crystal.BuildConfig
 import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.data.source.PrefsContract
 import com.backbar.crystal.xposed.hook.*
@@ -29,6 +30,7 @@ internal object SettingsBackground {
     private var observing = false
     private var loading = false
     private var installed = false
+    private var drawingDashboard = false
     private val observer = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) { refresh(true) }
     }
@@ -47,6 +49,27 @@ internal object SettingsBackground {
             val list = chain.args.getOrNull(1) as? ViewGroup
             if (Looper.myLooper() == Looper.getMainLooper() && list != null &&
                 surfaces[list]?.active() == true) null else chain.proceed()
+        }
+        // Some One UI versions also paint a second set of black masks in
+        // RecyclerView.draw(). Limit the change to the active list draw.
+        val corners = HookEnv.findClass("androidx.appcompat.util.SeslRoundedCorner")
+        if (corners != null) {
+            HookEnv.findClass("androidx.recyclerview.widget.RecyclerView").hookAll("draw") { chain ->
+                val list = chain.thisObject as? ViewGroup
+                if (list == null || Looper.myLooper() != Looper.getMainLooper() || surfaces.isEmpty())
+                    return@hookAll chain.proceed()
+                val previous = drawingDashboard
+                drawingDashboard = surfaces[list]?.active() == true
+                try { chain.proceed() } finally { drawingDashboard = previous }
+            }
+            corners.declaredMethods.filter { it.name == "drawRoundedCorner" &&
+                it.returnType == Void.TYPE && android.graphics.Canvas::class.java in it.parameterTypes
+            }.forEach { method ->
+                method.intercept { chain ->
+                    if (drawingDashboard && Looper.myLooper() == Looper.getMainLooper()) null
+                    else chain.proceed()
+                }
+            }
         }
         base.hookAllAfter("onViewCreated") { chain, _ ->
             val fragment = chain.thisObject ?: return@hookAllAfter
@@ -87,7 +110,11 @@ internal object SettingsBackground {
             if (previous != null) screen.call("removePreference", previous)
             return
         }
-        if (previous != null) return
+        val summary = "Choose or remove your photo · LiquidBar " + BuildConfig.VERSION_NAME
+        if (previous != null) {
+            if (previous.call("getSummary") != summary) previous.call("setSummary", summary)
+            return
+        }
         val context = screen.call("getContext") as? Context ?: return
         val type = HookEnv.findClass("androidx.preference.Preference") ?: return
         val row = type.getConstructor(Context::class.java).newInstance(context)
@@ -95,7 +122,7 @@ internal object SettingsBackground {
         row.call("setPersistent", false)
         row.call("setOrder", Int.MAX_VALUE - 1)
         row.call("setTitle", "Settings background")
-        row.call("setSummary", "Choose a photo or restore the original background")
+        row.call("setSummary", summary)
         row.call("setIntent", Intent().setClassName("com.backbar.crystal",
             "com.backbar.crystal.ui.display.SettingsPhotoActivity"))
         screen.call("addPreference", row)
