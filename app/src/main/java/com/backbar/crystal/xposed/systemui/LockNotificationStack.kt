@@ -197,7 +197,7 @@ internal object LockNotificationStack {
                     deck.drag(e.rawX - originX, e.rawY - originY, e.eventTime)
                     if (end) deck.finishPull(false, tapOnCard)
                 }
-                if (end) { clearGesture(); deck.gestureFinished() }
+                if (end) clearGesture()
                 return Dispatch.CONSUME
             }
             if (tracking == e.downTime) {
@@ -208,11 +208,9 @@ internal object LockNotificationStack {
                 if (decision == StackSwipe.Result.TAKE) return Dispatch.HANDOFF
                 if (end || decision == StackSwipe.Result.PASS) clearGesture()
             }
-            if (end) deck.gestureFinished()
             return Dispatch.PLATFORM
         }
         clearGesture()
-        deck.gestureFinished()
         if (!window.hasWindowFocus() || host.rootView !== window.rootView ||
             !deck.canInteract(host)) return Dispatch.PLATFORM
         deck.finishPull(true, false)
@@ -222,8 +220,9 @@ internal object LockNotificationStack {
         val y = e.rawY - location[1]
         val h = root.height.toFloat()
         val d = host.resources.displayMetrics.density
+        // A platform DOWN is not a layout change. Keep the deck attached through
+        // cancelled unlock swipes and let the existing keyguard hooks end it.
         if (!LockscreenGesturePolicy.middle(y, h, d) || e.pointerCount != 1) {
-            deck.releaseForGesture()
             return Dispatch.PLATFORM
         }
         trackingSlop = ViewConfiguration.get(host.context).scaledTouchSlop.toFloat()
@@ -252,7 +251,6 @@ internal object LockNotificationStack {
         if (event.actionMasked == MotionEvent.ACTION_UP) {
             deck.finishPull(false, false)
             clearGesture()
-            deck.gestureFinished()
         }
     }
 
@@ -263,6 +261,8 @@ internal object LockNotificationStack {
         private val effect = view.field("mBackgroundNormalEffect") as? View
         private val revealClip = Rect()
         private val readClip = Rect()
+        private var lastCut = 0
+        private var sampleTop = Float.NaN
         private var lastOpen = -1f
         private var lastTop = Float.NaN
         private var lastScale = Float.NaN
@@ -334,10 +334,17 @@ internal object LockNotificationStack {
             if (currentClip() != clip) view.clipBounds = clip
             // A host write alone should not re-record the wallpaper and rim.
             // Fully covered rear cards need no new background display list.
-            if (cut < height && (lastOpen != open || lastTop != next || lastScale != scale || lastIndex != index)) {
+            // Reuse render nodes between samples during a drag. Always
+            // refresh the final wallpaper alignment and newly revealed rows.
+            if (cut < height && (lastIndex != index || !painted || lastCut >= height ||
+                    kotlin.math.abs(sampleTop - next) >= 12f * view.resources.displayMetrics.density ||
+                    (arrival == 1f && (open == 0f || open == 1f) &&
+                        (sampleTop != next || lastOpen != open || lastScale != scale)))) {
+                sampleTop = next
                 background?.invalidate()
                 effect?.invalidate()
             }
+            lastCut = cut
             lastOpen = open
             lastTop = next
             lastScale = scale
@@ -379,7 +386,6 @@ internal object LockNotificationStack {
         private var revealUntil = 0L
         private var pendingPull: StackPull? = null
         fun isExpanded() = expanded
-        private var touching = false
         private val untouched = ArrayList<Row>()
         private var progress = 0f
         private var animation: ValueAnimator? = null
@@ -397,7 +403,7 @@ internal object LockNotificationStack {
             schedule(group)
         }
         private fun schedule(group: ViewGroup) {
-            if (scheduled || touching || rows.isNotEmpty() || !group.isShown) return
+            if (scheduled || rows.isNotEmpty() || !group.isShown) return
             scheduled = true
             group.postDelayed(settle, if (revealUntil > SystemClock.uptimeMillis()) 55L else 130L)
         }
@@ -445,9 +451,9 @@ internal object LockNotificationStack {
             row.height > 0 && row.top >= 0f && row.bottom <= group.height &&
                 row.safeTransform() && (row in rows || row.view.scaleX == 1f) && eligible(row.view)
 
-        private fun fold(group: ViewGroup, firstPair: Boolean = false) {
+        private fun fold(group: ViewGroup) {
             if (rows.isNotEmpty()) return
-            build(group, if (expanded) 1f else 0f, firstPair = firstPair)
+            build(group, if (expanded) 1f else 0f)
             if (rows.isNotEmpty() && revealUntil > SystemClock.uptimeMillis()) {
                 revealUntil = 0L
                 settleTo(true)
@@ -458,9 +464,8 @@ internal object LockNotificationStack {
             v.call("isPinned") == true || IosNotificationCards.headsUp(v) ||
             v.call("isHeadsUpAnimatingAway") == true
 
-        private fun build(group: ViewGroup, initial: Float, previousFront: Float = 0f,
-                          firstPair: Boolean = false): Boolean {
-            if (touching || !suitable(group)) return false
+        private fun build(group: ViewGroup, initial: Float, previousFront: Float = 0f): Boolean {
+            if (!suitable(group)) return false
             val all = ArrayList<Row>()
             val banners = ArrayList<Row>()
             val d = group.resources.displayMetrics.density
@@ -490,11 +495,10 @@ internal object LockNotificationStack {
 
             // Validate a complete replacement before releasing anything.
             // Retained native views never return to their old list positions.
-            val added = candidates.size - rows.size
-            val prepend = added > 0 && rows.isNotEmpty() && rows.indices.all { rows[it] === candidates[it + added] }
+            val retained = rows.any { it in candidates }
             val same = rows.size == candidates.size && rows.indices.all { rows[it] === candidates[it] }
-            val animate = (prepend || firstPair) && initial == 0f && !expanded && pull == null &&
-                animation == null && ValueAnimator.areAnimatorsEnabled()
+            val animate = StackContinuity.animate(rows.size, candidates.size, retained,
+                initial == 0f && !expanded && pull == null && animation == null && ValueAnimator.areAnimatorsEnabled())
             if (animate) candidates.forEach { it.capture() }
             if (!same || animate) stopArrival()
             for (row in rows) if (row !in candidates) row.restore()
@@ -549,6 +553,26 @@ internal object LockNotificationStack {
             return xy[1] - windowY
         }
 
+        private var shelf: View? = null
+        private var nativeShelfY = 0f
+        private var assignedShelfY = Float.NaN
+        private var shelfLimit = 0f
+
+        private fun releaseShelf() {
+            shelf?.let { if (it.translationY == assignedShelfY) it.translationY = nativeShelfY }
+            shelf = null
+            assignedShelfY = Float.NaN
+        }
+
+        private fun followShelf(bottom: Float, d: Float) {
+            val v = shelf ?: return
+            if (v.parent !== host.get() || !v.isShown) { releaseShelf(); return }
+            nativeShelfY = StackArrival.baseline(nativeShelfY, assignedShelfY, v.translationY)
+            val shift = StackContinuity.shift(bottom, v.top + nativeShelfY, v.height, shelfLimit, d)
+            assignedShelfY = nativeShelfY + shift
+            if (v.translationY != assignedShelfY) v.translationY = assignedShelfY
+        }
+
         private fun placement(group: ViewGroup, items: List<Row>, next: Float?): StackPlacement? {
             if (items.size < 2 || !group.getLocalVisibleRect(viewport)) return null
             anchorHostY = hostPosition(group)
@@ -557,8 +581,20 @@ internal object LockNotificationStack {
             val option = LockClearance.fingerprintOption()
             val limit = StackPlacement.clearance(anchorScreenHeight, d, clearance.sensorTop(group.rootView, option),
                 (option ?: scanner) && Build.MODEL.startsWith("SM-S911"))
-            return StackPlacement.fit(anchorScreenHeight, anchorHostY, minOf(group.height, viewport.bottom),
-                limit, items.first().top, items.first().height, items.last().bottom, items.size, next, d)
+            val icons = (group.field("mShelf") as? View)?.takeIf {
+                next == null && it.parent === group && it.isShown && it.height > 0 && it.translationY.isFinite()
+            }
+            if (icons !== shelf) releaseShelf()
+            val viewportEnd = minOf(group.height, viewport.bottom)
+            shelfLimit = minOf(viewportEnd, limit - anchorHostY).toFloat()
+            var reserve = 0
+            if (icons != null) {
+                nativeShelfY = StackArrival.baseline(nativeShelfY, assignedShelfY, icons.translationY)
+                reserve = StackContinuity.reserve(items.last().bottom, icons.top + nativeShelfY, icons.height, d)
+                if (reserve > 0) shelf = icons else releaseShelf()
+            }
+            return StackPlacement.fit(anchorScreenHeight, anchorHostY, viewportEnd - reserve,
+                limit - reserve, items.first().top, items.first().height, items.last().bottom, items.size, next, d)
         }
 
         private fun applyPlacement(p: StackPlacement) {
@@ -575,6 +611,7 @@ internal object LockNotificationStack {
                     anchor, row.top + openOffset, d, progress)
                 previousBottom = row.apply(i, y, progress, previousBottom, arrival)
             }
+            followShelf(previousBottom, d)
             hit.set(rows.minOf { it.view.left }, (rows.first().view.top + rows.first().y).toInt(),
                 rows.maxOf { it.view.right }, (rows.last().view.top + rows.last().y + rows.last().height).toInt())
             if (progress < 1f) HookReporter.stackSurfaceDrawn()
@@ -638,6 +675,8 @@ internal object LockNotificationStack {
                     it.view.parent !== group || !it.unchanged() || !eligible(it.view)
                 }) return false
             stopAnimation()
+            // Finish settling the arrival from the current pose while the
+            // gesture controls the open fraction.
             val d = group.resources.displayMetrics.density
             pendingPull = null
             pull = StackPull(progress, d, slop, anchor - rows.first().top - openOffset, downTime, openDownward = true)
@@ -702,21 +741,6 @@ internal object LockNotificationStack {
             next.start()
         }
 
-        fun releaseForGesture() {
-            revealUntil = 0L
-            pendingPull = null
-            touching = true
-            host.get()?.removeCallbacks(settle)
-            scheduled = false
-            restore()
-        }
-
-        fun gestureFinished() {
-            if (!touching) return
-            touching = false
-            host.get()?.let(::schedule)
-        }
-
         private fun restore() {
             pull = null
             stopAnimation()
@@ -726,6 +750,7 @@ internal object LockNotificationStack {
         // Do not cancel a user's pull or reset the spring when the list
         // changes. Restore and lay out the new set before the same frame.
         private fun releaseRows() {
+            releaseShelf()
             untouched.clear()
             stopArrival()
             changes.reset()
@@ -747,7 +772,6 @@ internal object LockNotificationStack {
                     revealUntil = 0L
                     pendingPull = null
                     if (rows.isNotEmpty()) restore()
-                    touching = false
                     expanded = false
                     return@guarded
                 }
@@ -758,9 +782,9 @@ internal object LockNotificationStack {
                     if (expanded && count < 2) expanded = false
                     // Retry unsettled layouts on the scheduled pass, not
                     // on every draw while the native list is being laid out.
-                    if (count >= 2 && !touching && (before != count || !scheduled)) {
+                    if (count >= 2 && (before != count || !scheduled)) {
                         if (scheduled) { group.removeCallbacks(settle); scheduled = false }
-                        fold(group, before == 1 && count == 2)
+                        fold(group)
                         if (rows.isEmpty()) schedule(group)
                     }
                     return@guarded
@@ -776,7 +800,7 @@ internal object LockNotificationStack {
                 val moved = anchorScreenHeight != group.rootView.height || anchorHostY != hostPosition(group)
                 var changed = count != before
                 var safe = true
-                var applyAgain = false
+                var applyAgain = shelf?.let { it.translationY != assignedShelfY || !it.isShown } == true
                 for (row in rows) {
                     val v = row.view
                     if (v.parent !== group || !visibleRow(v) || !v.isShown) {

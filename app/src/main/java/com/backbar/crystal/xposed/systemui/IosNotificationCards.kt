@@ -54,13 +54,29 @@ internal object IosNotificationCards {
             it.declaringClass == type && it.parameterTypes.contentEquals(arrayOf(Canvas::class.java))
         } ?: return 0
         method.intercept { chain ->
-            // The OEM draw must run exactly once, outside all module canvas state.
-            // It also sets the final drawable bounds, including Samsung insets.
-            val result = chain.proceed()
-            val view = chain.thisObject as? View ?: return@intercept result
-            val canvas = chain.args.firstOrNull() as? Canvas ?: return@intercept result
+            val view = chain.thisObject as? View ?: return@intercept chain.proceed()
+            val canvas = chain.args.firstOrNull() as? Canvas ?: return@intercept chain.proceed()
             if (Looper.myLooper() != Looper.getMainLooper() || !canvas.isHardwareAccelerated) {
-                return@intercept result
+                return@intercept chain.proceed()
+            }
+            // Reduce only the stock background ink, even if a live wallpaper
+            // has no texture. Never fade the parent, icons, text or controls.
+            val layer = Guard.run("$TAG.tint", -1) {
+                if (active() && GlassConfig.stackNotifications && view.width > 0 && view.height > 0 &&
+                    !view.isPressed && view.isShown && view.display?.displayId == 0) {
+                    val row = findRow(view, rowType)
+                    if (row != null && !row.isPressed && onLockScreen(row) &&
+                        !headsUp(row) && row.call("isPinned") != true &&
+                        row.call("isHeadsUpAnimatingAway") != true && row.call("isChildInGroup") != true &&
+                        row.call("isGroupExpanded") != true && row.field("mShowNoBackground") != true &&
+                        row.field("mExpandAnimationRunning") != true && row.call("isGroupExpansionChanging") != true)
+                        canvas.saveLayerAlpha(0f, 0f, view.width.toFloat(), view.height.toFloat(), 108)
+                    else -1
+                } else -1
+            }
+            // Run exactly once to preserve drawable bounds and native animation.
+            val result = try { chain.proceed() } finally {
+                if (layer >= 0) canvas.restoreToCount(layer)
             }
             Guard.run("$TAG.paint", Unit) {
                 // Remember stock rows too so enabling glass updates existing display lists.
@@ -143,7 +159,9 @@ internal object IosNotificationCards {
         if (!IosNotificationGeometry.eligible(alpha, locked, DozeTracker.isDozing, grouped, transient)) return
 
         val d = v.resources.displayMetrics.density
-        val radius = IosNotificationGeometry.radius(rect.width().toFloat(), rect.height().toFloat(), d)
+        val normal = IosNotificationGeometry.radius(rect.width().toFloat(), rect.height().toFloat(), d)
+        val radius = if (stacked) StackContinuity.radius(rect.width(), rect.height(),
+            v.field("mCornerRadii") as? FloatArray, minOf(40f * d, rect.height() * .5f)) else normal
         if (radius <= 0f) return
         val card = cards[v] ?: GlassNotificationCard().also { cards[v] = it }
         card.geometry(rect.left.toFloat(), rect.top.toFloat(), rect.width().toFloat(),
@@ -152,13 +170,14 @@ internal object IosNotificationCards {
         try {
             c.translate(card.bounds.left, card.bounds.top)
             if (!stacked) card.draw(c, alpha)
+            if (stacked) c.clipPath(card.path)
             if (locked || !lensFailed) drawOptics(c, v, card, locked, alpha, d)
-            if (stacked) card.crystal(c, alpha)
+            if (stacked) card.crystal(c, alpha, LockNotificationStack.tilt(row))
             if (firstMaterial) {
                 firstMaterial = false
                 HookEnv.log("$TAG: native background glass rendered")
             }
-            card.reflect(c, alpha, if (locked) LockNotificationStack.tilt(row) else 0f, locked)
+            if (!stacked) card.reflect(c, alpha, if (locked) LockNotificationStack.tilt(row) else 0f, locked)
         } finally {
             c.restoreToCount(save)
         }

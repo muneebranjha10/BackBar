@@ -24,6 +24,7 @@ internal class GlassNotificationCard {
     private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sweep = Matrix()
     private val crystal = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private var density = 0f
 
@@ -39,9 +40,14 @@ internal class GlassNotificationCard {
         fill.shader = LinearGradient(0f, 0f, 0f, height,
             intArrayOf(0x26FFFFFF, 0x0DFFFFFF, 0x05FFFFFF, 0x0A000000, 0x06FFFFFF, 0x24FFFFFF),
             floatArrayOf(0f, bevel / 6f, bevel, .54f, 1f - bevel, 1f), Shader.TileMode.CLAMP)
-        crystal.shader = LinearGradient(0f, 0f, width * .3f, height,
-            intArrayOf(0x45FFFFFF, 0x15FFFFFF, 0x0BFFFFFF, 0x39F6FFFF),
-            floatArrayOf(0f, .28f, .84f, 1f), Shader.TileMode.CLAMP)
+        crystal.shader = LinearGradient(0f, 0f, 0f, height,
+            intArrayOf(0x42FFFFFF, 0x14FFFFFF, 0x06FFFFFF, 0x08002244, 0x12DFFFFF, 0x37FFFFFF),
+            floatArrayOf(0f, bevel * .4f, bevel, .64f, 1f - bevel, 1f), Shader.TileMode.CLAMP)
+        // One clipped highlight fades out through the middle of the edge.
+        glint.strokeWidth = maxOf(2f, 1.15f * d)
+        glint.shader = LinearGradient(0f, 0f, width, height,
+            intArrayOf(0xA8FFFFFF.toInt(), 0x24FFFFFF, 0x00FFFFFF, 0x04FFFFFF, 0x72EDFFFF),
+            floatArrayOf(0f, .16f, .39f, .79f, 1f), Shader.TileMode.CLAMP)
         // Soft angled reflection remains available without the wallpaper lens.
         sheen.shader = LinearGradient(0f, 0f, width * .84f, height * .72f,
             intArrayOf(0x00FFFFFF, 0x29FFFFFF, 0x06FFFFFF, 0x00FFFFFF),
@@ -53,9 +59,15 @@ internal class GlassNotificationCard {
     }
 
     /** Consistent translucent fill even when the wallpaper texture is unavailable. */
-    fun crystal(c: Canvas, alpha: Int) {
+    fun crystal(c: Canvas, alpha: Int, tilt: Float = 0f) {
         crystal.alpha = alpha
         c.drawPath(path, crystal)
+        sweep.setTranslate(tilt.coerceIn(-.5f, .5f) * bounds.width() * .72f, 0f)
+        sheen.shader?.setLocalMatrix(sweep)
+        sheen.alpha = alpha / 2
+        c.drawPath(path, sheen)
+        glint.alpha = alpha
+        c.drawPath(path, glint)
     }
 
     fun draw(c: Canvas, alpha: Int) {
