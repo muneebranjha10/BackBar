@@ -13,7 +13,10 @@ class PinLayoutSpecTest {
         assertEquals(listOf(1126, 1386, 1646, 1906), List(4) { spec.y(it) })
         assertEquals(761, spec.dotsY)
         assertEquals(553, spec.promptY)
-        assertEquals(90f, spec.fontPixels, .1f)
+        assertEquals(88f, spec.fontPixels, .1f)
+        assertEquals(60f, spec.promptPixels, .1f)
+        assertEquals(42f, spec.emergencyPixels, .1f)
+        assertEquals(3.2f, spec.rimPixels, .01f)
     }
 
     @Test fun s23ScalesEachAxisToItsOwnReference() {
@@ -122,5 +125,25 @@ class PinLayoutSpecTest {
         val p = PinKeyFrames.sustain(PinKeyFrames.rest, 132f/1020f, false, true)
         assertEquals(p.lateral, PinReference.release(p, .001f, false).lateral, .00001f)
         assertEquals(p.shift, PinReference.release(p, .001f, false).shift, .00001f)
+    }
+
+    @Test fun subFramePressStillShowsAnAnimatedRelease() {
+        assertEquals(PinKeyFrames.Phase.RELEASE, PinKeyFrames.phase(false, false, false, pulse = true))
+        assertEquals(PinKeyFrames.Phase.PRESS, PinKeyFrames.phase(true, false, true, pulse = true))
+        assertEquals(PinKeyFrames.Phase.KEEP, PinKeyFrames.phase(false, true, true, pulse = true))
+        val peak = PinReference.release(PinKeyFrames.rest, 68f / PinKeyFrames.RELEASE_MS, false)
+        assertEquals(1.185f, peak.scale, .001f)
+        assertEquals(1f, peak.light, .001f)
+    }
+
+    @Test fun renderMetricsPreservePreviewProportions() {
+        for (w in listOf(720, 1080, 1440)) {
+            val h = (w * (2416f / 1080f)).toInt()
+            val spec = PinLayoutSpec.create(w, h, w/360f, h)!!
+            assertEquals(w * 88f/1080f, spec.fontPixels, .35f)
+            assertEquals(w * 60f/1080f, spec.promptPixels, .01f)
+            assertEquals(w * 42f/1080f, spec.emergencyPixels, .01f)
+            assertEquals(spec.diameter * 3.2f/203f, spec.rimPixels, .01f)
+        }
     }
 }

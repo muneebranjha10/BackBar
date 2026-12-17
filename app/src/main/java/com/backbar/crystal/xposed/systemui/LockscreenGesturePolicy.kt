@@ -30,7 +30,8 @@ internal class StackPull(
     private val density: Float,
     private val slop: Float,
     available: Float,
-    downTime: Long = -1L
+    downTime: Long = -1L,
+    private val openDownward: Boolean = false
 ) {
     private val travel = if (density.isFinite() && density > 0f && slop.isFinite() && slop >= 0f &&
         available.isFinite()) available.coerceIn(94f * density, 172f * density) else 0f
@@ -42,6 +43,7 @@ internal class StackPull(
     var moved = false
         private set
     private var sideways = false
+    private var reverseAxis = false
 
     fun move(dx: Float, dy: Float, time: Long): Float {
         if (!dx.isFinite() || !dy.isFinite() || !travel.isFinite() || travel <= 0f) {
@@ -51,11 +53,13 @@ internal class StackPull(
         if (!moved && maxOf(abs(dx), abs(dy)) > slop) {
             moved = true
             sideways = abs(dx) >= abs(dy)
+            reverseAxis = !sideways && openDownward && initial < .5f && dy > 0f
         }
         if (!moved || sideways) return initial
+        val delta = if (reverseAxis) -dy else dy
         val distance = when {
-            dy < -slop -> -dy - slop
-            dy > slop -> -dy + slop
+            delta < -slop -> -delta - slop
+            delta > slop -> -delta + slop
             else -> 0f
         }
         val dt = time - lastTime

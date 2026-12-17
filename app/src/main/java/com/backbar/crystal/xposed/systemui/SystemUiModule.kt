@@ -28,7 +28,8 @@ object SystemUiModule {
         "LockWallpaperTracker" to {
             LockWallpaperTracker.install {
                 LockscreenHomeIndicator.refresh()
-                if (GlassConfig.iosNotificationCenter) IosNotificationCards.onWallpaperChanged()
+                if (GlassConfig.iosNotificationCenter || GlassConfig.stackNotifications)
+                    IosNotificationCards.onWallpaperChanged()
             }
         },
         "WallpaperSurfaceSource" to WallpaperSurfaceSource::install,

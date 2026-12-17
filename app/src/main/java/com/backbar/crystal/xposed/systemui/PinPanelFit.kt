@@ -2,6 +2,8 @@ package com.backbar.crystal.xposed.systemui
 
 import android.annotation.SuppressLint
 import android.graphics.Rect
+import android.graphics.Typeface
+import android.widget.TextView
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -26,14 +28,14 @@ internal class PinPanelFit {
 
     private val slots = ArrayList<Slot>(28)
     private val digits = ArrayList<PinDigits>(10)
-    private val artwork = LinkedHashMap<View, Float>()
+    private val captions = ArrayList<PinTypeStyle>(2)
+    var previewTypeface = false
+        private set
     private var owner: ViewGroup? = null
     private var messageSlot: Slot? = null
     private var messageStart = 0
     private var messageEnd = 0
     private var layout: PinLayoutSpec? = null
-    private var iconParent: ViewGroup? = null
-    private var iconIds = intArrayOf()
     private var applied = false
     private var baseWidth = 0
     private var baseHeight = 0
@@ -47,9 +49,10 @@ internal class PinPanelFit {
     fun restore() {
         val panel = owner
         owner = null
-        for ((v, original) in artwork) runCatching { if (v.alpha == 0f) v.alpha = original }
-        artwork.clear()
-        iconParent = null
+        PinLockArtwork.clear()
+        for (label in captions) runCatching { label.restore() }
+        captions.clear()
+        previewTypeface = false
         for (label in digits) runCatching { label.restore() }
         digits.clear()
         if (applied) {
@@ -66,20 +69,6 @@ internal class PinPanelFit {
         slots.clear()
     }
 
-    // Only passive artwork in the lock-screen decoration container. Never
-    // change a biometric prompt, sensor surface, accessibility view or AOD.
-    private fun lockArtwork() {
-        val group = iconParent ?: return
-        for (id in iconIds) {
-            if (id == 0) continue
-            val v = group.findViewById<View>(id) ?: continue
-            if (v.parent !== group || !v.isShown || v.alpha <= 0f || v.isClickable ||
-                v.isLongClickable || v.isFocusable || v.isActivated || v.isAccessibilityFocused) continue
-            artwork[v] = v.alpha
-            v.alpha = 0f
-        }
-    }
-
     fun refresh(): Boolean {
         val panel = owner ?: return false
         val window = panel.rootView
@@ -93,7 +82,8 @@ internal class PinPanelFit {
         applied = true
         for (slot in slots) if (slot.view.visibility != View.GONE) slot.place(slot.target)
         for (d in digits) d.apply()
-        lockArtwork()
+        for (label in captions) label.apply()
+        PinLockArtwork.showPanel(panel)
         return true
     }
 
@@ -150,9 +140,6 @@ internal class PinPanelFit {
             abs(startX + grid.left + grid.width / 2 - w / 2) > w * .055f) return false
         val inputBottom = bodyY + input.bottom
         if (inputBottom > h || oldY + footer.bottom > inputBottom + 1) return false
-        val internalId = id("udfps_animation_view_internal")
-        iconParent = if (internalId != 0) window.findViewById<View>(internalId) as? ViewGroup else null
-        iconIds = intArrayOf(id("udfps_lockscreen_fp"), id("udfps_keyguard_fp_bg"))
         var limit = oldY + footer.top
         // Do not place buttons over a visible sensor target in this window.
         for (name in arrayOf("udfps_touch_overlay", "udfps_lockscreen_fp", "keyguard_fingerprint_icon")) {
@@ -203,6 +190,18 @@ internal class PinPanelFit {
         slot(footer, footer.left, footerY - startY, footer.width, footer.height)
         slot(grid, 0, plan.first - startY, wrapper.width, plan.bottom - plan.first)
 
+        val font = PinTypography.load(panel.context)
+        previewTypeface = font != null
+        val face = font ?: Typeface.create("sans-serif", Typeface.NORMAL)
+        // Keep all of Samsung's localized prompts. Never replace lockout
+        // instructions with a mock string. Respect enlarged system text.
+        if (panel.resources.configuration.fontScale <= 1.02f) {
+            val title = child("sec_bouncer_message_area") as? TextView
+            if (title != null && title.parent === message)
+                captions.add(PinTypeStyle(title, face, plan.promptPixels, plan.promptPixels / 75f))
+            if (emergency is TextView)
+                captions.add(PinTypeStyle(emergency, face, plan.emergencyPixels))
+        }
         val digitId = id("digit_text")
         val lettersId = id("klondike_text")
         val erase = child("delete_button") ?: return false
@@ -221,7 +220,7 @@ internal class PinPanelFit {
             for ((j,key) in numbers.withIndex()) {
                 val col = if (i == 3) 1 else j
                 val label = PinDigits.find(key as? ViewGroup ?: return false, digitId,
-                    lettersId, plan.fontPixels) ?: return false
+                    lettersId, plan.fontPixels, face) ?: return false
                 digits.add(label)
                 slot(key, plan.left(col) - startX, 0, d, d)
             }

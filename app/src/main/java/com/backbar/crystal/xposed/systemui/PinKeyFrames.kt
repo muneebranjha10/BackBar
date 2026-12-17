@@ -22,9 +22,9 @@ internal object PinKeyFrames {
 
     enum class Phase { ARRIVE, PRESS, RELEASE, KEEP }
 
-    fun phase(entering: Boolean, wasDown: Boolean, down: Boolean) = when {
+    fun phase(entering: Boolean, wasDown: Boolean, down: Boolean, pulse: Boolean = false) = when {
         down && !wasDown -> Phase.PRESS
-        !down && wasDown -> Phase.RELEASE
+        !down && (wasDown || pulse) -> Phase.RELEASE
         entering && !down -> Phase.ARRIVE
         else -> Phase.KEEP
     }

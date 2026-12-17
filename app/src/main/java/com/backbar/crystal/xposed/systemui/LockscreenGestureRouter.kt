@@ -26,17 +26,16 @@ internal object LockscreenGestureRouter {
     private const val ANIMATOR = "com.android.systemui.keyguard.animator.KeyguardTouchAnimator"
     private val currentPanel = ThreadLocal<Any>()
     private data class Start(val panel: WeakReference<Any>, val x: Float, val y: Float,
-        val top: Float, val height: Float, val density: Float, val slop: Float, val pointerId: Int,
-        var pulling: Boolean = false)
+        val top: Float, val height: Float, val density: Float, val slop: Float, val pointerId: Int)
     private val starts = WeakHashMap<Any, Start>()
     private var installed = false
 
-    fun active() = installed && GlassConfig.enabled &&
+    // With stacking enabled the shade-window listener owns the entire
+    // middle swipe, including the period before the first row is ready.
+    private fun active() = installed && GlassConfig.enabled && !LockNotificationStack.configured() &&
         ModulePrefs.boolean(PrefKeys.IOS_LOCKSCREEN_GESTURES, false) && !DozeTracker.isDozing
 
-    private fun abandon(owner: Any) {
-        if (starts.remove(owner)?.pulling == true) LockNotificationStack.finishMiddle(true)
-    }
+    private fun abandon(owner: Any) { starts.remove(owner) }
 
     fun install(): Int {
         val panelClass = HookEnv.findClass(PANEL) ?: return 0
@@ -96,45 +95,8 @@ internal object LockscreenGestureRouter {
                 }
                 MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN,
                 MotionEvent.ACTION_POINTER_UP -> abandon(owner)
-                MotionEvent.ACTION_MOVE -> {
-                    val start = starts[owner]
-                    if (start != null && start.panel.get() === panel && event.pointerCount == 1 &&
-                        event.getPointerId(0) == start.pointerId && owner.field("isMultiTouch") == false &&
-                        owner.field("isDraggingDownStarted") == false && owner.field("isUnlockExecuted") == false) {
-                        val dx = event.rawX - start.x
-                        val dy = event.rawY - start.y
-                        if (start.pulling) {
-                            LockNotificationStack.updateMiddle(dx, dy, event.eventTime)
-                            return@intercept true
-                        }
-                        if (kotlin.math.abs(dy) > maxOf(start.slop, kotlin.math.abs(dx))) {
-                            // Once the deck owns a vertical drag, don't also move
-                            // the lock screen. Finish Samsung's DOWN with CANCEL.
-                            if (LockNotificationStack.pullFromMiddle(dx, dy, event.eventTime,
-                                    start.slop, event.downTime)) {
-                                start.pulling = true
-                                return@intercept true
-                            }
-                        }
-                    }
-                }
                 MotionEvent.ACTION_UP -> {
                     val start = starts.remove(owner)
-                    if (start?.pulling == true) {
-                        val valid = start.panel.get() === panel && event.pointerCount == 1 &&
-                            event.getPointerId(0) == start.pointerId
-                        if (valid) LockNotificationStack.updateMiddle(event.rawX - start.x,
-                            event.rawY - start.y, event.eventTime)
-                        val cancel = MotionEvent.obtain(event)
-                        cancel.action = MotionEvent.ACTION_CANCEL
-                        try {
-                            chain.proceedWithArgs { it[0] = cancel }
-                        } finally {
-                            cancel.recycle()
-                            LockNotificationStack.finishMiddle(!valid)
-                        }
-                        return@intercept true
-                    }
                     if (start != null && start.panel.get() === panel && event.pointerCount == 1 &&
                         event.getPointerId(0) == start.pointerId && owner.field("isUnlockExecuted") == false &&
                         owner.field("isMultiTouch") == false && owner.field("isDraggingDownStarted") == false) {
@@ -147,14 +109,11 @@ internal object LockscreenGestureRouter {
                             try {
                                 chain.proceedWithArgs { it[0] = cancel }
                             } finally { cancel.recycle() }
-                            if (route == LockscreenGesturePolicy.Route.COLLAPSE)
-                                LockNotificationStack.collapse()
-                            if (route == LockscreenGesturePolicy.Route.NOTIFICATIONS &&
-                                !LockNotificationStack.reveal()) {
+                            if (route == LockscreenGesturePolicy.Route.NOTIFICATIONS && !LockNotificationStack.configured()) {
                                 val view = panel.field("mView") as? View
                                 view?.post {
                                     if (view.isAttachedToWindow && eligible(panel, owner) &&
-                                        !LockNotificationStack.reveal()) {
+                                        !LockNotificationStack.configured()) {
                                         try { showShade.invoke(panel) }
                                         catch (t: Throwable) { HookEnv.log("Locked shade transition failed", t) }
                                     }
@@ -176,8 +135,7 @@ internal object LockscreenGestureRouter {
     }
 
     private fun eligible(panel: Any, owner: Any): Boolean {
-        if (!GlassConfig.enabled || !ModulePrefs.boolean(PrefKeys.IOS_LOCKSCREEN_GESTURES, false) ||
-            DozeTracker.isDozing || PinKeyMotion.showingPanel() || panel.field("mBarState") != 1 ||
+        if (!active() || PinKeyMotion.showingPanel() || panel.field("mBarState") != 1 ||
             panel.field("mDozing") != false || panel.field("mBouncerShowing") != false ||
             panel.field("mIsLockStarOnTouchDown") != false) return false
         val state = panel.field("mKeyguardStateController") ?: return false

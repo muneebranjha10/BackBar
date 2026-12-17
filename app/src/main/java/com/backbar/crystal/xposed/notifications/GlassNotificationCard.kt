@@ -23,6 +23,7 @@ internal class GlassNotificationCard {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sweep = Matrix()
+    private val frost = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private var density = 0f
 
@@ -38,6 +39,9 @@ internal class GlassNotificationCard {
         fill.shader = LinearGradient(0f, 0f, 0f, height,
             intArrayOf(0x26FFFFFF, 0x0DFFFFFF, 0x05FFFFFF, 0x0A000000, 0x06FFFFFF, 0x24FFFFFF),
             floatArrayOf(0f, bevel / 6f, bevel, .54f, 1f - bevel, 1f), Shader.TileMode.CLAMP)
+        frost.shader = LinearGradient(0f, 0f, width * .3f, height,
+            intArrayOf(0x3AEBF4FF, 0x1BCDDBEF, 0x0E8494AA, 0x22EEF5FF),
+            floatArrayOf(0f, .28f, .84f, 1f), Shader.TileMode.CLAMP)
         // Soft angled reflection remains available without the wallpaper lens.
         sheen.shader = LinearGradient(0f, 0f, width * .84f, height * .72f,
             intArrayOf(0x00FFFFFF, 0x16FFFFFF, 0x05FFFFFF, 0x00FFFFFF),
@@ -46,6 +50,12 @@ internal class GlassNotificationCard {
         rim.shader = LinearGradient(0f, 0f, 0f, height,
             intArrayOf(0x55FFFFFF, 0x06FFFFFF, 0x06000000, 0x48FFFFFF),
             floatArrayOf(0f, .35f, .65f, 1f), Shader.TileMode.CLAMP)
+    }
+
+    /** Consistent translucent fill even when the wallpaper texture is unavailable. */
+    fun frost(c: Canvas, alpha: Int) {
+        frost.alpha = alpha
+        c.drawPath(path, frost)
     }
 
     fun draw(c: Canvas, alpha: Int) {

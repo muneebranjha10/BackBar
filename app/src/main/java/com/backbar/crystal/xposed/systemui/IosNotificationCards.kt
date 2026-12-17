@@ -41,7 +41,11 @@ internal object IosNotificationCards {
     private var firstLens = true
     private val frost = LockGlass()
 
-    private fun active() = GlassConfig.enabled && GlassConfig.iosNotificationCenter && !DozeTracker.isDozing
+    private fun active() = GlassConfig.enabled && !DozeTracker.isDozing &&
+        (GlassConfig.iosNotificationCenter || GlassConfig.stackNotifications)
+
+    private fun onLockScreen(row: View) =
+        row.field("mOnKeyguard") == true || row.parent.field("mStatusBarState") == 1
 
     fun install(): Int {
         val type = HookEnv.findClass(BG) ?: return 0
@@ -75,7 +79,8 @@ internal object IosNotificationCards {
         if (interpolation?.intercept { chain ->
             val row = chain.thisObject as? View
             if (row == null || !active() || Looper.myLooper() != Looper.getMainLooper() ||
-                !rowType.isInstance(row) || row.call("isPinned") == true || row.call("isHeadsUp") == true ||
+                !rowType.isInstance(row) || (!GlassConfig.iosNotificationCenter && !onLockScreen(row)) ||
+                row.call("isPinned") == true || row.call("isHeadsUp") == true ||
                 row.call("isChildInGroup") == true || row.call("isGroupExpanded") == true ||
                 chain.args.firstOrNull() == null) chain.proceed()
             else chain.proceedWithArgs { it[0] = spring }
@@ -104,7 +109,8 @@ internal object IosNotificationCards {
         if (!v.isAttachedToWindow || !v.isShown || v.display?.displayId != 0 || v.alpha <= 0f) return
         val row = findRow(v, rowType) ?: return
         if (row.alpha <= 0f || row.field("mDrawingAppearAnimation") == true) return
-        val locked = v.field("mOnKeyguard") == true || row.field("mOnKeyguard") == true
+        val locked = v.field("mOnKeyguard") == true || onLockScreen(row)
+        if (!locked && !GlassConfig.iosNotificationCenter) return
         if (locked) LockNotificationStack.observe(row)
         // Samsung sometimes composites two backgrounds for the same row.
         // Avoid doubling the tint and rim when the main layer already draws.
@@ -140,6 +146,7 @@ internal object IosNotificationCards {
         val save = c.save()
         try {
             c.translate(card.bounds.left, card.bounds.top)
+            if (locked && GlassConfig.stackNotifications) card.frost(c, alpha)
             card.draw(c, alpha)
             if (firstMaterial) {
                 firstMaterial = false

@@ -1,19 +1,7 @@
 package com.backbar.crystal.xposed.systemui
 
 import android.animation.ValueAnimator
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.ColorFilter
-import android.graphics.LinearGradient
-import android.graphics.Matrix
-import android.graphics.Paint
-import android.graphics.PixelFormat
-import android.graphics.RadialGradient
-import android.graphics.Rect
-import android.graphics.Shader
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -30,7 +18,6 @@ import com.backbar.crystal.xposed.hook.hookAllAfter
 import com.backbar.crystal.xposed.report.HookReporter
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
-import kotlin.math.roundToInt
 
 /**
  * Observe only keyguard view lifecycle and native pressed appearance. The
@@ -41,7 +28,6 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
     private const val KG = "com.android.keyguard."
     private const val SAMSUNG_PANEL = KG + "KeyguardSecPINView"
     private const val SAMSUNG_KEY = KG + "SecNumPadKey"
-    private const val RECOIL = "androidx.appcompat.graphics.drawable.SeslRecoilDrawable"
     private val roots = setOf(SAMSUNG_PANEL, KG + "KeyguardPINView")
     private val buttons = setOf(SAMSUNG_KEY, KG + "NumPadKey")
     private val known = WeakHashMap<ViewGroup, Boolean>()
@@ -118,6 +104,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 }
             }
         }
+        runCatching { PinLockArtwork.install() }
         HookReporter.pinSetting(GlassConfig.enabled && GlassConfig.pinKeyMotion)
         DozeTracker.addListener(::refresh)
         return count
@@ -296,7 +283,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             if (v.visibility != View.VISIBLE) return
             if (v.javaClass.name in buttons) {
                 // The normal and themed keys use the same Samsung key view.
-                // This overlay only decorates the outside edge of that view.
+                // Require real measured controls before assigning the new layout.
                 if (v.width > 0 && v.height > 0) {
                     keys.add(Key(v, top, optics, drop))
                 }
@@ -346,7 +333,11 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                         return@safe
                     }
                     layoutChanged = false
-                    HookReporter.pinLayout(if (fit.adjusted) "adjusted" else "reference")
+                    HookReporter.pinLayout(when {
+                        !fit.previewTypeface -> "font_fallback"
+                        fit.adjusted -> "adjusted"
+                        else -> "reference"
+                    })
                     nativeArrival = (root.field("mAppearAnimator") as? ValueAnimator)?.isStarted == true
                 } else if (layoutChanged && keys.isNotEmpty()) {
                     layoutChanged = false
@@ -376,7 +367,8 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         var topRow = false
         private var pose = PinKeyFrames.rest
         private var pressed = false
-        private var halo: Halo? = null
+        private var material: PinGlassKey? = null
+        private var original: Drawable? = null
         private var motion: Animation? = null
         private var lightAnimation: ValueAnimator? = null
 
@@ -386,27 +378,23 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 clear()
                 return
             }
-            val fresh = halo == null
-            val background = view.background
-            val glass = halo ?: Halo(view, background, optics, deleting)
-            val rect = background?.bounds
-            if (deleting && rect != null && !rect.isEmpty && rect.left >= 0 && rect.top >= 0 &&
-                rect.right <= view.width && rect.bottom <= view.height) glass.bounds = rect
-            else glass.setBounds(0, 0, view.width, view.height)
-            if (fresh) {
-                halo = glass
-                view.overlay.add(glass)
-                glass.invalidateSelf()
+            val previous = material
+            if (previous != null && !deleting && view.background !== previous) {
+                // Samsung changed style. Retire only our own visual state.
+                clear()
             }
-            // Samsung also drives its recoil via drawable state. Use only the
-            // presentation flag, with no touch listener or pointer coordinates.
-            // Keep the glass in place during the controller's rejection
-            // animation, even if it briefly disables the native keys.
+            val glass = material ?: PinGlassKey(view, optics, deleting).also {
+                material = it
+                original = view.background
+                if (deleting) view.overlay.add(it) else view.background = it
+            }
+            glass.setBounds(0, 0, view.width, view.height)
             val down = view.isEnabled && (view.isPressed ||
-                background?.state?.contains(android.R.attr.state_pressed) == true)
-            val phase = PinKeyFrames.phase(entering, pressed, down)
+                view.background?.state?.contains(android.R.attr.state_pressed) == true)
+            val pulse = glass.consumeFlash()
+            val phase = PinKeyFrames.phase(entering, pressed, down, pulse)
             if (phase == PinKeyFrames.Phase.KEEP) return
-            if (phase == PinKeyFrames.Phase.PRESS) drop.stop()
+            if (phase == PinKeyFrames.Phase.PRESS || pulse) drop.stop()
             pressed = down
             val arriving = phase == PinKeyFrames.Phase.ARRIVE
             val from = pose
@@ -421,15 +409,14 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 else if (down) PinKeyFrames.contact(from, true, t, true)
                 else PinReference.release(from, t, deleting)
 
-            // Drive the glass separately. An OEM animation can already own
-            // View.animation or replace it halfway through the entrance.
+            // Keep the glow responsive if a system animation owns this view.
             lightAnimation?.cancel()
             val native = view.animation?.takeIf { it !== motion && !it.hasEnded() }
             lightAnimation = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = length
                 interpolator = LinearInterpolator()
                 addUpdateListener {
-                    if (halo !== glass) return@addUpdateListener
+                    if (material !== glass) return@addUpdateListener
                     val frame = sample(it.animatedFraction)
                     pose = frame
                     glass.illuminate(frame.light)
@@ -460,81 +447,14 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             val own = motion
             motion = null
             if (own != null && view.animation === own) view.clearAnimation()
-            halo?.let { view.overlay.remove(it) }
-            halo = null
+            material?.let {
+                if (deleting) view.overlay.remove(it)
+                else if (view.background === it) view.background = original
+            }
+            material = null
+            original = null
             pose = PinKeyFrames.rest
             pressed = false
         }
-    }
-
-    /** Non-interactive glass highlight. Keep the OEM ripple and text underneath. */
-    private class Halo(private val owner: View, background: Drawable?,
-                       private val optics: LockGlass, private val deleting: Boolean) : Drawable() {
-        private val density = owner.resources.displayMetrics.density
-        private val sweep = Matrix()
-        private val samsung = background?.javaClass?.name == RECOIL
-        private val darkGlass = if (samsung && background is LayerDrawable && background.numberOfLayers > 0) {
-            // One UI swaps the base oval for dark glass on light wallpapers.
-            val fill = background.getDrawable(background.numberOfLayers - 1) as? GradientDrawable
-            val shade = fill?.color?.defaultColor
-            shade != null && Color.alpha(shade) != 0 && Color.luminance(shade) < .35f
-        } else false
-        private val surface = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = .95f * density
-        }
-        private var light = 0f
-        private var opacity = 255
-        private var reported = false
-        private var radius = 0f
-
-        override fun onBoundsChange(bounds: Rect) {
-            radius = PinKeyFrames.radius(bounds.width(), bounds.height(), rim.strokeWidth)
-            if (deleting) radius *= .72f
-            if (radius <= 0f) return
-            // Feather the center so the native label stays legible. Follow
-            // the existing circular edge rather than adding a smaller disc.
-            val hue = if (darkGlass) Color.BLACK else Color.WHITE
-            surface.shader = RadialGradient(bounds.exactCenterX(), bounds.exactCenterY(), radius,
-                intArrayOf((hue and 0xffffff) or 0x65_000000, (hue and 0xffffff) or 0xB0_000000.toInt(), hue),
-                floatArrayOf(0f, .46f, 1f), Shader.TileMode.CLAMP)
-            rim.shader = LinearGradient(bounds.left.toFloat(), bounds.top.toFloat(),
-                bounds.left + bounds.width() * .58f, bounds.bottom.toFloat(),
-                intArrayOf(0xCBFFFFFF.toInt(), 0x32FFFFFF, 0x12FFFFFF, 0x92FFFFFF.toInt()),
-                floatArrayOf(0f, .34f, .64f, 1f), Shader.TileMode.CLAMP)
-        }
-
-        fun illuminate(value: Float) {
-            if (light == value) return
-            light = value
-            invalidateSelf()
-        }
-
-        override fun draw(canvas: Canvas) {
-            if (radius < 8f * density) return
-            val cx = bounds.exactCenterX()
-            val cy = bounds.exactCenterY()
-            if (deleting && light <= 0f) return
-            if (!deleting) optics.key(canvas, owner, cx, cy, radius, light)
-            val base = if (deleting) 0f else if (samsung) .09f else .13f
-            val highlight = if (deleting) .36f else .68f
-            sweep.setRotate(light * 38f, cx, cy)
-            rim.shader?.setLocalMatrix(sweep)
-            surface.alpha = (opacity * (base + light * highlight)).roundToInt().coerceIn(0, 255)
-            rim.alpha = (opacity * (if (deleting) light * .62f else .69f + .30f * light))
-                .roundToInt().coerceIn(0, 255)
-            canvas.drawCircle(cx, cy, radius, surface)
-            canvas.drawCircle(cx, cy, radius, rim)
-            if (!reported && !deleting) {
-                reported = true
-                HookReporter.pinSurfaceDrawn()
-            }
-        }
-
-        override fun setAlpha(alpha: Int) { opacity = alpha.coerceIn(0, 255); invalidateSelf() }
-        override fun setColorFilter(filter: ColorFilter?) { surface.colorFilter = filter; invalidateSelf() }
-        @Deprecated("Deprecated in Android")
-        override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 }

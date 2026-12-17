@@ -9,7 +9,10 @@ internal class PinLayoutSpec private constructor(
 ) {
     val promptY = (height * .229f).roundToInt()
     val dotsY = (height * PinReference.DOT_LINE).roundToInt()
-    val fontPixels = minOf(width * .0833f, diameter * .446f)
+    val fontPixels = minOf(width * (88f / 1080f), diameter * (88f / 203f))
+    val promptPixels = width * (60f / 1080f)
+    val emergencyPixels = width * (42f / 1080f)
+    val rimPixels = diameter * (3.2f / 203f)
     val emergencyY = (height * .933f).roundToInt()
     val adjusted = lift != 0 || compression != 0 || diameter != (width * .1875f).roundToInt()
     fun x(col: Int) = (width * (col + 1) * .25f).roundToInt()
