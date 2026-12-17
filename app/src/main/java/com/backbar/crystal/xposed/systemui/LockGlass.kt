@@ -53,13 +53,13 @@ internal class LockGlass {
             canvas.translate(cx - r, cy - r)
             shape.rewind()
             shape.addCircle(r, r, r, Path.Direction.CW)
-            card(canvas, shape, frame, x, y, size, size, key.resources.displayMetrics.density, 190)
+            // PIN interior is a luminous opaque material; only the bevel samples wallpaper.
             val optics = lens ?: BackdropV2Lens().also { lens = it }
             // The continuous mode has its own curved signed-distance mask.
             optics.draw(canvas, shape, frame, x, y, size, size, radii,
-                r * (.46f + .08f * light), r * (.26f + .05f * light),
-                continuousEdge = true, fast = true, opacity = .98f - .10f * light,
-                dispersionOverride = .48f, clearCover = true)
+                r * (.18f + .035f * light), r * (.095f + .02f * light),
+                continuousEdge = true, fast = true, opacity = .34f + .08f * light,
+                dispersionOverride = .28f, clearCover = true)
         } catch (_: Throwable) {
             unavailable = true
             release()
