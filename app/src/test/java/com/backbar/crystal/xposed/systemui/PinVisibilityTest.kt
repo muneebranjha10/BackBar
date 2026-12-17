@@ -61,6 +61,22 @@ class PinVisibilityTest {
         assertEquals(1950, PinLegibility.footerTop(old, 150, 2100, 1895, 2340, false))
     }
 
+    @Test fun nativeFingerprintOptionRestoresReferenceWhenServiceIsUnavailable() {
+        val noFingerprint = PinLegibility.fingerprintForLayout(null, false, null)
+        assertEquals(false, noFingerprint)
+        assertEquals(false, PinLegibility.fingerprintForLayout(false, true, false))
+        assertEquals(true, PinLegibility.fingerprintForLayout(true, true, false))
+        assertNull(PinLegibility.fingerprintForLayout(null, null, false))
+        assertNull(PinLegibility.fingerprintForLayout(null, null, null))
+        assertEquals(true, PinLegibility.fingerprintForLayout(null, null, true))
+        val reserve = PinLegibility.reserveFingerprint(true, noFingerprint)
+        val footer = PinLegibility.footerTop(1820, 150, 2340, 1895, 2340, reserve)
+        val layout = PinLayoutSpec.create(1080, 2340, 3f,
+            PinLegibility.limit("SM-S911B", reserve, 2340, footer))!!
+        assertEquals(0, layout.lift)
+        assertEquals(listOf(1090, 1342, 1594, 1846), List(4) { layout.y(it) })
+    }
+
     @Test fun preserveUpperArtworkAndLargeOrUnmeasuredSurfaces() {
         assertTrue(PinLegibility.lowerIcon(1850, 152, 2340))
         assertFalse(PinLegibility.lowerIcon(130, 152, 2340))
