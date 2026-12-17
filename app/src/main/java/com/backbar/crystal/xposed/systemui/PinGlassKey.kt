@@ -57,13 +57,13 @@ internal class PinGlassKey(
             intArrayOf(0xFF39434F.toInt(), 0xFF404B57.toInt(), 0xFF53616F.toInt(), 0xFF81909E.toInt(), 0xFF566675.toInt()),
             floatArrayOf(0f, .58f, .84f, .966f, 1f), Shader.TileMode.CLAMP)
         halo.shader = RadialGradient(x, y, radius,
-            intArrayOf(0x00FFFFFF, 0x00FFFFFF, 0x12E8F5FF, 0x68F5FAFF, 0x10FFFFFF),
+            intArrayOf(0x00FFFFFF, 0x00FFFFFF, 0x07FFFFFF, 0x22FFFFFF, 0x04FFFFFF),
             floatArrayOf(0f, .55f, .78f, .94f, 1f), Shader.TileMode.CLAMP)
         sheen.shader = LinearGradient(x-radius*.55f, y-radius, x+radius*.48f, y+radius,
-            intArrayOf(0x64FFFFFF, 0x18E9F3FF, 0x00FFFFFF, 0x09C2E1FF, 0x43FFFFFF),
+            intArrayOf(0x20FFFFFF, 0x08FFFFFF, 0x00FFFFFF, 0x04FFFFFF, 0x18FFFFFF),
             floatArrayOf(0f, .17f, .38f, .78f, 1f), Shader.TileMode.CLAMP)
         rim.shader = LinearGradient(x-radius, y-radius*.92f, x+radius*.24f, y+radius*1.08f,
-            intArrayOf(0x48FFFFFF, 0xE4FFFFFF.toInt(), 0x36FFFFFF, 0x11FFFFFF, 0xB8FFFFFF.toInt()),
+            intArrayOf(0x55FFFFFF, 0x89FFFFFF.toInt(), 0x46FFFFFF, 0x35FFFFFF, 0x72FFFFFF),
             floatArrayOf(0f, .14f, .35f, .68f, 1f), Shader.TileMode.CLAMP)
         light.color = 0xFFFFFDF5.toInt()
     }
@@ -79,11 +79,12 @@ internal class PinGlassKey(
         val cx = bounds.exactCenterX()
         val cy = bounds.exactCenterY()
         if (!deleting) {
-            // Cover wallpaper detail in the center. Only the narrow optical rim
-            // samples the wallpaper; a cached gradient provides glow even without it.
-            body.alpha = opacity
-            canvas.drawCircle(cx, cy, radius, body)
-            if (opacity == 255) optics.key(canvas, owner, cx, cy, radius, glow)
+            // Use the fixed material only as fallback when the wallpaper
+            // cannot be sampled. A valid blurred texture supplies the actual key color.
+            if (opacity != 255 || !optics.key(canvas, owner, cx, cy, radius, glow)) {
+                body.alpha = opacity
+                canvas.drawCircle(cx, cy, radius, body)
+            }
             halo.alpha = (opacity * (.64f + .36f * glow)).roundToInt()
             canvas.drawCircle(cx, cy, radius, halo)
             sweep.setTranslate(glow * radius * .34f, -glow * radius * .12f)
