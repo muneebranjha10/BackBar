@@ -18,6 +18,16 @@ internal object PinLegibility {
     fun reserveFingerprint(hasHardware: Boolean, enrolled: Boolean?): Boolean =
         hasHardware && enrolled != false
 
+    /** Move the complete footer downward only within its measured native parent.
+     * Do not reserve the old footer location after relocating it. */
+    fun footerTop(original: Int, height: Int, parentBottom: Int, emergencyCenter: Int?,
+                  screenHeight: Int, reserveSensor: Boolean): Int {
+        if (reserveSensor || emergencyCenter == null || height <= 0 ||
+            screenHeight <= 0 || original < 0 || parentBottom - height < original) return original
+        val requested = original + (screenHeight * .933f).roundToInt() - emergencyCenter
+        return requested.coerceIn(original, parentBottom - height)
+    }
+
     /** The base S23 may expose only the external sensor window. Reserve
      * its lower band, even if no sensor target can be measured in System UI. */
     fun limit(model: String, hasScanner: Boolean, height: Int, available: Int): Int {
