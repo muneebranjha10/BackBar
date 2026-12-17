@@ -35,6 +35,20 @@ class PinVisibilityTest {
         assertEquals(2110, PinLegibility.limit("another device", true, 2340, 2110))
     }
 
+    @Test fun enrollmentControlsReferencePlacementWithoutDroppingUnknownSensorSafety() {
+        assertFalse(PinLegibility.reserveFingerprint(false, null))
+        assertFalse(PinLegibility.reserveFingerprint(true, false))
+        assertTrue(PinLegibility.reserveFingerprint(true, true))
+        assertTrue(PinLegibility.reserveFingerprint(true, null))
+        val lower = PinLegibility.limit("SM-S911B", PinLegibility.reserveFingerprint(true, false), 2340, 2110)
+        val upper = PinLegibility.limit("SM-S911B", PinLegibility.reserveFingerprint(true, true), 2340, 2110)
+        val reference = PinLayoutSpec.create(1080, 2340, 3f, lower)!!
+        val reserved = PinLayoutSpec.create(1080, 2340, 3f, upper)!!
+        assertEquals(1846, reference.y(3))
+        assertTrue(reference.y(3) > reserved.y(3))
+        assertTrue(reserved.bottom < upper)
+    }
+
     @Test fun preserveUpperArtworkAndLargeOrUnmeasuredSurfaces() {
         assertTrue(PinLegibility.lowerIcon(1850, 152, 2340))
         assertFalse(PinLegibility.lowerIcon(130, 152, 2340))
