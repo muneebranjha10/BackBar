@@ -252,6 +252,17 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SEARCH_BARS), enabled,
                 { viewModel.onToggle(GlassToggle.SEARCH_BARS, it) }, onOpenStatus)
         }
+        item(key = "eclipse_charging") {
+            val root = androidx.compose.ui.platform.LocalView.current.rootView
+            RootedMenuRow("Eclipse charging",
+                "Plug in on the portrait lock screen for a six-second animation with sound. Tap here to watch the original demo.",
+                R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.CHARGING_RIPPLE), enabled,
+                { viewModel.onToggle(GlassToggle.CHARGING_RIPPLE, it) }) {
+                if (root !is android.view.ViewGroup || !com.backbar.crystal.charging.EclipseView.preview(root)) {
+                    Toast.makeText(context,"Preview requires a portrait display",Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
         item(key = "assistant_light") {
             val root = androidx.compose.ui.platform.LocalView.current.rootView
             RootedMenuRow("Assistant edge light",

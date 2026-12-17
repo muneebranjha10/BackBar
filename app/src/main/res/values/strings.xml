@@ -228,8 +228,8 @@
     <string name="mod_unlock_ripple">Water ripple</string>
     <string name="mod_unlock_ripple_summary">Ripple when you unlock</string>
     <string name="page_unlock_ripple_title">Water ripple</string>
-    <string name="option_charging_ripple">Charging ripple</string>
-    <string name="option_charging_ripple_summary">Ripple when you plug in</string>
+    <string name="option_charging_ripple">Eclipse charging</string>
+    <string name="option_charging_ripple_summary">Eclipse animation with sound on the lock screen</string>
     <string name="section_animation">Animation</string>
     <string name="level_ripple_duration">Duration</string>
     <string name="level_ripple_strength">Refraction</string>
