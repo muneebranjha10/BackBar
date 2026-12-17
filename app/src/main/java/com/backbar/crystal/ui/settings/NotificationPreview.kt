@@ -23,10 +23,8 @@ import androidx.compose.ui.unit.sp
 import com.backbar.crystal.R
 import kotlinx.coroutines.*
 
-private const val CHANNEL = "liquidbar.preview.v1"
 private const val TITLE = "S23_hype"
 private const val BODY = "hi s23_hype here"
-private const val BASE = 23160
 private const val REPLY = "preview.reply"
 private const val READ = "preview.read"
 
@@ -49,14 +47,14 @@ private fun avatar(context: Context): Bitmap {
 class PreviewReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getIntExtra("previewId", -1)
-        if (id !in BASE..(BASE+2) || intent.action !in listOf(REPLY, READ)) return
+        if (PreviewSurface.entries.none { it.owns(id) } || intent.action !in listOf(REPLY, READ)) return
         context.getSystemService(NotificationManager::class.java)?.cancel(id)
         Toast.makeText(context, if (intent.action == REPLY) "Preview only · Nothing sent"
             else "Preview marked as read", Toast.LENGTH_SHORT).show()
     }
 }
 
-private fun example(context: Context, photo: Bitmap, index: Int, id: Int): Notification {
+private fun example(context: Context, channel: String, photo: Bitmap, index: Int, id: Int): Notification {
     fun action(name: String, label: String): Notification.Action {
         val reply = name == REPLY
         val intent = Intent(context, PreviewReceiver::class.java).setAction(name).putExtra("previewId",id)
@@ -73,7 +71,7 @@ private fun example(context: Context, photo: Bitmap, index: Int, id: Int): Notif
     val sender = Person.Builder().setName(TITLE).setIcon(Icon.createWithBitmap(photo)).build()
     val messages = Notification.MessagingStyle(Person.Builder().setName("You").build())
         .addMessage(body, System.currentTimeMillis(), sender)
-    return Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_section_notifications)
+    return Notification.Builder(context, channel).setSmallIcon(R.drawable.ic_section_notifications)
         .setCategory(Notification.CATEGORY_MESSAGE).setContentTitle(TITLE).setContentText(body)
         .setLargeIcon(photo).setStyle(messages).setTimeoutAfter(90_000L)
         .setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE)
@@ -86,10 +84,11 @@ private fun example(context: Context, photo: Bitmap, index: Int, id: Int): Notif
 
 @Composable
 @SuppressLint("MissingPermission")
-internal fun PreviewButtons() {
+internal fun PreviewButtons(surface: PreviewSurface = PreviewSurface.BANNER) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var count by remember { mutableIntStateOf(1) }
+    val stack = surface == PreviewSurface.STACK
+    var count by remember(surface) { mutableIntStateOf(surface.initialCount) }
     var busy by remember { mutableStateOf(false) }
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     fun runDemo() {
@@ -99,32 +98,33 @@ internal fun PreviewButtons() {
         scope.launch {
             try {
                 val manager = context.getSystemService(NotificationManager::class.java) ?: return@launch
-                manager.createNotificationChannel(NotificationChannel(CHANNEL, "Notification previews",
-                    NotificationManager.IMPORTANCE_HIGH))
-                if (!manager.areNotificationsEnabled() ||
-                    manager.getNotificationChannel(CHANNEL).importance < NotificationManager.IMPORTANCE_HIGH) {
-                    toast("Allow pop-ups for Notification previews")
-                    context.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                        .putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName)
-                        .putExtra(Settings.EXTRA_CHANNEL_ID,CHANNEL))
+                val channel = surface.channel
+                manager.createNotificationChannel(NotificationChannel(channel,
+                    if (stack) "Lock screen stack previews" else "Notification previews",
+                    if (stack) NotificationManager.IMPORTANCE_DEFAULT else NotificationManager.IMPORTANCE_HIGH))
+                val appEnabled = manager.areNotificationsEnabled()
+                val importance = manager.getNotificationChannel(channel)?.importance
+                if (!PreviewSurface.allowed(appEnabled, importance)) {
+                    toast("Allow LiquidBar notifications to test this preview")
+                    val settings = if (appEnabled) Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID,channel) else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    context.startActivity(settings.putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName))
                     return@launch
                 }
                 val picture = withContext(Dispatchers.IO) { avatar(context) }
-                for (i in 0..2) manager.cancel(BASE+i)
-                delay(220)
-                repeat(n) { index ->
-                    val id = BASE+index%3
-                    val sample = example(context, picture, if (n == 1) 0 else index+1, id)
-                    manager.notify(id,sample)
-                    if (index+1 < n) delay(235)
-                }
+                surface.deliver(n, post = { id, index ->
+                    manager.notify(id, example(context, channel, picture, if (n == 1) 0 else index+1, id))
+                }, pause = { delay(235) }, remove = { id -> manager.cancel(id) })
+                if (stack) toast("Preview posted. Lock your phone to see the cards.")
+                else if (importance != null && importance < NotificationManager.IMPORTANCE_HIGH)
+                    toast("Preview posted without a pop-up: the channel is quiet.")
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { toast("Preview unavailable. Check notification settings.") }
             finally { busy = false }
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) runDemo() else toast("Allow LiquidBar notifications to test pop-ups")
+        if (it) runDemo() else toast("Allow LiquidBar notifications to test the preview")
     }
     fun start(n: Int) {
         count = n
@@ -132,10 +132,13 @@ internal fun PreviewButtons() {
             runDemo() else permission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
     Text("S23_hype  ·  hi s23_hype here", color = Color.White, fontSize = 14.sp)
-    Text("Local test only. Replies stay on this device. Burst updates three cards 12 times in total.",
+    Text(if (stack) "Posts two local test cards for 90 seconds. Lock your phone with detailed notifications enabled."
+        else "Local test only. Replies stay on this device. Burst updates three cards 12 times in total.",
         color = Color(0xFFB8C2D7), fontSize = 12.sp)
     Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        TextButton(enabled = !busy, onClick = { start(1) }, modifier = Modifier.weight(1f)) { Text("Preview") }
+        TextButton(enabled = !busy, onClick = { start(surface.initialCount) }, modifier = Modifier.weight(1f)) {
+            Text(if (stack) "Preview 2 cards" else "Preview")
+        }
         TextButton(enabled = !busy, onClick = { start(12) }, modifier = Modifier.weight(1f)) { Text("Burst ×12") }
     }
 }

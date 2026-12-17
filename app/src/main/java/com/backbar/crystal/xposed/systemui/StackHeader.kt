@@ -2,12 +2,10 @@ package com.backbar.crystal.xposed.systemui
 
 import android.graphics.*
 import android.graphics.drawable.Drawable
-import android.view.View
 import android.view.ViewGroup
-import java.lang.ref.WeakReference
 
 /** Decorative heading in the same coordinate space as the card deck. */
-internal class StackHeader(group: ViewGroup, private val samsungClock: () -> View?) : Drawable() {
+internal class StackHeader(group: ViewGroup) : Drawable() {
     private val d = group.resources.displayMetrics.density
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 23f * d * group.resources.configuration.fontScale.coerceIn(.9f, 1.28f)
@@ -20,27 +18,8 @@ internal class StackHeader(group: ViewGroup, private val samsungClock: () -> Vie
     }
     private var opacity = 0f
     private var attached = false
-    private var clock = WeakReference(samsungClock() ?: listOf("keyguard_clock_container", "keyguard_clock_switch",
-        "lockscreen_clock_view", "keyguard_clock_view").firstNotNullOfOrNull { name ->
-        val id = PinPanelFit.systemId(group, name)
-        if (id == 0) null else group.rootView.findViewById<View>(id)
-    })
-    private var assigned = 1f
-    private fun scale(f: Float) {
-        val v = clock.get()?.takeIf { it.isAttachedToWindow } ?: run {
-            if (f == 0f) return
-            val current = samsungClock() ?: return
-            clock = WeakReference(current)
-            assigned = 1f
-            current
-        }
-        if (v.scaleX != assigned || v.scaleY != assigned || v.height <= 0 ||
-            v.height > v.rootView.height*.52f) return
-        assigned = 1f - .31f*f
-        if (v.scaleX != assigned) { v.scaleX = assigned; v.scaleY = assigned }
-    }
+    // The header owns only its overlay. One UI owns all date, clock and widget layers.
     fun update(group: ViewGroup, hit: Rect, progress: Float) {
-        scale(progress)
         val top = hit.top - (52*d).toInt()
         val alpha = ((progress-.18f)/.82f).coerceIn(0f, 1f)
         if (alpha == 0f || top < 0 || hit.width() < 180*d) {
@@ -60,7 +39,6 @@ internal class StackHeader(group: ViewGroup, private val samsungClock: () -> Vie
     }
     fun reset(group: ViewGroup?) {
         if (group != null) hide(group)
-        scale(0f)
     }
     override fun draw(c: Canvas) {
         val x = bounds.right - 23*d

@@ -58,14 +58,34 @@ internal object LockNotificationStack {
 
     // Let SystemUI present overflowing, grouped or icon-only notifications.
     // Keep the platform keyguard, authorization and user-switch checks intact.
-    private fun showList(group: ViewGroup): Boolean {
+    private fun lockedShade(group: ViewGroup, open: Boolean): Boolean {
         val owner = controller.get() ?: return false
         val view = owner.field("mView") as? View ?: return false
         if (!enabled() || view.rootView !== group.rootView || !group.hasWindowFocus() ||
             owner.field("mBarState") != 1 || owner.field("mBouncerShowing") == true ||
             PinKeyMotion.showingPanel() || group.field("mQsExpanded") == true) return false
         val method = owner.javaClass.findMethod("goToLockedShade") { it.parameterCount == 0 } ?: return false
-        return runCatching { method.invoke(owner); true }.getOrDefault(false)
+        return !open || runCatching { method.invoke(owner); true }.getOrDefault(false)
+    }
+
+    private fun showList(group: ViewGroup) = lockedShade(group, open = true)
+
+    // One UI builds do not all expose mStatusBarState on the list. Trust
+    // the panel only for its own window; never infer keyguard from a missing
+    // field or use another window's cached state.
+    private fun keyguardHost(group: ViewGroup): Boolean {
+        val hostState = (group.field("mStatusBarState") as? Number)?.toInt()
+        return StackHostState.isKeyguard(hostState) {
+            val owner = controller.get()
+            val view = owner.field("mView") as? View
+            if (view == null || view.rootView !== group.rootView) null
+            else (owner.field("mBarState") as? Number)?.toInt() ?: panelState
+        }
+    }
+
+    internal fun inKeyguardHost(row: View): Boolean {
+        val group = row.parent as? ViewGroup ?: return false
+        return parentType?.isInstance(group) == true && keyguardHost(group)
     }
 
     fun install(): Int {
@@ -129,8 +149,10 @@ internal object LockNotificationStack {
         }
         return 1 + layoutHooks + bouncerHooks + panel.hookAllAfter("onBarStateChanged") { chain, _ ->
             val state = (chain.args.firstOrNull() as? Number)?.toInt() ?: return@hookAllAfter
-            if (Looper.myLooper() == Looper.getMainLooper() && panelState != state) {
-                controller = WeakReference(chain.thisObject)
+            if (Looper.myLooper() != Looper.getMainLooper()) return@hookAllAfter
+            val newOwner = controller.get() !== chain.thisObject
+            controller = WeakReference(chain.thisObject)
+            if (newOwner || panelState != state) {
                 LockClearance.observe(chain.thisObject)
                 panelState = state
                 guarded(Unit) {
@@ -227,9 +249,12 @@ internal object LockNotificationStack {
                     StackSwipe.Result.PASS else StackSwipe.decide(e.rawX - originX, e.rawY - originY,
                         trackingSlop, e.eventTime - e.downTime, ViewConfiguration.getLongPressTimeout(),
                         deck.isExpanded() && !deck.canOpenList(host), e.pointerCount)
-                if (decision == StackSwipe.Result.TAKE && deck.canTake(host, e.rawY-originY))
-                    return Dispatch.HANDOFF
-                if (end || decision == StackSwipe.Result.PASS) clearGesture()
+                if (decision == StackSwipe.Result.TAKE) {
+                    if (deck.canTake(host, e.rawY-originY)) return Dispatch.HANDOFF
+                    // No deck and no verified native target: leave this entire
+                    // gesture with Samsung instead of cancelling it later.
+                    clearGesture()
+                } else if (end || decision == StackSwipe.Result.PASS) clearGesture()
             }
             return Dispatch.PLATFORM
         }
@@ -283,6 +308,7 @@ internal object LockNotificationStack {
     }
 
     fun tilt(row: View): Float = session?.tilt(row) ?: 0f
+    fun inMotion(row: View): Boolean = session?.movingRow(row) == true
 
     private class Row(val view: View) {
         private val background = view.field("mBackgroundNormal") as? View
@@ -291,6 +317,7 @@ internal object LockNotificationStack {
         private val readClip = Rect()
         private var lastCut = 0
         private var sampleTop = Float.NaN
+        private var lastMotion = false
         private var lastOpen = -1f
         private var lastTop = Float.NaN
         private var lastScale = Float.NaN
@@ -347,7 +374,7 @@ internal object LockNotificationStack {
             startScale = if (painted) scale else 1f
         }
 
-        fun apply(index: Int, target: Float, open: Float, previousBottom: Float, arrival: Float): Float {
+        fun apply(index: Int, target: Float, open: Float, previousBottom: Float, arrival: Float, moving: Boolean): Float {
             val next = StackArrival.mix(startTop, target, arrival)
             y = next - view.top
             scale = StackArrival.mix(startScale, StackGeometry.scale(index, open), arrival)
@@ -360,18 +387,17 @@ internal object LockNotificationStack {
             if (view.translationY != y) view.translationY = y
             if (view.scaleX != scale) view.scaleX = scale
             if (currentClip() != clip) view.clipBounds = clip
-            // A host write alone should not re-record the wallpaper and rim.
-            // Fully covered rear cards need no new background display list.
-            // Reuse render nodes between samples during a drag. Always
-            // refresh the final wallpaper alignment and newly revealed rows.
-            if (cut < height && (lastIndex != index || !painted || lastCut >= height ||
-                    kotlin.math.abs(sampleTop - next) >= 12f * view.resources.displayMetrics.density ||
-                    (arrival == 1f && (open == 0f || open == 1f) &&
-                        (sampleTop != next || lastOpen != open || lastScale != scale)))) {
+            // In motion, the glass lets the actual wallpaper show through.
+            // Reuse that display list instead of stepping a stale bitmap under
+            // text every 12dp. Refresh the refracted texture at the final pose.
+            if (StackMaterial.refresh(cut < height, !painted || cut < height && lastCut >= height ||
+                    lastIndex != index, moving, lastMotion,
+                    sampleTop != next || lastOpen != open || lastScale != scale)) {
                 sampleTop = next
                 background?.invalidate()
                 effect?.invalidate()
             }
+            lastMotion = moving
             lastCut = cut
             lastOpen = open
             lastTop = next
@@ -410,10 +436,7 @@ internal object LockNotificationStack {
         private var anchorScreenHeight = 0
         private var nextRowTop: Float? = null
         private val accessibility = group.context.getSystemService(AccessibilityManager::class.java)
-        private val header = StackHeader(group) {
-            (controller.get().field("mKeyguardStatusBase").field("mClockContainer") as? View)
-                ?.takeIf { it.rootView === host.get()?.rootView }
-        }
+        private val header = StackHeader(group)
         fun closeAt(x: Float, y: Float): Boolean {
             val group = host.get() ?: return false
             if (!expanded) return false
@@ -424,11 +447,16 @@ internal object LockNotificationStack {
             expanded = false
             settleTo(false)
         }
-        fun canOpenList(group: ViewGroup) = controller.get() != null &&
-            (group.field("mOwnScrollY") as? Int ?: 0) == 0 && group.field("mIsBeingDragged") != true
+        fun canOpenList(group: ViewGroup) =
+            (group.field("mOwnScrollY") as? Int ?: 0) == 0 && group.field("mIsBeingDragged") != true &&
+                lockedShade(group, open = false)
         fun canTake(group: ViewGroup, dy: Float): Boolean {
             if (expanded && (group.field("mOwnScrollY") as? Int ?: 0) > 0) return false
-            return rows.isNotEmpty() || (!expanded && dy < 0f && controller.get() != null)
+            // A card can finish measuring between DOWN and the first MOVE,
+            // after the last pre-draw tried to fold it. Recheck once before
+            // cancelling the platform gesture, not on every unowned MOVE.
+            if (!expanded && rows.isEmpty() && visibleRows(group) >= 2) fold(group)
+            return rows.isNotEmpty() || (!expanded && dy < 0f && canOpenList(group))
         }
         private var expanded = false
         private var revealUntil = 0L
@@ -471,7 +499,7 @@ internal object LockNotificationStack {
             group.isAttachedToWindow && group.hasWindowFocus() && group.isShown &&
                 group.windowVisibility == View.VISIBLE && !PinKeyMotion.showingPanel() &&
                 group.display?.displayId == 0 && group.rootView.height > group.rootView.width &&
-                (group.field("mStatusBarState") ?: panelState) == 1 &&
+                keyguardHost(group) &&
                 group.field("mPulsing") != true && group.field("mQsExpanded") != true &&
                 accessibility?.isTouchExplorationEnabled != true
 
@@ -481,10 +509,10 @@ internal object LockNotificationStack {
                 (group.field("mSwipeHelper").field("mIsSwiping") ?: group.field("mSwipingInProgress")) != true &&
                 group.field("mIsInsetAnimationRunning") != true
 
+        // build, beginPull and onPreDraw have already verified suitable(group)
+        // for these native children. Requiring a second, row-private keyguard
+        // flag here dropped every card on panel-state-only One UI builds.
         private fun eligible(v: View) =
-            (v.field("mOnKeyguard") == true || v.field("mBackgroundNormal").field("mOnKeyguard") == true ||
-                v.field("mBackgroundNormalEffect").field("mOnKeyguard") == true ||
-                v.parent.field("mStatusBarState") == 1) &&
             v.alpha > .01f &&
             v.width > 0 && v.height > 0 && (expanded || !v.isPressed) && abs(v.translationX) < 1f && v.scaleY == 1f &&
             v.field("mDrawingAppearAnimation") != true && v.field("mExpandAnimationRunning") != true &&
@@ -655,13 +683,23 @@ internal object LockNotificationStack {
             openOffset = p.offset
         }
 
+        private var lastLayoutProgress = Float.NaN
+        private var lastLayoutArrival = Float.NaN
+        private var lastLayoutMotion = false
+        private fun materialMoving() = arriving != null || animation != null || pull?.moved == true
+        fun movingRow(row: View) = materialMoving() && rows.any { it.view === row }
+
         private fun layout(group: ViewGroup) {
+            val moving = materialMoving()
+            lastLayoutProgress = progress
+            lastLayoutArrival = arrival
+            lastLayoutMotion = moving
             val d = group.resources.displayMetrics.density
             var previousBottom = 0f
             for ((i, row) in rows.withIndex()) {
                 val y = StackGeometry.top(i, rows.first().height.toFloat(), row.height.toFloat(),
                     anchor, row.top + openOffset, d, progress)
-                previousBottom = row.apply(i, y, progress, previousBottom, arrival)
+                previousBottom = row.apply(i, y, progress, previousBottom, arrival, moving)
             }
             followShelf(previousBottom, d)
             hit.set(rows.minOf { it.view.left }, (rows.first().view.top + rows.first().y).toInt(),
@@ -747,8 +785,11 @@ internal object LockNotificationStack {
                 pendingPull?.move(dx, dy, time)
                 return
             }
-            progress = current.move(dx, dy, time)
-            host.get()?.postInvalidateOnAnimation()
+            val next = current.move(dx, dy, time)
+            if (progress != next || materialMoving() != lastLayoutMotion) {
+                progress = next
+                host.get()?.postInvalidateOnAnimation()
+            }
         }
 
         fun finishPull(cancelled: Boolean, tap: Boolean) {
@@ -926,7 +967,8 @@ internal object LockNotificationStack {
                     anchor = foldedBottom - rows.first().height -
                         StackGeometry.depth(rows.lastIndex) * StackGeometry.STEP_DP * d
                 }
-                if (moved || animation != null || arriving != null || pull != null || applyAgain || changed)
+                if (moved || applyAgain || changed || progress != lastLayoutProgress ||
+                    arrival != lastLayoutArrival || materialMoving() != lastLayoutMotion)
                     layout(group)
             }
             return true

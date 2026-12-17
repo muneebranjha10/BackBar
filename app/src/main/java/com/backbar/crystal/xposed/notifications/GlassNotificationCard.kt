@@ -64,7 +64,7 @@ internal class GlassNotificationCard {
         c.drawPath(path, crystal)
         sweep.setTranslate(tilt.coerceIn(-.5f, .5f) * bounds.width() * .72f, 0f)
         sheen.shader?.setLocalMatrix(sweep)
-        sheen.alpha = alpha / 2
+        sheen.alpha = alpha * 2 / 3
         c.drawPath(path, sheen)
         glint.alpha = alpha
         c.drawPath(path, glint)

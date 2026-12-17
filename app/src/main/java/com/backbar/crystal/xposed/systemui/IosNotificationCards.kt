@@ -45,7 +45,8 @@ internal object IosNotificationCards {
         (GlassConfig.iosNotificationCenter || GlassConfig.stackNotifications)
 
     private fun onLockScreen(row: View) =
-        row.field("mOnKeyguard") == true || row.parent.field("mStatusBarState") == 1
+        row.field("mOnKeyguard") == true || row.parent.field("mStatusBarState") == 1 ||
+            LockNotificationStack.inKeyguardHost(row)
 
     fun install(): Int {
         val type = HookEnv.findClass(BG) ?: return 0
@@ -80,7 +81,12 @@ internal object IosNotificationCards {
                         row.call("isHeadsUpAnimatingAway") != true && row.call("isChildInGroup") != true &&
                         row.call("isGroupExpanded") != true && row.field("mShowNoBackground") != true &&
                         row.field("mExpandAnimationRunning") != true && row.call("isGroupExpansionChanging") != true)
-                        canvas.saveLayerAlpha(0f, 0f, view.width.toFloat(), view.height.toFloat(), 108)
+                        if (duplicateEffect(view, row)) {
+                            // Run the OEM callback once for its state/bounds, but
+                            // don't lay a second dark fill over the primary glass.
+                            canvas.save().also { canvas.clipRect(0, 0, 0, 0) }
+                        } else canvas.saveLayerAlpha(0f, 0f, view.width.toFloat(),
+                            view.height.toFloat(), StackMaterial.STOCK_INK)
                     else -1
                 } else -1
             }
@@ -135,6 +141,15 @@ internal object IosNotificationCards {
     internal fun headsUp(row: View): Boolean =
         (row.call("isHeadsUpState") ?: row.field("mIsHeadsUp") ?: row.call("isHeadsUp")) == true
 
+    private fun duplicateEffect(v: View, row: View): Boolean {
+        if (v !== row.field("mBackgroundNormalEffect")) return false
+        val main = row.field("mBackgroundNormal") as? View ?: return false
+        return main !== v && main.parent === v.parent && main.isShown && main.alpha >= .99f &&
+            main.width == v.width && main.height == v.height &&
+            (main.field("mDrawableAlpha") as? Number)?.toInt() != 0 &&
+            (main.field("mBackground") as? Drawable)?.bounds?.isEmpty == false
+    }
+
     private fun draw(v: View, c: Canvas, rowType: Class<*>) {
         if (!v.isAttachedToWindow || !v.isShown || v.display?.displayId != 0 || v.alpha <= 0f) return
         val row = findRow(v, rowType) ?: return
@@ -148,13 +163,7 @@ internal object IosNotificationCards {
         if (locked) LockNotificationStack.observe(row)
         // Samsung sometimes composites two backgrounds for the same row.
         // Avoid doubling the tint and rim when the main layer already draws.
-        if (locked && v === row.field("mBackgroundNormalEffect")) {
-            val main = row.field("mBackgroundNormal") as? View
-            if (main != null && main !== v && main.isShown && main.alpha >= .99f &&
-                main.width > 0 && main.height > 0 &&
-                (main.field("mDrawableAlpha") as? Number)?.toInt() != 0 &&
-                (main.field("mBackground") as? Drawable)?.bounds?.isEmpty == false) return
-        }
+        if (locked && duplicateEffect(v, row)) return
         val stock = v.field("mBackground") as? Drawable ?: return
         val rect = stock.bounds
         if (!IosNotificationGeometry.visibleBounds(rect.left, rect.top, rect.right, rect.bottom,
@@ -184,7 +193,10 @@ internal object IosNotificationCards {
             c.translate(card.bounds.left, card.bounds.top)
             if (!stacked) card.draw(c, alpha)
             if (stacked) c.clipPath(card.path)
-            if (locked || !lensFailed) drawOptics(c, v, card, locked, alpha, d)
+            // While dragging, let the real live wallpaper transmit through
+            // the card rather than replaying a spatially stale snapshot.
+            if ((!stacked || !LockNotificationStack.inMotion(row)) && (locked || !lensFailed))
+                drawOptics(c, v, card, locked, alpha, d)
             if (stacked) card.crystal(c, alpha, LockNotificationStack.tilt(row))
             if (firstMaterial) {
                 firstMaterial = false

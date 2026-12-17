@@ -220,6 +220,11 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS), enabled,
                 { viewModel.onToggle(GlassToggle.STACK_NOTIFICATIONS, it) })
         }
+        if (enabled && state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS)) item(key = "stack_preview") {
+            GlassContainer(Panel, Modifier.fillMaxWidth(), exportForControls = false) {
+                Column(Modifier.padding(16.dp)) { PreviewButtons(PreviewSurface.STACK) }
+            }
+        }
         item(key = "fluid_unlock") {
             RootedMenuRow("Fluid unlock animation", "Home icon fly-in after native unlock · One UI Home scope required",
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FLUID_UNLOCK), enabled,
