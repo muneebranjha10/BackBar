@@ -49,6 +49,18 @@ class PinVisibilityTest {
         assertTrue(reserved.bottom < upper)
     }
 
+    @Test fun noFingerprintUsesRelocatedFooterInsteadOfOldRaisedFooter() {
+        val old = 1820
+        val lower = PinLegibility.footerTop(old, 150, 2340, 1895, 2340, false)
+        assertEquals(2108, lower)
+        val plan = PinLayoutSpec.create(1080, 2340, 3f, lower)!!
+        assertEquals(listOf(1090, 1342, 1594, 1846), List(4) { plan.y(it) })
+        assertEquals(0, plan.lift)
+        assertEquals(old, PinLegibility.footerTop(old, 150, 2340, 1895, 2340, true))
+        assertEquals(old, PinLegibility.footerTop(old, 150, 2340, null, 2340, false))
+        assertEquals(1950, PinLegibility.footerTop(old, 150, 2100, 1895, 2340, false))
+    }
+
     @Test fun preserveUpperArtworkAndLargeOrUnmeasuredSurfaces() {
         assertTrue(PinLegibility.lowerIcon(1850, 152, 2340))
         assertFalse(PinLegibility.lowerIcon(130, 152, 2340))
