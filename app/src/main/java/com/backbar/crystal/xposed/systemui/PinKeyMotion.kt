@@ -31,6 +31,10 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
     private val roots = setOf(SAMSUNG_PANEL, KG + "KeyguardPINView")
     private val buttons = setOf(SAMSUNG_KEY, KG + "NumPadKey")
     private val known = WeakHashMap<ViewGroup, Boolean>()
+    // Only the actual native PIN controller's monitor is used. Weak references
+    // prevent retaining an obsolete bouncer across user/window changes.
+    private val fingerprintMonitors = WeakHashMap<ViewGroup, WeakReference<Any>>()
+    fun fingerprintMonitor(panel: ViewGroup): Any? = fingerprintMonitors[panel]?.get()
     // Window visibility may change after the Samsung callbacks. Watch layout
     // only for the lifetime of the attached panel, with no polling while idle.
     private class LayoutWatch(root: ViewGroup) : ViewTreeObserver.OnGlobalLayoutListener {
@@ -64,6 +68,28 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 count += type.hookAllAfter(method) { chain, _ ->
                     val v = chain.thisObject as? ViewGroup ?: return@hookAllAfter
                     if (v.javaClass.name in roots) safe { observe(v, method == "startAppearAnimation") }
+                }
+            }
+        }
+        // The supplied Samsung firmware exposes mKeyguardUpdateMonitor on
+        // KeyguardInputViewController and its native PIN controller subclasses.
+        // Observe lifecycle only: never change biometric/authentication state.
+        for (controller in listOf("KeyguardInputViewController", "KeyguardPinBasedInputViewController",
+                "KeyguardSecPinBasedInputViewController")) {
+            val type = HookEnv.findClass(KG + controller) ?: continue
+            for (method in listOf("onViewAttached", "onResume")) {
+                count += type.hookAllAfter(method) { chain, _ ->
+                    safe {
+                        val panel = chain.thisObject.field("mView") as? ViewGroup ?: return@safe
+                        if (panel.javaClass.name !in roots) return@safe
+                        val monitor = chain.thisObject.field("mKeyguardUpdateMonitor") ?: return@safe
+                        val previous = fingerprintMonitors[panel]?.get()
+                        fingerprintMonitors[panel] = WeakReference(monitor)
+                        if (session?.root === panel && (previous !== monitor || method == "onResume")) {
+                            session?.rescan = true
+                            panel.postInvalidateOnAnimation()
+                        }
+                    }
                 }
             }
         }
