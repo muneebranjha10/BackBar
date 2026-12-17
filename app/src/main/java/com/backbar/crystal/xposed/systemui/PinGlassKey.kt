@@ -22,6 +22,7 @@ internal class PinGlassKey(
     private val sweep = Matrix()
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
     private val light = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private var glow = 0f
@@ -53,8 +54,11 @@ internal class PinGlassKey(
         val x = bounds.exactCenterX()
         val y = bounds.exactCenterY()
         body.shader = RadialGradient(x, y, radius,
-            intArrayOf(0x80091220.toInt(), 0x760A1321, 0x391C2A3B, 0x51E8F5FF, 0x54081323),
+            intArrayOf(0xFF39434F.toInt(), 0xFF404B57.toInt(), 0xFF53616F.toInt(), 0xFF81909E.toInt(), 0xFF566675.toInt()),
             floatArrayOf(0f, .58f, .84f, .966f, 1f), Shader.TileMode.CLAMP)
+        halo.shader = RadialGradient(x, y, radius,
+            intArrayOf(0x00FFFFFF, 0x00FFFFFF, 0x12E8F5FF, 0x68F5FAFF, 0x10FFFFFF),
+            floatArrayOf(0f, .55f, .78f, .94f, 1f), Shader.TileMode.CLAMP)
         sheen.shader = LinearGradient(x-radius*.55f, y-radius, x+radius*.48f, y+radius,
             intArrayOf(0x64FFFFFF, 0x18E9F3FF, 0x00FFFFFF, 0x09C2E1FF, 0x43FFFFFF),
             floatArrayOf(0f, .17f, .38f, .78f, 1f), Shader.TileMode.CLAMP)
@@ -75,18 +79,20 @@ internal class PinGlassKey(
         val cx = bounds.exactCenterX()
         val cy = bounds.exactCenterY()
         if (!deleting) {
-            val refracted = optics.key(canvas, owner, cx, cy, radius, glow)
-            // Keep the original contrast fallback when wallpaper optics are unavailable.
-            // With a valid lens, uncover the refracted colors rather than painting a dark disk.
-            body.alpha = if (refracted) (opacity * .42f).roundToInt() else opacity
+            // Cover wallpaper detail in the center. Only the narrow optical rim
+            // samples the wallpaper; a cached gradient provides glow even without it.
+            body.alpha = opacity
             canvas.drawCircle(cx, cy, radius, body)
+            if (opacity == 255) optics.key(canvas, owner, cx, cy, radius, glow)
+            halo.alpha = (opacity * (.64f + .36f * glow)).roundToInt()
+            canvas.drawCircle(cx, cy, radius, halo)
             sweep.setTranslate(glow * radius * .34f, -glow * radius * .12f)
             sheen.shader?.setLocalMatrix(sweep)
             sheen.alpha = opacity
             canvas.drawCircle(cx, cy, radius, sheen)
         }
         if (glow > 0f) {
-            light.alpha = (opacity * glow * (if (deleting) 66f else 126f) / 255f).roundToInt()
+            light.alpha = (opacity * glow * (if (deleting) 66f else 90f) / 255f).roundToInt()
             canvas.drawCircle(cx, cy, radius, light)
         }
         sweep.setTranslate(glow * radius * .17f, 0f)
