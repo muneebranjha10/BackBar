@@ -162,7 +162,8 @@ internal class PinPanelFit {
         val hardware = panel.context.packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
         // Only query enrollment for the active user; an inaccessible or ambiguous
         // state keeps the old conservative sensor reservation. Never inspect credentials.
-        val scanner = PinLegibility.reserveFingerprint(hardware, if (hardware) enrolled(panel) else false)
+        val enrolled = if (hardware) enrolled(panel) else false
+        val scanner = PinLegibility.reserveFingerprint(hardware, enrolled)
         val emergency = child("emergency_call_button")
         val originalFooter = oldY + footer.top
         val emergencyCenter = if (emergency != null && emergency.isShown && position(emergency))
@@ -174,7 +175,9 @@ internal class PinPanelFit {
         for (name in arrayOf("udfps_touch_overlay", "udfps_lockscreen_fp", "keyguard_fingerprint_icon", "device_entry_icon_view")) {
             // The generic entry icon may be a lock/face icon, not a fingerprint.
             // Explicit, visible fingerprint targets always retain their exclusion.
-            if (name == "device_entry_icon_view" && !scanner) continue
+            // A confirmed no-fingerprint state cannot have a usable fingerprint
+            // target. Samsung may leave an old icon/overlay measured after removal.
+            if (!scanner) continue
             val token = id(name)
             if (token == 0) continue
             val sensor = window.findViewById<View>(token) ?: continue
@@ -271,16 +274,27 @@ internal class PinPanelFit {
 
     @Suppress("DEPRECATION")
     @SuppressLint("MissingPermission")
-    private fun enrolled(panel: View): Boolean? = runCatching {
+    private fun enrolled(panel: ViewGroup): Boolean? = runCatching {
         val context = panel.context
-        val user = context.call("getUserId") as? Int ?: return@runCatching null
-        val active = ActivityManager::class.java.callStatic("getCurrentUser") as? Int
+        val monitor = PinKeyMotion.fingerprintMonitor(panel)
+        val active = (runCatching { ActivityManager::class.java.callStatic("getCurrentUser") }.getOrNull() as? Int)
+            ?: (runCatching { monitor?.call("getCurrentUser") }.getOrNull() as? Int)
             ?: return@runCatching null
-        if (user != active || context.checkSelfPermission(android.Manifest.permission.USE_FINGERPRINT)
-            != PackageManager.PERMISSION_GRANTED) return@runCatching null
-        val service = context.getSystemService("fingerprint") ?: return@runCatching null
-        (runCatching { service.call("hasEnrolledFingerprints", active) }.getOrNull() as? Boolean)
-            ?: (service.call("hasEnrolledFingerprints") as? Boolean)
+        if (active < 0) return@runCatching null
+        val monitorUser = runCatching { monitor?.call("getCurrentUser") }.getOrNull() as? Int
+        val currentMonitor = monitor?.takeIf { monitorUser == null || monitorUser == active }
+        // Samsung's explicit lock-screen fingerprint option is not the same as
+        // temporary lockout or a stopped fingerprint listener.
+        val option = runCatching { currentMonitor?.call("isFingerprintOptionEnabled") }.getOrNull() as? Boolean
+        val possible = runCatching { currentMonitor?.call("isUnlockWithFingerprintPossible", active) }.getOrNull() as? Boolean
+        val service = runCatching { context.getSystemService("fingerprint") }.getOrNull()
+        // The explicit-user overload does not require the SystemUI context to
+        // represent the foreground user. Service permission errors remain unknown.
+        val direct = runCatching { service?.call("hasEnrolledFingerprints", active) }.getOrNull() as? Boolean
+        val contextUser = runCatching { context.call("getUserId") }.getOrNull() as? Int
+        val fallback = if (direct == null && contextUser == active)
+            runCatching { service?.call("hasEnrolledFingerprints") }.getOrNull() as? Boolean else null
+        PinLegibility.fingerprintForLayout(direct ?: fallback, option, possible)
     }.getOrNull()
 
     companion object {
