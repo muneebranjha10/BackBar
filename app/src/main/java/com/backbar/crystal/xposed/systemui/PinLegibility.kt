@@ -14,6 +14,10 @@ internal object PinLegibility {
         screenHeight > 0 && iconHeight in 1..(screenHeight / 4) &&
             center > screenHeight * .55f && center <= screenHeight
 
+    // Unknown enrollment is conservative: never reclaim a possibly occupied sensor area.
+    fun reserveFingerprint(hasHardware: Boolean, enrolled: Boolean?): Boolean =
+        hasHardware && enrolled != false
+
     /** The base S23 may expose only the external sensor window. Reserve
      * its lower band, even if no sensor target can be measured in System UI. */
     fun limit(model: String, hasScanner: Boolean, height: Int, available: Int): Int {
