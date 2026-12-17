@@ -14,6 +14,17 @@ internal object PinLegibility {
         screenHeight > 0 && iconHeight in 1..(screenHeight / 4) &&
             center > screenHeight * .55f && center <= screenHeight
 
+    // A disabled Samsung lock-screen option or confirmed empty enrollment
+    // restores the lower reference layout. A transient inability to unlock is
+    // not sufficient to override a known enrolled fingerprint.
+    fun fingerprintForLayout(enrolled: Boolean?, optionEnabled: Boolean?, possible: Boolean?): Boolean? =
+        when {
+            enrolled == false || optionEnabled == false -> false
+            enrolled == true || possible == true -> true
+            optionEnabled == true -> true
+            else -> null
+        }
+
     // Unknown enrollment is conservative: never reclaim a possibly occupied sensor area.
     fun reserveFingerprint(hasHardware: Boolean, enrolled: Boolean?): Boolean =
         hasHardware && enrolled != false
