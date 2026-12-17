@@ -2,7 +2,6 @@ package com.backbar.crystal.xposed.systemui
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager
-import android.hardware.fingerprint.FingerprintManager
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.callStatic
 import android.content.pm.PackageManager
@@ -275,7 +274,7 @@ internal class PinPanelFit {
             ?: return@runCatching null
         if (user != active || context.checkSelfPermission(android.Manifest.permission.USE_FINGERPRINT)
             != PackageManager.PERMISSION_GRANTED) return@runCatching null
-        context.getSystemService(FingerprintManager::class.java)?.hasEnrolledFingerprints()
+        context.getSystemService("fingerprint")?.call("hasEnrolledFingerprints") as? Boolean
     }.getOrNull()
 
     companion object {
