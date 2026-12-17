@@ -25,8 +25,11 @@ for future updates. The existing local Gradle configuration reads
 
 - Settings background: pick a photo from the supported Settings dashboard.
   Scroll the toolbar, open a supported subsection, return and clear the photo.
-  Look for flat bands at the top, bottom and sides; rows, search and dialogs
-  should keep their normal interaction.
+  Use a bright or patterned image so a black gap is distinguishable from
+  the photo. Watch the narrow left/right gutters and the outside of the
+  rounded groups while scrolling. Rows, search, scrollbars, the keyboard
+  and dialogs should remain native and usable; system bars/cutouts are
+  not part of the app-owned wallpaper repair.
 - Charging: plug in while locked (screen on and separately from screen off).
   The effect should appear once over the real wallpaper, leave the outer area
   visible, and stop on disconnect, screen-off or a lock-screen touch. No

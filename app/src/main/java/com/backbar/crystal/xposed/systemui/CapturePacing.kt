@@ -91,19 +91,25 @@ object CapturePacing {
         } catch (throwable: Throwable) {
             HookEnv.log("Power save watch failed", throwable)
         }
-        try {
-            val power = context.getSystemService(PowerManager::class.java) ?: return
-            thermalSupported = !power.getThermalHeadroom(HEADROOM_SECONDS).isNaN()
-            if (thermalSupported) {
-                power.addThermalStatusListener(context.mainExecutor, thermalListener)
-                thermalHot = power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE
-            } else {
-                context.registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { onBattery(it) }
-            }
-            apply()
-        } catch (throwable: Throwable) {
-            HookEnv.log("Thermal watch failed", throwable)
-        }
+        thermalSupported = ThermalWatchFallback.attach(
+            status = {
+                val power = context.getSystemService(PowerManager::class.java)
+                if (power == null || !power.getThermalHeadroom(HEADROOM_SECONDS).isFinite()) false
+                else {
+                    thermalHot = power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE
+                    power.addThermalStatusListener(context.mainExecutor, thermalListener)
+                    true
+                }
+            },
+            battery = {
+                runCatching {
+                    context.registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                        ?.let(::onBattery)
+                }.onFailure { HookEnv.log("Battery temperature watch unavailable", it) }
+            },
+            failed = { HookEnv.log("Thermal status watch unavailable; using battery temperature", it) }
+        )
+        apply()
     }
 
     private fun apply() {

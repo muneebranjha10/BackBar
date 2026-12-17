@@ -7,6 +7,9 @@ import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.widget.ImageView
+import android.widget.TextView
+import android.widget.ProgressBar
 import com.backbar.crystal.xposed.hook.call
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
@@ -38,6 +41,9 @@ internal class SettingsPhotoSurface(group: ViewGroup, val image: Bitmap) :
     private val themedRows = WeakHashMap<View, Boolean>()
     private val scrims = WeakHashMap<View, MutableMap<String,Layer>>()
     private val headers = WeakHashMap<View, Boolean>()
+    private val protectedPeers = WeakHashMap<View, Boolean>()
+    private val rowParts = WeakHashMap<View, List<WeakReference<View>>>()
+    private var marginPhoto: DashboardMarginDrawable? = null
     private var rediscover = true
     private val layoutListener = ViewTreeObserver.OnGlobalLayoutListener { rediscover = true }
     private val filter = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -109,7 +115,13 @@ internal class SettingsPhotoSurface(group: ViewGroup, val image: Bitmap) :
 
     private fun release() {
         ready = false
-        window.get()?.let { if (owners[it]?.get() === this) owners.remove(it) }
+        window.get()?.let { root ->
+            marginPhoto?.let { root.overlay.remove(it) }
+            if (owners[root]?.get() === this) owners.remove(root)
+        }
+        marginPhoto = null
+        protectedPeers.clear()
+        rowParts.clear()
         window.clear()
         for (view in scrims.keys.toList()) runCatching { restoreScrims(view) }
         headers.clear()
@@ -185,10 +197,16 @@ internal class SettingsPhotoSurface(group: ViewGroup, val image: Bitmap) :
     }
 
     private fun discover(v: View, depth: Int) {
-        if (depth > 6 || v === host.get() || !v.isShown) return
+        if (v === host.get() || !v.isShown) return
+        if (depth > 6) { protectedPeers[v] = true; return }
         val name = v.javaClass.simpleName
         if (name.contains("RecyclerView") || name.contains("ListView") ||
-            name.contains("Search") || name.contains("Dialog")) return
+            name.contains("Search") || name.contains("Dialog") || name.contains("Sheet") ||
+            name.contains("Popup") || name.endsWith("ComposeView")) {
+            protectedPeers[v] = true
+            return
+        }
+        if (control(v)) protectedPeers[v] = true
         val crop = layout ?: return
         val bar = name.endsWith("Toolbar") || name.endsWith("AppBarLayout") ||
             name.endsWith("CollapsingToolbarLayout") || name.endsWith("ActionBarContainer")
@@ -226,7 +244,11 @@ internal class SettingsPhotoSurface(group: ViewGroup, val image: Bitmap) :
         }
         updateLayout(root,list)
         val previousHeaders = if (rediscover) headers.keys.toList() else emptyList()
-        if (rediscover) headers.clear()
+        if (rediscover) {
+            headers.clear()
+            protectedPeers.clear()
+            rowParts.clear()
+        }
         wallpaper(root)
         var node: View = list
         var backed = false
@@ -264,6 +286,73 @@ internal class SettingsPhotoSurface(group: ViewGroup, val image: Bitmap) :
     private fun joined(a: View?, b: View?) = a != null && b != null && row(a) && row(b) &&
         PhotoSection.joined(b.top - a.bottom, d)
 
+    private fun control(v: View) = v.isClickable || v.isFocusable || v.isLongClickable ||
+        v is TextView || v is ImageView || v is ProgressBar || v.contentDescription != null
+
+    // Honor rows/overlays which contain a switch, label, photo, focus target,
+    // scrollbar or floating search control extending into exterior corner space.
+    private fun protectDescendants(v: View, depth: Int, protect: (View)->Unit) {
+        if (depth >= 6 || control(v)) { protect(v); return }
+        if (v !is ViewGroup) {
+            // A plain decorative View must not veto the entire repair. Unknown
+            // custom drawing widgets still win over the wallpaper.
+            if (v.javaClass != View::class.java) protect(v)
+            return
+        }
+        for (i in 0 until v.childCount) protectDescendants(v.getChildAt(i), depth+1, protect)
+    }
+
+    private fun marginLayer(list: ViewGroup) {
+        val root = window.get() ?: return
+        val frame = layout ?: return
+        val photo = marginPhoto ?: DashboardMarginDrawable { canvas ->
+            val crop = layout ?: return@DashboardMarginDrawable
+            if (!image.isRecycled) {
+                dest.set(crop.left,crop.top,crop.right,crop.bottom)
+                canvas.drawBitmap(image,null,dest,filter)
+                canvas.drawRect(0f,0f,crop.width.toFloat(),crop.height.toFloat(),veil)
+            }
+        }.also { marginPhoto = it; root.overlay.add(it) }
+        val cards = ArrayList<DashboardPhotoMargins.Card>()
+        if (frame.width == root.width && frame.height == root.height) {
+            var n: View? = list
+            var aligned = true
+            while (n != null && n !== root) {
+                if (n.scaleX != 1f || n.scaleY != 1f || n.rotation != 0f ||
+                    n.rotationX != 0f || n.rotationY != 0f) { aligned = false; break }
+                n = n.parent as? View
+            }
+            if (aligned) for (i in 0 until list.childCount) {
+                val row = list.getChildAt(i)
+                val pane = row.background as? Section ?: continue
+                if (!row.isShown || row.alpha <= 0f || row.width<=0 || row.height<=0) continue
+                if (row.scaleX != 1f || row.scaleY != 1f || row.rotation != 0f ||
+                    row.rotationX != 0f || row.rotationY != 0f) { cards.clear(); break }
+                row.getLocationInWindow(xy)
+                val x = xy[0]-rootX
+                val y = xy[1]-rootY
+                cards += DashboardPhotoMargins.Card(DashboardPhotoMargins.Box(x,y,x+row.width,y+row.height),
+                    PhotoSection.radius(row.width,row.height,d),pane.first,pane.last)
+            }
+        }
+        photo.update(root,list,rootX,rootY,cards) { protect ->
+            for (peer in protectedPeers.keys) protect(peer)
+            for (i in 0 until list.childCount) {
+                val row = list.getChildAt(i)
+                if (row.background !is Section) protect(row)
+                else if (row is ViewGroup) {
+                    val refs = rowParts.getOrPut(row) {
+                        ArrayList<WeakReference<View>>().also { found ->
+                            for (j in 0 until row.childCount)
+                                protectDescendants(row.getChildAt(j),0) { found += WeakReference(it) }
+                        }
+                    }
+                    for (ref in refs) ref.get()?.let(protect)
+                }
+            }
+        }
+    }
+
     override fun onPreDraw(): Boolean {
         val list = host.get() ?: return true
         runCatching {
@@ -282,6 +371,7 @@ internal class SettingsPhotoSurface(group: ViewGroup, val image: Bitmap) :
                 clear(row)
                 panes.remove(row)
                 themedRows.remove(row)
+                rowParts.remove(row)
             }
             for (i in 0 until list.childCount) {
                 val child = list.getChildAt(i)
@@ -299,6 +389,7 @@ internal class SettingsPhotoSurface(group: ViewGroup, val image: Bitmap) :
                 }
                 pane.shape(!joined(list.getChildAt(i-1), child), !joined(child, list.getChildAt(i+1)))
             }
+            marginLayer(list)
             ready = true
         }.onFailure { runCatching { restore() } }
         return true
@@ -341,8 +432,10 @@ internal class SettingsPhotoSurface(group: ViewGroup, val image: Bitmap) :
 
     private inner class Section : Surface() {
         private val path = Path()
-        private var first = false
-        private var last = false
+        var first = false
+            private set
+        var last = false
+            private set
         private var pressed = false
         private val reflection = Paint(Paint.ANTI_ALIAS_FLAG)
         fun shape(top: Boolean, bottom: Boolean) {
