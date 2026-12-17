@@ -1,7 +1,7 @@
 name: LiquidBar PIN motion test
 on:
   push:
-    branches: [test/liquidbar-pin-motion]
+    branches: [test/liquidbar-pin-motion, test/liquidbar-pin-glass]
     paths:
       - '.github/workflows/pin-motion.yml'
       - 'app/**'
@@ -47,12 +47,12 @@ jobs:
           set -euo pipefail
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
-          apk=LiquidBar-2.9.0-pin.8.apk
+          apk=LiquidBar-2.9.0-pin.9.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='79' versionName='2.9.0-pin.8'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='80' versionName='2.9.0-pin.9'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -64,6 +64,6 @@ jobs:
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.8
+          name: LiquidBar-2.9.0-pin.9
           path: dist/*
           if-no-files-found: error
