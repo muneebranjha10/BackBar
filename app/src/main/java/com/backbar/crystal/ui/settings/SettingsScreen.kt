@@ -252,6 +252,18 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SEARCH_BARS), enabled,
                 { viewModel.onToggle(GlassToggle.SEARCH_BARS, it) }, onOpenStatus)
         }
+        item(key = "assistant_light") {
+            val root = androidx.compose.ui.platform.LocalView.current.rootView
+            RootedMenuRow("Assistant edge light",
+                "Tap to preview both colors in turn. Set Side button → Long press to Digital assistant. Opens after 2.45 seconds while unlocked.",
+                R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.ASSISTANT_LIGHT), enabled,
+                { viewModel.onToggle(GlassToggle.ASSISTANT_LIGHT, it) }) {
+                if (root !is android.view.ViewGroup ||
+                    !com.backbar.crystal.assistant.AssistantLightView.preview(root)) {
+                    Toast.makeText(context,"Preview unavailable on this display",Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
         item(key = "launcher") {
             RootedMenuRow("Launcher menus", "Long-press app shortcuts", R.drawable.ic_section_system_apps,
                 state.settings.isOn(GlassToggle.LAUNCHER_POPUP), enabled, { viewModel.onToggle(GlassToggle.LAUNCHER_POPUP, it) }, null)

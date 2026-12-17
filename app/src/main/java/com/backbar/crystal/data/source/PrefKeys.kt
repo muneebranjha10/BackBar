@@ -68,6 +68,7 @@ object PrefKeys {
     const val FACE_UNLOCK_MOTION = "face_unlock_motion"
     const val HOME_COVER_GLASS = "home_cover_glass"
     const val SETTINGS_PHOTO = "settings_photo"
+    const val ASSISTANT_LIGHT = "assistant_light"
     const val STACK_NOTIFICATIONS = "stack_notifications"
     const val IOS_NOTIFICATION_CENTER = "ios_notification_center"
     const val COVER_CLOCK_STYLE = "cover_clock_style"

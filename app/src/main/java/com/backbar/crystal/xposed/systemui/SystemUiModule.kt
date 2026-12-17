@@ -22,6 +22,7 @@ object SystemUiModule {
         "DisplayRootTracker" to DisplayRootTracker::install,
         "WindowDimTracker" to WindowDimTracker::install,
         "DozeTracker" to DozeTracker::install,
+        "AssistantEdge" to AssistantEdge::install,
         "BackGestureGlass" to BackGestureGlass::install,
         "PinKeyMotion" to PinKeyMotion::install,
         "IosNavBar" to IosNavBar::install,
@@ -49,6 +50,7 @@ object SystemUiModule {
 
     private val refreshers = listOf<() -> Unit>(
         CapturePacing::refresh,
+        AssistantEdge::refresh,
         BackGestureGlass::refresh,
         PinKeyMotion::refresh,
         IosNavBar::refresh,
