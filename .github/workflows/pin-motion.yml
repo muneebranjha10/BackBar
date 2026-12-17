@@ -29,6 +29,8 @@ jobs:
           python-version: "3.12"
       - name: Check Eclipse shader and transparent boundaries
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libfontconfig1
           python3 -m venv "$RUNNER_TEMP/eclipse-test"
           source "$RUNNER_TEMP/eclipse-test/bin/activate"
           python -m pip install --only-binary=:all: skia-python
