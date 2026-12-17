@@ -281,7 +281,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         item(key = "eclipse_charging") {
             val root = androidx.compose.ui.platform.LocalView.current.rootView
             RootedMenuRow("Eclipse charging",
-                "Plug in on the portrait lock screen for a six-second animation with sound. Tap here to watch the original demo.",
+                "Plug in on the portrait lock screen. Your wallpaper stays visible. Tap to preview with sound.",
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.CHARGING_RIPPLE), enabled,
                 { viewModel.onToggle(GlassToggle.CHARGING_RIPPLE, it) }) {
                 if (root !is android.view.ViewGroup || !com.backbar.crystal.charging.EclipseView.preview(root)) {

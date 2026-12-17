@@ -6,21 +6,35 @@ import android.graphics.*
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
-import android.view.*
-import android.widget.FrameLayout
-import kotlin.math.max
+import android.os.BatteryManager
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import kotlin.math.*
 
-/** One decoder and one audio clock for both the demo and the live version. */
-@android.annotation.SuppressLint("ViewConstructor") // Programmatic only, requires module assets.
+/** Transparent throughout. Only sound comes from the original recording. */
+@android.annotation.SuppressLint("ViewConstructor")
 internal class EclipseView(
     context: Context, private val assetsSource: AssetManager,
-    private val level: Int?, private val finish: () -> Unit
-) : FrameLayout(context), TextureView.SurfaceTextureListener {
-    private val video = TextureView(context)
+    private val level: Int, private val finish: () -> Unit
+) : View(context) {
     private var player: MediaPlayer? = null
-    private var surface: Surface? = null
     private var closed = false
+    private var epoch = -1L
     private val timeout = Runnable { stop() }
+    private val silentStart = Runnable {
+        if (!closed && epoch < 0L) {
+            releaseAudio()
+            start()
+        }
+    }
+    private val orbit = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shader = runCatching {
+        val source = assetsSource.open("eclipse/orbit.agsl").bufferedReader().use { it.readText() }
+        RuntimeShader(source).also { orbit.shader = it }
+    }.getOrNull()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         color = Color.WHITE
@@ -31,68 +45,86 @@ internal class EclipseView(
         lineTo(-9f,-70f); lineTo(23f,-112f); lineTo(4f,-112f); close()
     }
     private val label = "$level%"
-    private var time = 0f
+    private val sparks = EclipseSparks()
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        video.surfaceTextureListener = this
-        // Keep the TextureView eligible for drawing while its first frame is prepared.
-        video.alpha = .005f
-        addView(video, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
+        setBackgroundColor(Color.TRANSPARENT)
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        postDelayed(timeout, 8500)
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w,h,oldw,oldh)
-        val factor = max(w / 720f, h / 1560f)
-        video.scaleX = factor * 720 / w.coerceAtLeast(1)
-        video.scaleY = factor * 1560 / h.coerceAtLeast(1)
-    }
-
-    override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
         if (closed) return
+        postDelayed(timeout, 7300L)
+        // A missing audio asset or a busy audio service cannot delay the visual indefinitely.
+        postDelayed(silentStart, 500L)
         runCatching {
+            val audio = context.getSystemService(AudioManager::class.java)
+            if (audio?.ringerMode != AudioManager.RINGER_MODE_NORMAL || audio.mode != AudioManager.MODE_NORMAL) {
+                start()
+                return
+            }
             val mp = MediaPlayer()
             player = mp
-            surface = Surface(texture)
-            mp.setSurface(surface)
             mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-            val audio = context.getSystemService(AudioManager::class.java)
-            if (audio?.ringerMode != AudioManager.RINGER_MODE_NORMAL || audio.mode != AudioManager.MODE_NORMAL)
-                mp.setVolume(0f,0f)
-            val file = if (level == null) "LiquidBar-Eclipse.mp4" else "eclipse.mp4"
-            assetsSource.openFd("eclipse/$file").use { mp.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
-            mp.setOnErrorListener { _, _, _ -> stop(); true }
-            mp.setOnCompletionListener { stop() }
-            mp.setOnPreparedListener { if (!closed) runCatching { it.start() }.onFailure { stop() } }
+            assetsSource.openFd("eclipse/eclipse.m4a").use { mp.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+            mp.setOnErrorListener { _, _, _ -> releaseAudio(); start(); true }
+            mp.setOnPreparedListener {
+                if (!closed && player === it) {
+                    runCatching { it.start() }.onFailure { releaseAudio() }
+                    start()
+                }
+            }
             mp.prepareAsync()
-        }.onFailure { stop() }
+        }.onFailure { releaseAudio(); start() }
     }
 
-    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
-        val mp = player ?: return
-        time = runCatching { mp.currentPosition / 1000f }.getOrDefault(time)
-        // Crossfade the render into the actual keyguard without a black first frame.
-        video.alpha = if (level == null) 1f else
-            (EclipseMotion.smooth(time / .34f) * EclipseMotion.smooth((6f - time) / .48f)).coerceAtLeast(.005f)
-        if (level != null) invalidate()
+    private fun start() {
+        if (closed || epoch >= 0L) return
+        removeCallbacks(silentStart)
+        epoch = SystemClock.uptimeMillis()
+        postInvalidateOnAnimation()
     }
 
-    override fun dispatchDraw(canvas: Canvas) {
-        super.dispatchDraw(canvas)
-        val pct = level ?: return
-        val radius = EclipseMotion.radius(time)
-        if (radius < 1f) return
+    override fun onDraw(canvas: Canvas) {
+        if (closed || epoch < 0L || width <= 0 || height <= 0) return
+        val elapsed = SystemClock.uptimeMillis()-epoch
+        if (elapsed >= 6000L) { stop(); return }
+        postInvalidateOnAnimation()
+        val time = elapsed / 1000f
+        if (EclipseMotion.envelope(time) <= 0f) return
+        val scale = min(width / 720f, height / 1280f)
+        val hw = width / (2*scale)
+        val hh = height / (2*scale)
         val save = canvas.save()
-        val scale = max(width / 720f, height / 1560f)
-        canvas.translate(width / 2f, height / 2f)
-        canvas.scale(scale,scale)
-        val sweep = EclipseMotion.sweep(time, pct)
+        try {
+            canvas.translate(width / 2f, height / 2f)
+            canvas.scale(scale,scale)
+            val radius = EclipseMotion.radius(time)
+            val outer = radius / .868f
+            if (shader != null && canvas.isHardwareAccelerated) {
+                shader.setFloatUniform("timeSec", time)
+                shader.setFloatUniform("ring", outer)
+                shader.setFloatUniform("halfHeight", hh)
+                canvas.drawRect(-hw,-hh,hw,hh,orbit)
+            } else if (outer > 1f) {
+                // Local backing for contrast if the GPU rejects the shader.
+                paint.style = Paint.Style.FILL
+                paint.color = 0xeb091022.toInt()
+                canvas.drawCircle(0f,0f,outer,paint)
+                paint.style = Paint.Style.STROKE
+                paint.color = 0xff76ceff.toInt()
+                paint.strokeWidth = 3f
+                canvas.drawCircle(0f,0f,outer,paint)
+            }
+            sparks.draw(canvas,time,outer,hh)
+            if (radius > 1f) drawCharge(canvas,time,radius)
+        } finally { canvas.restoreToCount(save) }
+    }
+
+    private fun drawCharge(canvas: Canvas, time: Float, radius: Float) {
+        val sweep = EclipseMotion.sweep(time, level)
         paint.style = Paint.Style.STROKE
         paint.strokeCap = Paint.Cap.ROUND
         for (i in 0..2) {
@@ -103,25 +135,28 @@ internal class EclipseView(
         paint.style = Paint.Style.FILL
         paint.color = Color.WHITE
         val opacity = EclipseMotion.opacity(time)
-        if (opacity > 0) {
+        if (opacity > 0f) {
             val s = 1f / (1 + .22f * (1 - opacity))
             canvas.scale(s,s)
             paint.alpha = (255 * opacity).toInt()
             canvas.drawPath(bolt,paint)
-            paint.textSize = 115f
-            canvas.drawText(label,0f, -14f - (paint.ascent()+paint.descent())/2,paint)
+            paint.textSize = if (level == 100) 100f else 115f
+            canvas.drawText(label,0f,-14f - (paint.ascent()+paint.descent())/2,paint)
             paint.textSize = 20f
-            canvas.drawText(if (pct == 100) "Fully charged" else "Charging",0f,
+            canvas.drawText(if (level == 100) "Fully charged" else "Charging",0f,
                 67f - (paint.ascent()+paint.descent())/2,paint)
         }
-        canvas.restoreToCount(save)
     }
 
-    override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
-    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean { post { stop() }; return true }
+    private fun releaseAudio() {
+        val mp = player ?: return
+        player = null
+        runCatching { mp.release() }
+    }
+
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility != VISIBLE && player != null) stop()
+        if (visibility != VISIBLE && isAttachedToWindow && (epoch >= 0L || player != null)) stop()
     }
 
     override fun onDetachedFromWindow() {
@@ -133,26 +168,74 @@ internal class EclipseView(
         if (closed) return
         closed = true
         removeCallbacks(timeout)
-        runCatching { player?.release() }
-        player = null
-        runCatching { surface?.release() }
-        surface = null
-        postOnMain(finish)
+        removeCallbacks(silentStart)
+        releaseAudio()
+        Handler(Looper.getMainLooper()).post { runCatching { finish() } }
     }
 
     companion object {
-        private fun postOnMain(action: () -> Unit) {
-            android.os.Handler(android.os.Looper.getMainLooper()).post { runCatching { action() } }
-        }
         fun preview(root: ViewGroup): Boolean = runCatching {
             if (root.width >= root.height || !root.isHardwareAccelerated) return false
             if (root.findViewWithTag<View>("LiquidBarEclipse") != null) return true
+            val battery = root.context.getSystemService(BatteryManager::class.java)
+                ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 } ?: 68
             lateinit var clip: EclipseView
-            clip = EclipseView(root.context, root.context.assets, null) { root.removeView(clip) }
+            clip = EclipseView(root.context,root.context.assets,battery) { root.removeView(clip) }
             clip.tag = "LiquidBarEclipse"
             clip.setOnClickListener { clip.stop() }
-            root.addView(clip, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            root.addView(clip, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             true
         }.getOrDefault(false)
+    }
+}
+
+/** Fixed-size batches. No particle objects or temporary arrays during playback. */
+private class EclipseSparks {
+    private val seeds = java.util.Random(456)
+    private val samples = FloatArray(760*5) { seeds.nextFloat() }
+    private val colors = intArrayOf(0xFF82CDFF.toInt(),0xFFFFC2A0.toInt(),0xFFCAACFF.toInt())
+    private val lines = Array(18) { FloatArray(760*4) }
+    private val counts = IntArray(18)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.25f }
+    fun draw(c: Canvas,t: Float,ring: Float,hh: Float) {
+        val u = t-1.11f
+        val end = EclipseMotion.smooth((5.18f-t)/.63f)
+        if (end <= 0f) return
+        val on = EclipseMotion.smooth((t-.18f)/.92f)
+        val power = on*end*EclipseMotion.smooth(u/.23f)
+        val head = hh*(1f-EclipseMotion.smooth((t-.38f)/.74f))
+        counts.fill(0)
+        for (i in samples.indices step 5) {
+            val early = u < 0f
+            if (early && i >= 700) break
+            val seed = samples[i+1]
+            val speed = .16f+samples[i+2]*.5f
+            val bright = samples[i+3]
+            val hue = samples[i+4]
+            val p = (seed+speed*max(u,0f))%1f
+            val r = if (early) hue*156f else
+                (210+745*p)*EclipseMotion.smooth(u/(.41f+.62f*seed))*end
+            val alpha = if (early) on*bright else power*EclipseMotion.smooth(p/.1f)*
+                EclipseMotion.smooth((1-p)/.3f)*EclipseMotion.smooth((r-ring)/33f)*bright*bright
+            if (alpha < .035f) continue
+            val a = samples[i]*6.283f+u*speed+.7f*sin(u*1.1f+seed*3)+1.5f*(1-end)
+            val x = r*cos(a)
+            val y = if (early) head+seed*hh else r*sin(a)
+            val bucket = (i%3)*6+(alpha*6).toInt().coerceIn(0,5)
+            val j = counts[bucket]
+            val points = lines[bucket]
+            points[j] = x
+            points[j+1] = y
+            val delta = (u-.38f)/.3f
+            val len = 1+bright*3+45/(1+delta*delta)+28*(1-end)
+            points[j+2] = if (early) x else (r-len)*cos(a-len*.0025f)
+            points[j+3] = if (early) y+12f else (r-len)*sin(a-len*.0025f)
+            counts[bucket] += 4
+        }
+        for (i in lines.indices) if (counts[i] > 0) {
+            paint.color = colors[i/6]
+            paint.alpha = 16+33*(i%6)
+            c.drawLines(lines[i],0,counts[i],paint)
+        }
     }
 }

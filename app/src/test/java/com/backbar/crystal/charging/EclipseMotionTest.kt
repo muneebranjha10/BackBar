@@ -14,6 +14,20 @@ class EclipseMotionTest {
         assertFalse(p.connected(false))
         assertTrue(p.connected(true))
     }
+    @Test fun startsAndEndsFullyTransparent() {
+        for (t in listOf(-1f, 0f, .15f, 5.86f, 6f, 8f, Float.NaN)) {
+            assertEquals(0f, EclipseMotion.envelope(t), 0f)
+        }
+        assertEquals(1f, EclipseMotion.envelope(3f),0f)
+        for (i in 0..720) {
+            val t = i/120f
+            assertTrue(EclipseMotion.envelope(t) in 0f..1f)
+            if (EclipseMotion.envelope(t) == 0f) {
+                assertEquals(0f,EclipseMotion.radius(t),0f)
+                assertEquals(0f,EclipseMotion.opacity(t),0f)
+            }
+        }
+    }
     @Test fun readings() {
         assertEquals(68, EclipseMotion.level(34,50))
         assertNull(EclipseMotion.level(-1,100))

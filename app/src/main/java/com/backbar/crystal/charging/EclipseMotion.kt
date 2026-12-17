@@ -3,6 +3,7 @@ package com.backbar.crystal.charging
 import kotlin.math.roundToInt
 
 internal object EclipseMotion {
+    fun envelope(t: Float) = if (t.isFinite()) smooth((t-.15f)/.15f) * smooth((5.86f-t)/.32f) else 0f
     fun smooth(x: Float): Float = x.coerceIn(0f,1f).let { it * it * (3 - 2 * it) }
     private fun peak(x: Float) = 1f / (1 + x * x)
 

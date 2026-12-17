@@ -18,8 +18,8 @@ android {
         applicationId = "com.backbar.crystal"
         minSdk = 36
         targetSdk = 37
-        versionCode = 87
-        versionName = "2.9.0-pin.16"
+        versionCode = 88
+        versionName = "2.9.0-pin.17"
         // Disable the Home notification service and both hosts together.
         // A restored preference must not reactivate the unfinished slide.
         val homeSlideAvailable = false
@@ -79,6 +79,11 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
         }
+    }
+    androidResources {
+        // Keep the historical renders out of every installable variant.
+        ignoreAssetsPatterns.addAll(listOf("eclipse.mp4", "LiquidBar-Eclipse.mp4"))
+        noCompress.add("m4a")
     }
     lint {
         checkReleaseBuilds = false

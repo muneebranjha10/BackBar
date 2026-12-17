@@ -24,6 +24,34 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check Eclipse shader and transparent boundaries
+        run: |
+          python3 -m venv "$RUNNER_TEMP/eclipse-test"
+          source "$RUNNER_TEMP/eclipse-test/bin/activate"
+          python -m pip install --only-binary=:all: skia-python
+          python - <<'PY'
+          import numpy as np, skia, struct
+          from pathlib import Path
+          shader = skia.RuntimeEffect.MakeForShader(Path('app/src/main/assets/eclipse/orbit.agsl').read_text())
+          def draw(t,r):
+              surface = skia.Surface(720,1560)
+              canvas = surface.getCanvas()
+              canvas.clear(0)
+              canvas.translate(360,780)
+              data = skia.Data.MakeWithCopy(struct.pack('fff',t,r,780))
+              paint = skia.Paint()
+              paint.setShader(shader.makeShader(data))
+              canvas.drawRect(skia.Rect.MakeXYWH(-360,-780,720,1560),paint)
+              return surface.makeImageSnapshot().toarray()[:,:,3]
+          for t in (0,0.12,5.9,6):
+              assert not draw(t,0).any()
+          frame = draw(3,202)
+          print("Center alpha", frame[780,360], "corner alpha", frame[0,0])
+          assert frame[780,360] > 210 and frame[0,0] < 8
+          PY
       - name: Run regression tests, Android lint and the test build
         run: bash gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleBeta --continue --stacktrace
       - name: Summarize tests and lint
@@ -47,12 +75,12 @@ jobs:
           set -euo pipefail
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
-          apk=LiquidBar-2.9.0-pin.16.apk
+          apk=LiquidBar-2.9.0-pin.17.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='87' versionName='2.9.0-pin.16'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='88' versionName='2.9.0-pin.17'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -63,12 +91,13 @@ jobs:
           unzip -p "$apk" assets/liquidbar/DMSans_400Regular.ttf | cmp - ../app/src/main/assets/liquidbar/DMSans_400Regular.ttf
           unzip -p "$apk" assets/liquidbar/OFL.txt | cmp - ../app/src/main/assets/liquidbar/OFL.txt
           unzip -p "$apk" assets/notifications/s23_hype.webp | cmp - ../app/src/main/assets/notifications/s23_hype.webp
-          for asset in eclipse.mp4 LiquidBar-Eclipse.mp4 inter.ttf inter-license.txt; do
+          if unzip -Z1 "$apk" | grep -Ei '^assets/eclipse/.*[.]mp4$'; then exit 1; fi
+          for asset in orbit.agsl eclipse.m4a inter.ttf inter-license.txt; do
             unzip -p "$apk" "assets/eclipse/$asset" | cmp - "../app/src/main/assets/eclipse/$asset"
           done
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.16
+          name: LiquidBar-2.9.0-pin.17
           path: dist/*
           if-no-files-found: error
