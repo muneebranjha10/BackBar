@@ -38,7 +38,7 @@ internal class LockGlass {
         surface.shader = null
     }
 
-    /** Key overlays leave the center and the native text untextured. */
+    /** Both layers are behind the number. Only the wallpaper supplies pixels. */
     fun key(canvas: Canvas, key: View, cx: Float, cy: Float, r: Float, light: Float) {
         if (unavailable || !canvas.isHardwareAccelerated || r <= 0f) return
         val save = canvas.save()
@@ -51,12 +51,15 @@ internal class LockGlass {
             if (!inside(frame, x, y, size, size)) return
             radii.fill(r)
             canvas.translate(cx - r, cy - r)
+            shape.rewind()
+            shape.addCircle(r, r, r, Path.Direction.CW)
+            card(canvas, shape, frame, x, y, size, size, key.resources.displayMetrics.density, 255)
             val optics = lens ?: BackdropV2Lens().also { lens = it }
             // The continuous mode has its own curved signed-distance mask.
             optics.draw(canvas, shape, frame, x, y, size, size, radii,
-                r * (.27f + .08f * light), r * (.12f + .05f * light),
-                continuousEdge = true, fast = true, opacity = .49f - .20f * light,
-                dispersionOverride = .36f, clearCover = true)
+                r * (.34f + .08f * light), r * (.18f + .05f * light),
+                continuousEdge = true, fast = true, opacity = .83f - .20f * light,
+                dispersionOverride = .41f, clearCover = true)
         } catch (_: Throwable) {
             unavailable = true
             release()
@@ -81,10 +84,10 @@ internal class LockGlass {
             transform.postTranslate(frame.screenRect.left - x, frame.screenRect.top - y)
             image.setLocalMatrix(transform)
             shader.setInputShader("wall", image)
-            shader.setFloatUniform("spread", minOf(density * 8f, height * .135f))
+            shader.setFloatUniform("spread", minOf(density * 6.5f, height * .12f))
             surface.shader = shader
             // Keep most of the native contrast layer under system text.
-            surface.alpha = (alpha * .31f).toInt().coerceIn(0, 255)
+            surface.alpha = (alpha * .45f).toInt().coerceIn(0, 255)
             canvas.drawPath(path, surface)
         } catch (_: Throwable) {
             noFrost = true

@@ -40,11 +40,11 @@ internal class GlassNotificationCard {
             intArrayOf(0x26FFFFFF, 0x0DFFFFFF, 0x05FFFFFF, 0x0A000000, 0x06FFFFFF, 0x24FFFFFF),
             floatArrayOf(0f, bevel / 6f, bevel, .54f, 1f - bevel, 1f), Shader.TileMode.CLAMP)
         frost.shader = LinearGradient(0f, 0f, width * .3f, height,
-            intArrayOf(0x3AEBF4FF, 0x1BCDDBEF, 0x0E8494AA, 0x22EEF5FF),
+            intArrayOf(0x60EBF4FF, 0x26CDDBEF, 0x19102740, 0x48EEF5FF),
             floatArrayOf(0f, .28f, .84f, 1f), Shader.TileMode.CLAMP)
         // Soft angled reflection remains available without the wallpaper lens.
         sheen.shader = LinearGradient(0f, 0f, width * .84f, height * .72f,
-            intArrayOf(0x00FFFFFF, 0x16FFFFFF, 0x05FFFFFF, 0x00FFFFFF),
+            intArrayOf(0x00FFFFFF, 0x29FFFFFF, 0x06FFFFFF, 0x00FFFFFF),
             floatArrayOf(0f, .26f, .62f, 1f), Shader.TileMode.CLAMP)
         rim.strokeWidth = maxOf(1f, .75f * d)
         rim.shader = LinearGradient(0f, 0f, 0f, height,
@@ -84,7 +84,7 @@ internal class GlassNotificationCard {
             shader.setFloatUniform("angle", .7853982f + tilt.coerceIn(-.5f, .5f))
             specular.shader = shader
             specular.strokeWidth = rim.strokeWidth
-            specular.alpha = (alpha * .44f).toInt()
+            specular.alpha = (alpha * (if (locked) .72f else .44f)).toInt()
             c.drawPath(path, specular)
         } catch (failure: Throwable) {
             rejected = true

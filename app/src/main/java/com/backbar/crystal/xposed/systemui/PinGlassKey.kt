@@ -21,6 +21,7 @@ internal class PinGlassKey(
 ) : Drawable() {
     private val sweep = Matrix()
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
     private val light = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private var glow = 0f
@@ -52,10 +53,13 @@ internal class PinGlassKey(
         val x = bounds.exactCenterX()
         val y = bounds.exactCenterY()
         body.shader = RadialGradient(x, y, radius,
-            intArrayOf(0x21FFFFFF, 0x25FFFFFF, 0x2DFFFFFF, 0x36FFFFFF),
-            floatArrayOf(0f, .58f, .91f, 1f), Shader.TileMode.CLAMP)
+            intArrayOf(0x80091220.toInt(), 0x760A1321, 0x391C2A3B, 0x51E8F5FF, 0x54081323),
+            floatArrayOf(0f, .58f, .84f, .966f, 1f), Shader.TileMode.CLAMP)
+        sheen.shader = LinearGradient(x-radius*.55f, y-radius, x+radius*.48f, y+radius,
+            intArrayOf(0x64FFFFFF, 0x18E9F3FF, 0x00FFFFFF, 0x09C2E1FF, 0x43FFFFFF),
+            floatArrayOf(0f, .17f, .38f, .78f, 1f), Shader.TileMode.CLAMP)
         rim.shader = LinearGradient(x-radius, y-radius*.92f, x+radius*.24f, y+radius*1.08f,
-            intArrayOf(0x18FFFFFF, 0x8DFFFFFF.toInt(), 0x11FFFFFF, 0x09FFFFFF, 0x79FFFFFF),
+            intArrayOf(0x48FFFFFF, 0xE4FFFFFF.toInt(), 0x36FFFFFF, 0x11FFFFFF, 0xB8FFFFFF.toInt()),
             floatArrayOf(0f, .14f, .35f, .68f, 1f), Shader.TileMode.CLAMP)
         light.color = 0xFFFFFDF5.toInt()
     }
@@ -74,9 +78,13 @@ internal class PinGlassKey(
             optics.key(canvas, owner, cx, cy, radius, glow)
             body.alpha = opacity
             canvas.drawCircle(cx, cy, radius, body)
+            sweep.setTranslate(glow * radius * .34f, -glow * radius * .12f)
+            sheen.shader?.setLocalMatrix(sweep)
+            sheen.alpha = opacity
+            canvas.drawCircle(cx, cy, radius, sheen)
         }
         if (glow > 0f) {
-            light.alpha = (opacity * glow * (if (deleting) 66f else 141f) / 255f).roundToInt()
+            light.alpha = (opacity * glow * (if (deleting) 66f else 87f) / 255f).roundToInt()
             canvas.drawCircle(cx, cy, radius, light)
         }
         sweep.setTranslate(glow * radius * .17f, 0f)

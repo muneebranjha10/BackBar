@@ -172,7 +172,7 @@ internal object IosNotificationCards {
             val lens = sharedLens ?: BackdropV2Lens().also { sharedLens = it }
             // The shader masks the bevel itself. No per-row layer, path clip or second row draw.
             val drawn = lens.draw(c, card.path, frame, x, y, b.width(), b.height(), card.radii,
-                minOf((if (locked) 11f else 8f) * d, b.height() * .2f), (if (locked) 5.7f else 4f) * d, continuousEdge = true, fast = true,
+                minOf((if (locked) 14f else 8f) * d, b.height() * .23f), (if (locked) 7.5f else 4f) * d, continuousEdge = true, fast = true,
                 opacity = .82f * alpha / 255f, dispersionOverride = .32f, clearCover = true)
             if (drawn && firstLens) {
                 firstLens = false
@@ -186,8 +186,8 @@ internal object IosNotificationCards {
         }
     }
 
-    // Borrow only existing wallpaper textures. No wallpaper capture or
-    // launcher bridge request may start from a notification draw.
+    // Prefer the live texture. Static wallpaper decoding is deferred to
+    // a worker. Never sample the shade or the secure window.
     private var lockFrameTime = -1L
     private var cachedUser = -1
     private var cachedFrame: BackdropFrame? = null
@@ -201,7 +201,7 @@ internal object IosNotificationCards {
         cachedUser = user
         cachedFrame = null
         if (user < 0 || ActivityManager::class.java.callStatic("getCurrentUser") != user) return null
-        val frame = trackedFrame(root, user) ?: recentFrame(root) ?: return null
+        val frame = trackedFrame(root, user) ?: recentFrame(root) ?: LockGlassAsset.frame(root, user) ?: return null
         cachedFrame = frame
         return frame
     }

@@ -156,6 +156,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 !android.animation.ValueAnimator.areAnimatorsEnabled() -> "System animations are turned off"
                 !state.settings.isOn(GlassToggle.PIN_KEY_MOTION) -> "DM Sans digits and glass circles. Delete moves right and OK moves left. Portrait phones only."
                 !status.pinMotionEnabled -> "Waiting for System UI to apply the setting. Check Diagnostics if it stays here."
+                status.pinLayout == "label_fallback" -> "Samsung keypad restored because a number could not be drawn."
                 status.pinLayout == "unavailable" -> "Samsung layout kept. This screen couldn’t fit the reference layout."
                 status.pinLayout == "font_fallback" -> "Glass layout active · System font in use"
                 status.pinLayout == "adjusted" -> "Layout adjusted to leave room for system controls"

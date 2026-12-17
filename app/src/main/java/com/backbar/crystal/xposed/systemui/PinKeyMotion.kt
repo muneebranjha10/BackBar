@@ -181,6 +181,8 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         }
     }
 
+    fun onBackdropChanged() = safe { session?.refreshGlass() }
+
     private fun stop() {
         val previous = session
         session = null
@@ -197,6 +199,11 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         private val boxId = PinPanelFit.systemId(root, "password_entry_box")
         private val deleteId = PinPanelFit.systemId(root, "delete_button")
         private var generation = LockWallpaperTracker.generation
+
+        fun refreshGlass() {
+            optics.release()
+            keys.forEach { it.view.invalidate() }
+        }
 
         fun showDrop() {
             if (!enabled() || !visible(root) || root.javaClass.name != SAMSUNG_PANEL ||
@@ -217,6 +224,18 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         var waitingForLayout = true
             private set
         private var attempts = 0
+        private var stockUntilHidden = false
+
+        private fun restoreReadableLayout() {
+            stockUntilHidden = true
+            enter = false
+            rescan = false
+            waitingForLayout = false
+            resetKeys()
+            root.requestLayout()
+            root.postInvalidateOnAnimation()
+            HookReporter.pinLayout("label_fallback")
+        }
         private val unclipped = ArrayList<ViewGroup>(6)
         private var nativeArrival = false
         private var lastWidth = 0
@@ -302,7 +321,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     if (session === this) stop()
                     return@safe
                 }
-                if (root.width == 0 || root.height == 0 || root.alpha <= 0f) return@safe
+                if (stockUntilHidden || root.width == 0 || root.height == 0 || root.alpha <= 0f) return@safe
                 if (enter || rescan || lastWidth != root.width || lastHeight != root.height) {
                     resetKeys()
                     lastWidth = root.width
@@ -326,6 +345,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     }
                     attempts = 0
                     if (!fitSamsungGrid()) {
+                        if (fit.invalidLabels) { restoreReadableLayout(); return@safe }
                         resetKeys()
                         enter = false
                         waitingForLayout = true
@@ -342,16 +362,20 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 } else if (layoutChanged && keys.isNotEmpty()) {
                     layoutChanged = false
                     if (!fit.refresh()) {
+                        if (fit.invalidLabels) { restoreReadableLayout(); return@safe }
                         resetKeys()
                         rescan = true
                         root.postInvalidateOnAnimation()
                         return@safe
                     }
                 }
+                if (keys.isNotEmpty() && !fit.verifyLabels()) {
+                    restoreReadableLayout()
+                    return@safe
+                }
                 if (generation != LockWallpaperTracker.generation) {
                     generation = LockWallpaperTracker.generation
-                    optics.release()
-                    keys.forEach { it.view.invalidate() }
+                    refreshGlass()
                 }
                 for (key in keys) key.render(enter, nativeArrival)
                 delete?.render(enter, nativeArrival)

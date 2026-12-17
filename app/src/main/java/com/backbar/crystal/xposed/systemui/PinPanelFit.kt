@@ -1,6 +1,8 @@
 package com.backbar.crystal.xposed.systemui
 
 import android.annotation.SuppressLint
+import android.content.pm.PackageManager
+import android.os.Build
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.widget.TextView
@@ -37,6 +39,16 @@ internal class PinPanelFit {
     private var messageEnd = 0
     private var layout: PinLayoutSpec? = null
     private var applied = false
+    var invalidLabels = false
+        private set
+    fun verifyLabels(): Boolean {
+        if (!applied || digits.size != 10) return false
+        for (label in digits) if (!label.readable() && !label.apply()) {
+            invalidLabels = true
+            return false
+        }
+        return true
+    }
     private var baseWidth = 0
     private var baseHeight = 0
     var adjusted = false
@@ -81,13 +93,17 @@ internal class PinPanelFit {
         msg.target.bottom = msg.target.top + size
         applied = true
         for (slot in slots) if (slot.view.visibility != View.GONE) slot.place(slot.target)
-        for (d in digits) d.apply()
+        for (d in digits) if (!d.apply()) {
+            invalidLabels = true
+            return false
+        }
         for (label in captions) label.apply()
         PinLockArtwork.showPanel(panel)
         return true
     }
 
     fun fit(panel: ViewGroup, grid: LinearLayout, rows: List<LinearLayout>): Boolean {
+        invalidLabels = false
         val window = panel.rootView
         val w = window.width
         val h = window.height
@@ -140,9 +156,10 @@ internal class PinPanelFit {
             abs(startX + grid.left + grid.width / 2 - w / 2) > w * .055f) return false
         val inputBottom = bodyY + input.bottom
         if (inputBottom > h || oldY + footer.bottom > inputBottom + 1) return false
-        var limit = oldY + footer.top
+        val scanner = panel.context.packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
+        var limit = PinLegibility.limit(Build.MODEL, scanner, h, oldY + footer.top)
         // Do not place buttons over a visible sensor target in this window.
-        for (name in arrayOf("udfps_touch_overlay", "udfps_lockscreen_fp", "keyguard_fingerprint_icon")) {
+        for (name in arrayOf("udfps_touch_overlay", "udfps_lockscreen_fp", "keyguard_fingerprint_icon", "device_entry_icon_view")) {
             val token = id(name)
             if (token == 0) continue
             val sensor = window.findViewById<View>(token) ?: continue
