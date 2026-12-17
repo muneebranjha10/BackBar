@@ -7,6 +7,7 @@
         android:protectionLevel="signature" />
 
     <uses-permission android:name="com.backbar.crystal.permission.PREFS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <queries>
         <package android:name="com.android.systemui" />
@@ -97,6 +98,7 @@
                 <action android:name="com.backbar.crystal.action.HOOK_REPORT" />
             </intent-filter>
         </receiver>
+        <receiver android:name=".ui.settings.PreviewReceiver" android:exported="false" />
     </application>
 
 </manifest>

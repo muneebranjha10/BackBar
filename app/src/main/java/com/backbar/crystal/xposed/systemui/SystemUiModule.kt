@@ -36,6 +36,7 @@ object SystemUiModule {
         },
         "WallpaperSurfaceSource" to WallpaperSurfaceSource::install,
         "LockNotificationStack" to LockNotificationStack::install,
+        "LiquidBanners" to LiquidBanners::install,
         "IosNotificationCards" to IosNotificationCards::install,
         "LockscreenHomeIndicator" to LockscreenHomeIndicator::install,
         "NativeFaceSwipe" to NativeFaceSwipe::install,

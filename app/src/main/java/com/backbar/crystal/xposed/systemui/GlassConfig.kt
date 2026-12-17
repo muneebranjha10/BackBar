@@ -67,6 +67,8 @@ object GlassConfig {
         private set
     var headsUp = PrefKeys.DEFAULT_MODULE
         private set
+    @Volatile var notificationStyle = 0
+        private set
     var headsUpTint = PrefKeys.DEFAULT_HEADS_UP_TINT / 100f
         private set
     var lockscreenNotifications = PrefKeys.DEFAULT_LOCKSCREEN
@@ -346,6 +348,7 @@ object GlassConfig {
         notificationFooterTint =
             percent(PrefKeys.NOTIFICATION_FOOTER_TINT, PrefKeys.DEFAULT_NOTIFICATION_FOOTER_TINT)
         headsUp = ModulePrefs.boolean(PrefKeys.HEADS_UP, PrefKeys.DEFAULT_MODULE)
+        notificationStyle = ModulePrefs.float(PrefKeys.NOTIFICATION_STYLE, 0f).toInt().coerceIn(0, 3)
         headsUpTint = percent(PrefKeys.HEADS_UP_TINT, PrefKeys.DEFAULT_HEADS_UP_TINT)
         lockscreenNotifications =
             ModulePrefs.boolean(PrefKeys.LOCKSCREEN_NOTIFICATIONS, PrefKeys.DEFAULT_LOCKSCREEN)

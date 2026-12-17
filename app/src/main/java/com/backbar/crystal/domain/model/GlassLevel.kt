@@ -53,6 +53,7 @@ enum class GlassLevel(val min: Float = 0f, val max: Float = 100f, val unit: Leve
     UNLOCK_RIPPLE_STRENGTH(max = 200f),
     UNLOCK_RIPPLE_SPEED(25f, 200f),
     GLOBAL_GLASS_TINT,
+    NOTIFICATION_STYLE(max = 3f),
     NAV_BAR_STYLE(max = 3f),
     COVER_CLOCK_STYLE(max = 6f),
     COVER_CLOCK_SIZE(min = 8f, max = 38f),

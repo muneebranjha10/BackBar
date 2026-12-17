@@ -61,7 +61,17 @@ internal object IosNotificationCards {
             }
             // Reduce only the stock background ink, even if a live wallpaper
             // has no texture. Never fade the parent, icons, text or controls.
+            var banner = false
             val layer = Guard.run("$TAG.tint", -1) {
+                if (GlassConfig.enabled && GlassConfig.headsUp && !DozeTracker.isDozing) {
+                    val owner = findRow(view, rowType)
+                    val bounds = (view.field("mBackground") as? Drawable)?.bounds
+                    if (owner != null && bounds != null && LiquidBanners.painting(owner)) {
+                        val saved = LiquidBanners.material(view, owner, canvas, bounds)
+                        banner = saved >= 0
+                        return@run saved
+                    }
+                }
                 if (active() && GlassConfig.stackNotifications && view.width > 0 && view.height > 0 &&
                     !view.isPressed && view.isShown && view.display?.displayId == 0) {
                     val row = findRow(view, rowType)
@@ -81,7 +91,10 @@ internal object IosNotificationCards {
             Guard.run("$TAG.paint", Unit) {
                 // Remember stock rows too so enabling glass updates existing display lists.
                 if (!cards.containsKey(view)) cards[view] = null
-                if (active()) draw(view, canvas, rowType)
+                if (banner) {
+                    val bounds = (view.field("mBackground") as? Drawable)?.bounds
+                    if (bounds != null) LiquidBanners.rim(view, canvas, bounds)
+                } else if (active()) draw(view, canvas, rowType)
             }
             result
         } ?: return 0

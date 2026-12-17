@@ -171,6 +171,32 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             RootedMenuRow("Liquid Glass slide", "Home screen · Coming soon in the next update",
                 R.drawable.ic_section_navigation, enabled = false)
         }
+        item(key = "liquid_banners") {
+            RootedMenuRow("Liquid notifications",
+                "Home and apps · Use detailed pop-ups. Tap a collapsed banner for available actions.",
+                R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.HEADS_UP), enabled,
+                { viewModel.onToggle(GlassToggle.HEADS_UP, it) })
+        }
+        if (state.settings.isOn(GlassToggle.HEADS_UP)) item(key = "liquid_banner_modes") {
+            val mode = state.settings.level(GlassLevel.NOTIFICATION_STYLE).toInt().coerceIn(0, 3)
+            GlassContainer(Panel, Modifier.fillMaxWidth(), exportForControls = false) {
+                Column(Modifier.padding(16.dp)) {
+                    val names = listOf("Live Glass", "Prism", "Droplet", "Liquid Bloom")
+                    for (pair in names.withIndex().chunked(2)) {
+                        Row(Modifier.fillMaxWidth()) {
+                            for ((i, name) in pair) {
+                                TextButton(modifier = Modifier.weight(1f), enabled = enabled,
+                                    onClick = { viewModel.onLevelChange(GlassLevel.NOTIFICATION_STYLE, i.toFloat()) }) {
+                                    Text(if (mode == i) "✓ $name" else name,
+                                        color = if (mode == i) Color(0xFF77B7FF) else Silver)
+                                }
+                            }
+                        }
+                    }
+                    PreviewButtons()
+                }
+            }
+        }
         item(key = "ios_notification_center") {
             RootedMenuRow("iOS Notification Center",
                 "Glass for Samsung’s visible cards. Choose detailed lock screen notifications in Settings.",
@@ -188,7 +214,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 !status.stackEnabled -> "Waiting for System UI to apply the stack setting"
                 !status.stackDrawn ->
                     "Waiting for two visible cards. Choose detailed lock screen notifications in Samsung Settings."
-                else -> "Stack drawn · Swipe either way from the middle to open, then down to fold."
+                else -> "Swipe up from the middle to open. Swipe down or tap × to fold."
             }
             RootedMenuRow("Stack notifications", summary,
                 R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS), enabled,

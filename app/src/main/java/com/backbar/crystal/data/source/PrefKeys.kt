@@ -75,6 +75,7 @@ object PrefKeys {
     const val COVER_CLOCK_SIZE = "cover_clock_size"
     const val COVER_CLOCK_POSITION = "cover_clock_position"
     const val COVER_CLOCK_COLOR = "cover_clock_color"
+    const val NOTIFICATION_STYLE = "liquid_notification_style"
     const val NAV_BAR_STYLE = "ios_nav_bar_style"
     const val GLOBAL_GLASS_TINT = "global_glass_tint"
     const val SWITCH_PRESS = "switch_press"

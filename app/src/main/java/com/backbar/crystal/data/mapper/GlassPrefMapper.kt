@@ -74,6 +74,7 @@ object GlassPrefMapper {
 
     fun key(level: GlassLevel): String = when (level) {
         GlassLevel.GLOBAL_GLASS_TINT -> PrefKeys.GLOBAL_GLASS_TINT
+        GlassLevel.NOTIFICATION_STYLE -> PrefKeys.NOTIFICATION_STYLE
         GlassLevel.NAV_BAR_STYLE -> PrefKeys.NAV_BAR_STYLE
         GlassLevel.COVER_CLOCK_STYLE -> PrefKeys.COVER_CLOCK_STYLE
         GlassLevel.COVER_CLOCK_SIZE -> PrefKeys.COVER_CLOCK_SIZE
@@ -134,6 +135,7 @@ object GlassPrefMapper {
 
     fun default(level: GlassLevel): Float = when (level) {
         GlassLevel.GLOBAL_GLASS_TINT -> 0f
+        GlassLevel.NOTIFICATION_STYLE -> 0f
         GlassLevel.NAV_BAR_STYLE -> 0f
         GlassLevel.COVER_CLOCK_STYLE -> 0f
         GlassLevel.COVER_CLOCK_SIZE -> 19f
