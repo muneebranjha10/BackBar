@@ -20,6 +20,8 @@ import android.view.View
 import android.view.RoundedCorner
 import com.backbar.crystal.xposed.glass.BackdropFrame
 import com.backbar.crystal.xposed.glass.BackdropV2Lens
+import com.backbar.crystal.xposed.glass.CanvasLens
+import com.backbar.crystal.xposed.glass.GlassFallback
 import com.backbar.crystal.xposed.systemui.WallpaperSurfaceSource
 import android.util.Log
 import com.backbar.crystal.xposed.hook.Guard
@@ -46,6 +48,9 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
     private val radii = FloatArray(4)
     private val location = IntArray(2)
     private var sheetLens: BackdropV2Lens? = null
+    private val canvasLens = CanvasLens()
+    private var shaderRetryAt = 0L
+    private var fileRetryAt = 0L
     private var pillLens: BackdropV2Lens? = null
     private var liveFrame: BackdropFrame? = null
     private var liveEpoch = 0
@@ -124,7 +129,14 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
             }
             return
         }
-        if (attempted || loading) return
+        // Invalidate stale engine ownership before loading a new local texture.
+        if (trackedGeneration != -1) {
+            frame = null
+            trackedGeneration = -1
+            attempted = false
+        }
+        if (loading || attempted && (frame != null || now < fileRetryAt)) return
+        fileRetryAt = now + 2500L
         attempted = true
         loading = true
         val token = ++generation
@@ -199,9 +211,8 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                     return@request
                 }
                 root.getLocationOnScreen(location)
-                liveFrame = BackdropFrame(bitmap, Rect(location[0], location[1],
-                    location[0] + w, location[1] + h), bitmap.width.toFloat() / w,
-                    capturedAt = android.os.SystemClock.uptimeMillis())
+                liveFrame = BackdropFrame.cover(bitmap,location[0],location[1],w,h,
+                    android.os.SystemClock.uptimeMillis()) ?: return@request
                 liveSeenThisGesture = true
                 invalidateSelf()
                 root.postInvalidateOnAnimation()
@@ -321,29 +332,60 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 width.toFloat(), height.toFloat())
             var refracted = false
             if (f != null && !f.bitmap.isRecycled && opacity > 0f) {
-                refracted = Guard.run("SwipeGlassSheet.shader", false) {
-                    val lens = sheetLens ?: BackdropV2Lens().also { sheetLens = it }
-                    lens.draw(canvas, path, f, sampleX, sampleY,
-                        width.toFloat(), height.toFloat(), radii,
-                        (if(homeLens) 18f else 34f)*density,(if(homeLens) 8f else 23f)*density,
-                        continuousEdge = true, fast = fast, opacity = opacity,
-                        dispersionOverride=if(homeLens) .18f else null,clearCover=homeLens)
+                val now = android.os.SystemClock.uptimeMillis()
+                if (canvas.isHardwareAccelerated && now >= shaderRetryAt) {
+                    refracted = runCatching {
+                        val lens = sheetLens ?: BackdropV2Lens().also { sheetLens = it }
+                        lens.draw(canvas, path, f, sampleX, sampleY,
+                            width.toFloat(), height.toFloat(), radii,
+                            (if(homeLens) 18f else 34f)*density,(if(homeLens) 8f else 23f)*density,
+                            continuousEdge = true, fast = fast, opacity = opacity,
+                            dispersionOverride=if(homeLens) .18f else null,clearCover=homeLens)
+                    }.getOrElse {
+                        shaderRetryAt = now + 5000L
+                        sheetLens = null
+                        false
+                    }
+                }
+                if (!refracted && !homeLens) {
+                    refracted = runCatching {
+                        canvasLens.edge(canvas,f,path,sampleX,sampleY,density,opacity)
+                    }.getOrDefault(false)
                 }
             }
-            if (!refracted || opacity < 1f) {
-                // Without a wallpaper texture, use one feathered highlight
-                // along the same contour. Do not draw a second white border.
+            // A plain or protected wallpaper still needs a visible curved lip.
+            // Confine the shadow and reflected strip to the inside of the sheet.
+            if (!homeLens) {
+                val save = canvas.save()
+                try {
+                    canvas.clipPath(path)
+                    val strength = appearance * (if (refracted) .54f else 1f)
+                    paint.style = Paint.Style.FILL
+                    paint.shader = fallbackGradient ?: android.graphics.LinearGradient(0f,
+                        height - minOf(height.toFloat(),42f*density),0f,height.toFloat(),
+                        intArrayOf(0x000a1632,0x0d091329,0x42122234,0x1d89b3da,0x76e4f4ff,0xaaffffff.toInt()),
+                        floatArrayOf(0f,.26f,.62f,.81f,.961f,1f),
+                        android.graphics.Shader.TileMode.CLAMP).also { fallbackGradient = it }
+                    paint.alpha = (255f*strength).toInt().coerceIn(0,255)
+                    canvas.drawRect(0f,height-42f*density,width.toFloat(),height.toFloat(),paint)
+                    paint.shader = null
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 3.2f*density
+                    paint.color = Color.WHITE
+                    paint.alpha = (172f*strength).toInt().coerceIn(0,255)
+                    canvas.drawPath(path,paint)
+                } finally {
+                    paint.shader = null
+                    paint.alpha = 255
+                    canvas.restoreToCount(save)
+                }
+            } else if (!refracted || opacity < 1f) {
                 paint.style = Paint.Style.STROKE
-                paint.strokeWidth = (if(homeLens) .65f else 1.25f) * density
+                paint.strokeWidth = .65f * density
                 paint.strokeCap = Paint.Cap.ROUND
                 paint.color = 0x36FFFFFF
-                paint.shader = if(homeLens) null else fallbackGradient ?: android.graphics.LinearGradient(0f,
-                    height - radius - 48f * density, 0f, height.toFloat(),
-                    intArrayOf(Color.TRANSPARENT, 0x36FFFFFF, 0x16FFFFFF),
-                    floatArrayOf(0f, .65f, 1f), android.graphics.Shader.TileMode.CLAMP).also {
-                        fallbackGradient = it
-                    }
-                paint.alpha = ((if(homeLens) 54f else 255f) * appearance *
+                paint.shader = null
+                paint.alpha = (54f * appearance *
                     (if (refracted) 1f - opacity else 1f)).toInt().coerceIn(0,255)
                 canvas.drawPath(path, paint)
                 paint.shader = null
@@ -424,13 +466,15 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
     }
 
     private fun currentFrame(): BackdropFrame? {
-        // Never bounce between static and live wallpaper during one swipe.
-        return if (liveSeenThisGesture) liveFrame else frame
+        val still = frame?.takeUnless { it.bitmap.isRecycled }
+        val moving = liveFrame?.takeUnless { it.bitmap.isRecycled } ?: return still
+        val age = android.os.SystemClock.uptimeMillis() - moving.capturedAt
+        return if (GlassFallback.useLive(age,still != null)) moving else still
     }
 
     private fun textureOpacity(f: BackdropFrame?): Float {
         if (f == null) return 0f
-        if (f !== liveFrame) return 1f
+        if (f !== liveFrame || frame?.bitmap?.isRecycled == false) return 1f
         val age = android.os.SystemClock.uptimeMillis() - f.capturedAt
         return SwipeVisualPolicy.textureOpacity(age)
     }
@@ -471,6 +515,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
 
     fun clearWallpaper() {
         lastPrepareAt = Long.MIN_VALUE
+        canvasLens.clear()
         if (!attempted && frame == null && !loading && liveFrame == null) return
         generation++
         liveEpoch++

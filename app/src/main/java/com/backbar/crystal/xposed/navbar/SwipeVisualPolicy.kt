@@ -14,6 +14,12 @@ internal object SwipeVisualPolicy {
     fun textureOpacity(ageMs: Long): Float =
         1f - smooth((ageMs.coerceAtLeast(0L) - 200L) / 300f)
 
+    // During a shade resize the reported window can be only half a display.
+    // Wait for a real bottom edge instead of relocating the pill to its center.
+    fun reachesBottom(rootHeight: Int, origin: Int, displayHeight: Int, density: Float): Boolean =
+        rootHeight > 0 && displayHeight > 0 && density.isFinite() && density > 0f &&
+            rootHeight.toLong() + origin >= displayHeight - minOf(displayHeight*.18f,96f*density)
+
     // Nested child cancellation is not a cancellation of the originating
     // window's gesture. Ignore foreign cancellations and stale gestures.
     fun acceptEvent(down: Long, origin: String, eventDown: Long,

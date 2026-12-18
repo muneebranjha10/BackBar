@@ -15,6 +15,7 @@ import com.backbar.crystal.xposed.glass.BackdropFrame
  * Never sample the window, notification content or any keypad view.
  */
 internal class LockGlass {
+    private val compat = com.backbar.crystal.xposed.glass.CanvasLens()
     private val location = IntArray(2)
     private val shape = Path()
     private var source: Bitmap? = null
@@ -24,10 +25,14 @@ internal class LockGlass {
     private var lens: android.graphics.RuntimeShader? = null
     var lensDrawn = false
         private set
+    var material = "highlights"
+        private set
     private var lensRetryAt = 0L
     private var textureRetryAt = 0L
 
     fun release() {
+        compat.clear()
+        lensDrawn = false
         lensRetryAt = 0L
         textureRetryAt = 0L
         lens = null
@@ -39,7 +44,8 @@ internal class LockGlass {
     /** The material stays behind the number. Only the wallpaper supplies pixels. */
     fun key(canvas: Canvas, key: View, cx: Float, cy: Float, r: Float, light: Float, ios: Boolean = false) {
         lensDrawn = false
-        if (android.os.SystemClock.uptimeMillis() < textureRetryAt || !canvas.isHardwareAccelerated || r <= 0f) return
+        material = "highlights"
+        if (android.os.SystemClock.uptimeMillis() < textureRetryAt || r <= 0f) return
         val save = canvas.save()
         try {
             val frame = IosNotificationCards.lockFrame(key) ?: return
@@ -67,8 +73,15 @@ internal class LockGlass {
     fun transmit(canvas: Canvas, path: Path, frame: BackdropFrame, x: Float, y: Float,
              width: Float, height: Float, opacity: Float,
              density: Float = 0f, press: Float = 0f) {
-        if (android.os.SystemClock.uptimeMillis() < textureRetryAt || !canvas.isHardwareAccelerated || !inside(frame, x, y, width, height)) return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now < textureRetryAt || !inside(frame, x, y, width, height)) return
         try {
+            if (density > 0f && (!canvas.isHardwareAccelerated || now < lensRetryAt)) {
+                lensDrawn = compat.key(canvas,frame,x,y,width*.5f,press,opacity)
+                if (lensDrawn) material = "canvas"
+                return
+            }
+            if (!canvas.isHardwareAccelerated && frame.bitmap.config == Bitmap.Config.HARDWARE) return
             val image = texture?.takeIf { source === frame.bitmap } ?: BitmapShader(
                 frame.bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP
             ).apply { filterMode = BitmapShader.FILTER_MODE_LINEAR }.also {
@@ -79,7 +92,7 @@ internal class LockGlass {
                 frame.screenRect.height().toFloat() / frame.bitmap.height)
             transform.postTranslate(frame.screenRect.left - x, frame.screenRect.top - y)
             image.setLocalMatrix(transform)
-            if (density > 0f && android.os.SystemClock.uptimeMillis() >= lensRetryAt) {
+            if (density > 0f) {
                 try {
                     val shader = lens ?: IosPinLens.make().also { lens = it }
                     shader.setInputShader("content", image)
@@ -90,14 +103,19 @@ internal class LockGlass {
                     surface.alpha = (opacity * 255f).toInt().coerceIn(0, 255)
                     canvas.drawPath(path, surface)
                     lensDrawn = true
+                    material = "glasmio"
                     return
                 } catch (_: Throwable) {
-                    lensRetryAt = android.os.SystemClock.uptimeMillis() + 1750L
+                    lensRetryAt = now + 5000L
                     lens = null
+                    surface.shader = null
+                    lensDrawn = compat.key(canvas,frame,x,y,width*.5f,press,opacity)
+                    if (lensDrawn) material = "canvas"
+                    return
                 }
             }
             surface.shader = image
-            surface.alpha = (255f * (if (density > 0f) .3f else opacity)).toInt().coerceIn(0, 255)
+            surface.alpha = (255f * opacity).toInt().coerceIn(0, 255)
             canvas.drawPath(path, surface)
         } catch (_: Throwable) {
             release()

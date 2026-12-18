@@ -65,6 +65,7 @@ object HookReporter {
     // Capability only. Never record individual controls, presses or event times.
     private var pinMotionEnabled = false
     private var pinKeypadDrawn = false
+    private var pinMaterial = ""
     private var layoutState = ""
     private var stackEnabled = false
     private var stackDrawn = false
@@ -85,6 +86,7 @@ object HookReporter {
         if (pinMotionEnabled == enabled) return
         pinMotionEnabled = enabled
         pinKeypadDrawn = false
+        pinMaterial = ""
         layoutState = ""
         if (registered) scheduleSend()
     }
@@ -92,12 +94,18 @@ object HookReporter {
     internal fun pinLayout(state: String) {
         if (!pinMotionEnabled || state == layoutState) return
         layoutState = state
-        if (state == "unavailable" || state == "label_fallback") pinKeypadDrawn = false
+        if (state == "unavailable" || state == "label_fallback") {
+            pinKeypadDrawn = false
+            pinMaterial = ""
+        }
     }
 
-    internal fun pinSurfaceDrawn() {
-        // Read on the next regular diagnostic request. No messages from drawing.
-        if (pinMotionEnabled) pinKeypadDrawn = true
+    internal fun pinSurfaceDrawn(material: String) {
+        // Aggregate rendering capability only. No input, timing or key IDs.
+        if (pinMotionEnabled) {
+            pinKeypadDrawn = true
+            pinMaterial = material
+        }
     }
 
     fun safeMode(value: Boolean) {
@@ -182,6 +190,7 @@ object HookReporter {
                 pinMotionEnabled = pinMotionEnabled,
                 pinKeypadDrawn = pinKeypadDrawn,
                 pinLayout = layoutState,
+                pinMaterial = pinMaterial,
                 stackEnabled = stackEnabled,
                 stackDrawn = stackDrawn
             )

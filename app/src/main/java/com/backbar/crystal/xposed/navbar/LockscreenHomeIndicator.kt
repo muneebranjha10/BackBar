@@ -55,6 +55,10 @@ internal object LockscreenHomeIndicator {
         val density: Float, val slop: Float, val source: String, val downTime: Long)
     private var swipe: Swipe? = null
     private var travel = 0f
+    private var startedFocused = false
+    private val finishCancelled: Runnable = Runnable {
+        if (swipe != null) Guard.run(TAG,Unit) { release(false) }
+    }
     private var baseTop = 0f
     private var settle: ValueAnimator? = null
     private var finishing = false
@@ -250,6 +254,11 @@ internal object LockscreenHomeIndicator {
         // Do not use it to suppress this independent lockscreen indicator.
         if (navigationMode == 0) { hide("Hidden: three-button navigation"); return }
         root.getLocationOnScreen(location)
+        if (!SwipeVisualPolicy.reachesBottom(root.height,location[1],displaySize.y,
+                root.resources.displayMetrics.density)) {
+            hide("Hidden: waiting for full lock window"); return
+        }
+        if (swipe != null && startedFocused && !root.hasWindowFocus()) resetMotion()
         val availableBottom = minOf(root.height, displaySize.y - location[1])
         val availableWidth = minOf(displaySize.x, root.width)
         val box = PillGeometry.calculateKeyguard(minOf(displaySize.x, displaySize.y),
@@ -311,7 +320,16 @@ internal object LockscreenHomeIndicator {
         val active = swipe
         if (event.actionMasked != MotionEvent.ACTION_DOWN && active != null &&
             !SwipeVisualPolicy.acceptEvent(active.downTime, active.source, event.downTime, source,
-                event.actionMasked == MotionEvent.ACTION_CANCEL)) return
+                event.actionMasked == MotionEvent.ACTION_CANCEL)) {
+            // A nested route may be the only one to get CANCEL when Samsung
+            // takes the gesture over. Give the original route time to continue.
+            if (event.actionMasked == MotionEvent.ACTION_CANCEL && active.downTime == event.downTime) {
+                main.removeCallbacks(finishCancelled)
+                main.postDelayed(finishCancelled,150L)
+            }
+            return
+        }
+        if (active != null && active.downTime == event.downTime) main.removeCallbacks(finishCancelled)
         if (!touchEvents.accept(event.downTime, event.eventTime, event.action, event.pointerCount))
             return
         when (event.actionMasked) {
@@ -331,6 +349,7 @@ internal object LockscreenHomeIndicator {
                 com.backbar.crystal.xposed.systemui.WallpaperSurfaceSource.request(64L) { _ -> }
                 panelRef?.get()?.let { contentMotion.begin(it, root) }
                 moveLogged = false
+                startedFocused = root.hasWindowFocus()
                 Log.i(TAG, "Swipe DOWN accepted: source=$source y=${event.rawY} bottom=$screenBottom")
                 swipe = Swipe(event.getPointerId(0), event.rawX, event.rawY, density,
                     ViewConfiguration.get(root.context).scaledTouchSlop.toFloat(), source, event.downTime)
@@ -380,6 +399,7 @@ internal object LockscreenHomeIndicator {
     }
 
     private fun release(upward: Boolean) {
+        main.removeCallbacks(finishCancelled)
         swipe = null
         if (travel <= 0f) { resetMotion(); update(); return }
         if (!upward) {
@@ -425,6 +445,13 @@ internal object LockscreenHomeIndicator {
             override fun onAnimationEnd(animation: android.animation.Animator) {
                 if (settle !== anim) return
                 settle = null
+                travel = target
+                if (target <= 0f) {
+                    contentMotion.restore()
+                    sheet?.reset()
+                    restoreRootDrawing()
+                }
+                rootRef?.get()?.postInvalidateOnAnimation()
                 done()
             }
         })
@@ -441,6 +468,8 @@ internal object LockscreenHomeIndicator {
     }
 
     private fun resetMotion() {
+        main.removeCallbacks(finishCancelled)
+        startedFocused = false
         swipe = null
         finishing = false
         releaseEpoch++
@@ -463,14 +492,25 @@ internal object LockscreenHomeIndicator {
         }
         private val rect = RectF()
         private var drawn = false
+        private var glossHeight = -1f
+        private val glossMatrix = android.graphics.Matrix()
         override fun draw(canvas: Canvas) {
             if (!isVisible || bounds.isEmpty) { drawn = false; return }
             rect.set(bounds)
             val radius = rect.height() / 2f
             val glass = sheet?.drawPill(canvas, rect) == true
-            if (!glass) canvas.drawRoundRect(rect, radius, radius, paint)
+            if (glossHeight != rect.height()) {
+                glossHeight = rect.height()
+                paint.shader = android.graphics.LinearGradient(0f,0f,0f,glossHeight,
+                    intArrayOf(Color.WHITE,0xedf6fcff.toInt(),0xbec5d5e5.toInt(),0xf9ffffff.toInt()),
+                    floatArrayOf(0f,.20f,.75f,1f),android.graphics.Shader.TileMode.CLAMP)
+            }
+            glossMatrix.setTranslate(rect.left,rect.top)
+            paint.shader?.setLocalMatrix(glossMatrix)
+            paint.alpha = if (glass) 147 else 255
+            canvas.drawRoundRect(rect, radius, radius, paint)
             rim.strokeWidth = maxOf(1f, rect.height() * .08f)
-            if (!glass) canvas.drawRoundRect(rect, radius, radius, rim)
+            canvas.drawRoundRect(rect, radius, radius, rim)
             if (!drawn) {
                 drawn = true
                 Log.i(TAG, "DRAWN on shade window overlay; glass=$glass")

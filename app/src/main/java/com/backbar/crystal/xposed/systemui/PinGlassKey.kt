@@ -22,6 +22,8 @@ internal class PinGlassKey(
 ) : Drawable() {
     private val sweep = Matrix()
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pool = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
     private val contrast = Paint(Paint.ANTI_ALIAS_FLAG)
     // Keep dark OEM digits legible on a bright native theme. No label text is read.
     private val darkInk = nativePad && (owner as? android.view.ViewGroup)?.let { group ->
@@ -34,7 +36,7 @@ internal class PinGlassKey(
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private var glow = 0f
     private var opacity = 255
-    private var reported = false
+    private var reported = ""
     private var radius = 0f
     private var flash = false
 
@@ -62,6 +64,12 @@ internal class PinGlassKey(
         val y = bounds.exactCenterY()
         // The highlight and internal shadow remain visible on a solid color,
         // with a cached wallpaper and when the system has no shareable texture.
+        pool.shader = RadialGradient(x-radius*.26f,y-radius*.56f,radius*1.52f,
+            intArrayOf(0x71ffffff,0x24f7faff,0x0905132c,0x380d1422,0x4abde6ff),
+            floatArrayOf(0f,.26f,.58f,.80f,1f), Shader.TileMode.CLAMP)
+        halo.shader = RadialGradient(x+radius*.17f,y+radius*.95f,radius*.92f,
+            intArrayOf(0x79e8faff,0x2dc3deff,0x00d0edff),
+            floatArrayOf(0f,.34f,1f), Shader.TileMode.CLAMP)
         edge.shader = RadialGradient(x, y, radius,
             intArrayOf(0x00000000, 0x02000000, 0x290b0c1a, 0x36dae8ff, 0x82ffffff.toInt()),
             floatArrayOf(0f,.65f,.875f,.976f,1f), Shader.TileMode.CLAMP)
@@ -113,6 +121,16 @@ internal class PinGlassKey(
         if (!deleting) {
             optics.key(canvas, owner, cx, cy, radius, glow, ios)
             val lens = optics.lensDrawn
+            // Maintain a curved, moving reflection even on a flat wallpaper
+            // or when the lock wallpaper is protected. No synthetic image.
+            sweep.setTranslate(glow*radius*.36f,glow*radius*.16f)
+            pool.shader?.setLocalMatrix(sweep)
+            pool.alpha = (opacity*(if (lens) .29f else .91f)).roundToInt()
+            canvas.drawCircle(cx,cy,radius,pool)
+            sweep.setTranslate(-glow*radius*.29f,-glow*radius*.11f)
+            halo.shader?.setLocalMatrix(sweep)
+            halo.alpha = (opacity*(if (lens) .38f else .88f)).roundToInt()
+            canvas.drawCircle(cx,cy,radius,halo)
             contrast.alpha = (opacity * (if (darkInk || !lens) 1f else .62f)).roundToInt()
             canvas.drawCircle(cx, cy, radius, contrast)
             edge.alpha = (opacity * (if (lens) .81f else 1f)).roundToInt()
@@ -137,9 +155,9 @@ internal class PinGlassKey(
     }
 
     private fun reportDrawn() {
-        if (!reported && !deleting) {
-            reported = true
-            HookReporter.pinSurfaceDrawn()
+        if (!deleting && reported != optics.material) {
+            reported = optics.material
+            HookReporter.pinSurfaceDrawn(reported)
         }
     }
 

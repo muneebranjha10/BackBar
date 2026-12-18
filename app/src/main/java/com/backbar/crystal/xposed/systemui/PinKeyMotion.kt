@@ -50,6 +50,14 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         get() = active?.get()
         set(value) { active = value?.let { WeakReference(it) } }
     private var failed = false
+    private var fallbackAttempt = false
+    private val retryGlass: Runnable = Runnable {
+        if (failed && !fallbackAttempt && enabled()) {
+            failed = false
+            fallbackAttempt = true
+            safe { known.keys.toList().firstOrNull(::visible)?.let { observe(it, false) } }
+        }
+    }
 
     fun install(): Int {
         if (buttons.none { HookEnv.findClass(it) != null }) return 0
@@ -126,8 +134,12 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         } catch (_: Throwable) {
             failed = true
             runCatching { stop() }
-            // Only the feature's availability is reported.
-            HookReporter.broken("PinKeyMotion.visual")
+            // One isolated layout failure can be a transient OEM theme rebuild.
+            // Retry the native geometry once. Never touch credential handling.
+            if (!fallbackAttempt) {
+                main.removeCallbacks(retryGlass)
+                main.postDelayed(retryGlass,160L)
+            } else HookReporter.broken("PinKeyMotion.visual")
         }
     }
 
@@ -162,7 +174,13 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         next.attach()
     }
 
-    override fun onViewAttachedToWindow(v: View) = safe { observe(v as ViewGroup, false) }
+    override fun onViewAttachedToWindow(v: View) {
+        if (v.javaClass.name !in roots) return
+        main.removeCallbacks(retryGlass)
+        failed = false
+        fallbackAttempt = false
+        safe { observe(v as ViewGroup, false) }
+    }
     override fun onViewDetachedFromWindow(v: View) {
         val watch = watches.remove(v as ViewGroup)
         if (watch != null) runCatching {
@@ -173,6 +191,11 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
 
     fun refresh() {
         main.post {
+            if (failed || !enabled()) {
+                main.removeCallbacks(retryGlass)
+                failed = false
+                fallbackAttempt = false
+            }
             safe {
                 HookReporter.pinSetting(GlassConfig.enabled && GlassConfig.pinKeyMotion)
                 if (!enabled() || session?.ios != GlassConfig.iosPin) stop()
@@ -230,7 +253,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             private set
         private val retry = PinMeasureRetry()
         private var materialOnly = false
-        private var preferNative = false
+        private var preferNative = fallbackAttempt
 
         fun restartEntrance() {
             enter = true
@@ -254,11 +277,11 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             materialOnly = true
             collect(root,0)
             val ok = PinMaterialPolicy.canDecorate(
-                root.javaClass.name == SAMSUNG_PANEL,
+                root.javaClass.name in roots,
                 root.rootView.width in 1 until root.rootView.height,
                 keys.size, keys.all { key ->
                     val v = key.view as? ViewGroup
-                    v != null && v.javaClass.name == SAMSUNG_KEY &&
+                    v != null && v.javaClass.name in buttons &&
                         (0 until v.childCount).any { i ->
                             val child = v.getChildAt(i)
                             child.isShown && child.width > 0 && child.height > 0 &&
@@ -367,7 +390,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 val resized = lastWidth != root.width || lastHeight != root.height
                 if (resized) {
                     retry.reset()
-                    preferNative = false
+                    preferNative = fallbackAttempt
                 }
                 val layoutRetry = !enter && !rescan && !resized &&
                     retry.afterLayout(waitingForLayout, layoutChanged)
@@ -449,6 +472,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         private var pressed = false
         private var material: PinGlassKey? = null
         private var original: Drawable? = null
+        private var recoil: Drawable? = null
         private var motion: Animation? = null
         private var lightAnimation: ValueAnimator? = null
 
@@ -466,7 +490,17 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             val glass = material ?: PinGlassKey(view, optics, deleting, ios, nativePad).also {
                 material = it
                 original = view.background
-                if (deleting) view.overlay.add(it) else view.background = it
+                if (deleting) view.overlay.add(it) else {
+                    // One UI can put the whole recoil disc in the foreground
+                    // instead of the background. Keep unrelated foregrounds.
+                    val front = view.foreground
+                    if (front != null && front === view.field("mRecoilDrawable") &&
+                        front.javaClass.name.endsWith(".SeslRecoilDrawable")) {
+                        recoil = front
+                        view.foreground = null
+                    }
+                    view.background = it
+                }
             }
             glass.setBounds(0, 0, view.width, view.height)
             val down = view.isEnabled && (view.isPressed ||
@@ -548,6 +582,8 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 if (deleting) view.overlay.remove(it)
                 else if (view.background === it) view.background = original
             }
+            recoil?.let { if (view.foreground == null && view.field("mRecoilDrawable") === it) view.foreground = it }
+            recoil = null
             material = null
             original = null
             pose = PinKeyFrames.rest

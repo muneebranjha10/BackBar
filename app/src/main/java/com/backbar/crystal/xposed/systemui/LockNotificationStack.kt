@@ -39,6 +39,7 @@ internal object LockNotificationStack {
     private const val STACK = "com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout"
     private const val ROOT = "com.android.systemui.shade.NotificationShadeWindowView"
     private const val PANEL = "com.android.systemui.shade.NotificationPanelViewController"
+    private var gesturesInstalled = false
     private var parentType: Class<*>? = null
     private var rowType: Class<*>? = null
     private var session: Session? = null
@@ -56,6 +57,14 @@ internal object LockNotificationStack {
     private var panelState: Int? = null
     private var bouncerShowing = false
     private var failed = false
+    private var recoveryUsed = false
+    private val resumeVisuals: Runnable = Runnable {
+        if (failed && !recoveryUsed && configured() && !DozeTracker.isDozing) {
+            failed = false
+            recoveryUsed = true
+            guarded(Unit) { lastHost?.get()?.let(::watch) }
+        }
+    }
     private var controller = WeakReference<Any>(null)
     private var closing = false
 
@@ -99,7 +108,12 @@ internal object LockNotificationStack {
         val touch = root.findMethod("dispatchTouchEvent") {
             it.declaringClass == root && it.parameterTypes.contentEquals(arrayOf(MotionEvent::class.java)) &&
                 it.returnType == Boolean::class.javaPrimitiveType
-        } ?: return 0
+        }
+        // Background glass can still identify a real keyguard host when a ROM
+        // does not expose a compatible touch override. Never move rows there.
+        parentType = parent
+        rowType = row
+        if (touch == null) return 0
         touch.intercept { chain ->
             if (Looper.myLooper() != Looper.getMainLooper()) return@intercept chain.proceed()
             val event = chain.args.firstOrNull() as? MotionEvent ?: return@intercept chain.proceed()
@@ -132,8 +146,7 @@ internal object LockNotificationStack {
                 }
             }
         } ?: return 0
-        parentType = parent
-        rowType = row
+        gesturesInstalled = true
         // Samsung reuses notification background display lists. A stable
         // row need not get a second onDraw when the keyguard becomes visible.
         var layoutHooks = 0
@@ -185,14 +198,18 @@ internal object LockNotificationStack {
         return try { block() } catch (t: Throwable) {
             failed = true
             runCatching { reset() }
-            HookReporter.broken("$TAG.visual")
+            val host = lastHost?.get()
+            if (!recoveryUsed && host?.isAttachedToWindow == true) {
+                host.removeCallbacks(resumeVisuals)
+                host.postDelayed(resumeVisuals,220L)
+            } else HookReporter.broken("$TAG.visual")
             Guard.fail(TAG, t)
             fallback
         }
     }
 
     private fun watch(host: ViewGroup) {
-        if (!host.isAttachedToWindow || host.display?.displayId != 0 ||
+        if (!gesturesInstalled || !host.isAttachedToWindow || host.display?.displayId != 0 ||
             parentType?.isInstance(host) != true) return
         if (lastHost?.get() !== host) lastHost = WeakReference(host)
         if (!enabled() || session?.host?.get() === host) return
@@ -210,6 +227,11 @@ internal object LockNotificationStack {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             android.os.Handler(Looper.getMainLooper()).post { refresh() }
             return
+        }
+        if (!configured() || DozeTracker.isDozing) {
+            lastHost?.get()?.removeCallbacks(resumeVisuals)
+            failed = false
+            recoveryUsed = false
         }
         guarded(Unit) {
             HookReporter.stackSetting(configured())
@@ -321,8 +343,9 @@ internal object LockNotificationStack {
 
     fun tilt(row: View): Float = session?.tilt(row) ?: 0f
 
-    fun materialAllowed(row: View): Boolean = enabled() && row.hasWindowFocus() &&
-        !PinKeyMotion.showingPanel() && inKeyguardHost(row)
+    fun materialAllowed(row: View): Boolean = enabled() &&
+        !PinKeyMotion.showingPanel() && inKeyguardHost(row) &&
+        (row.hasWindowFocus() || session?.kept(row) == true)
 
     private class Row(val view: View) {
         private val revealClip = Rect()
@@ -441,6 +464,12 @@ internal object LockNotificationStack {
         private val scanner = group.context.packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
         private val clearance = LockClearance(group)
         private val changes = StackArrival()
+        private val stability = StackStability()
+        private var anchorWindowBottom = 0f
+        private var trackedBottom = -1
+        private var trackedWidth = -1
+        private var shelfShown = false
+        fun kept(v: View) = rows.any { it.view === v }
         private var visibleCount = 0
         private var arrival = 1f
         private var arriving: ValueAnimator? = null
@@ -495,7 +524,12 @@ internal object LockNotificationStack {
         private fun schedule(group: ViewGroup) {
             if (scheduled || rows.isNotEmpty() || !group.isShown) return
             scheduled = true
-            group.postDelayed(settle, if (revealUntil > SystemClock.uptimeMillis()) 55L else 130L)
+            val now = SystemClock.uptimeMillis()
+            group.postDelayed(settle, when {
+                !stability.playEntrance(now) -> 32L
+                revealUntil > now -> 55L
+                else -> 130L
+            })
         }
         fun detach() {
             val group = host.get()
@@ -510,8 +544,10 @@ internal object LockNotificationStack {
             if (session === this) guarded(Unit) { reset() }
         }
 
-        fun canInteract(group: ViewGroup): Boolean =
-            group.isAttachedToWindow && group.hasWindowFocus() && group.isShown &&
+        fun canInteract(group: ViewGroup) = group.hasWindowFocus() && canDisplay(group)
+
+        private fun canDisplay(group: ViewGroup): Boolean =
+            group.isAttachedToWindow && group.isShown &&
                 group.windowVisibility == View.VISIBLE && !PinKeyMotion.showingPanel() &&
                 group.display?.displayId == 0 && group.rootView.height > group.rootView.width &&
                 keyguardHost(group) &&
@@ -519,17 +555,19 @@ internal object LockNotificationStack {
                 accessibility?.isTouchExplorationEnabled != true
 
         private fun suitable(group: ViewGroup): Boolean =
-            enabled() && canInteract(group) && group.alpha > .01f &&
+            enabled() && canDisplay(group) && group.alpha > .01f &&
                 group.field("mIsBeingDragged") != true &&
                 (group.field("mSwipeHelper").field("mIsSwiping") ?: group.field("mSwipingInProgress")) != true &&
-                group.field("mIsInsetAnimationRunning") != true
+                StackStability.allowLayout(group.hasWindowFocus(), rows.isNotEmpty(),
+                    group.field("mIsInsetAnimationRunning") == true)
 
         // build, beginPull and onPreDraw have already verified suitable(group)
         // for these native children. Requiring a second, row-private keyguard
         // flag here dropped every card on panel-state-only One UI builds.
         private fun eligible(v: View) =
             v.alpha > .01f &&
-            v.width > 0 && v.height > 0 && (expanded || !v.isPressed) && abs(v.translationX) < 1f && v.scaleY == 1f &&
+            v.width > 0 && v.height > 0 && (expanded || !v.isPressed || kept(v)) &&
+            abs(v.translationX) < 1f && v.scaleY == 1f &&
             v.field("mDrawingAppearAnimation") != true && v.field("mExpandAnimationRunning") != true &&
             v.field("mShowNoBackground") != true && v.call("isPinned") != true &&
             !IosNotificationCards.headsUp(v) && v.call("isHeadsUpAnimatingAway") != true &&
@@ -581,6 +619,12 @@ internal object LockNotificationStack {
             val candidates = all.subList(run.first, run.last + 1)
             val next = all.getOrNull(run.last+1)?.top
             val placement = placement(group, candidates, next) ?: return false
+            // A new native row can momentarily look like a section boundary
+            // halfway up the screen. Don't lift the existing deck to meet it.
+            if (previousFront > 0f && next != null && rows.size == candidates.size &&
+                rows.indices.all { rows[it] === candidates[it] } &&
+                anchorWindowBottom - (placement.bottom + anchorHostY) > 72f*d &&
+                retainFold(group,true)) return true
             if (banners.any { !StackPlacement.separateBanner(true, it.top, it.height, placement.front, d) })
                 return false
 
@@ -589,7 +633,8 @@ internal object LockNotificationStack {
             val retained = rows.any { it in candidates }
             val same = rows.size == candidates.size && rows.indices.all { rows[it] === candidates[it] }
             val animate = StackContinuity.animate(rows.size, candidates.size, retained,
-                initial == 0f && !expanded && pull == null && animation == null && ValueAnimator.areAnimatorsEnabled())
+                initial == 0f && !expanded && pull == null && animation == null && ValueAnimator.areAnimatorsEnabled() &&
+                    (rows.isNotEmpty() || stability.playEntrance(SystemClock.uptimeMillis())))
             if (animate) candidates.forEach { it.capture() }
             if (!same || animate) stopArrival()
             for (row in rows) if (row !in candidates) row.restore()
@@ -601,6 +646,7 @@ internal object LockNotificationStack {
             all.forEachIndexed { i, row -> if (i !in run) untouched.add(row) }
             rows.addAll(candidates)
             progress = initial
+            stability.committed()
             changes.reset()
             if (animate) startArrival(group)
             layout(group)
@@ -677,6 +723,9 @@ internal object LockNotificationStack {
             }
             if (icons !== shelf) releaseShelf()
             val viewportEnd = minOf(group.height, viewport.bottom)
+            trackedWidth = group.width
+            trackedBottom = viewportEnd
+            shelfShown = icons != null && icons.alpha > .01f
             shelfLimit = minOf(viewportEnd, limit - anchorHostY).toFloat()
             var reserve = 0
             if (icons != null) {
@@ -695,6 +744,7 @@ internal object LockNotificationStack {
         private fun applyPlacement(p: StackPlacement) {
             anchor = p.front
             foldedBottom = p.bottom
+            anchorWindowBottom = foldedBottom + anchorHostY
             openOffset = p.offset
         }
 
@@ -874,9 +924,42 @@ internal object LockNotificationStack {
             stopArrival()
             changes.reset()
             nextRowTop = null
+            if (rows.isNotEmpty()) stability.released(SystemClock.uptimeMillis())
             for (row in rows) runCatching { row.restore() }
             rows.clear()
             hit.setEmpty()
+        }
+
+        // A temporary overlap in the *unfolded* Samsung list can make stableRun
+        // empty even while the on-screen cards are safe. Keep only the real,
+        // measured views already in this group. No stale card is cloned.
+        private fun retainFold(group: ViewGroup, folded: Boolean): Boolean {
+            if (!folded || rows.size < 2 || !suitable(group) || !group.getLocalVisibleRect(viewport)) return false
+            val d = group.resources.displayMetrics.density
+            val hostY = hostPosition(group)
+            val bottom = anchorWindowBottom - hostY
+            val front = StackStability.front(bottom,rows.first().height,
+                StackGeometry.depth(rows.lastIndex),StackGeometry.STEP_DP*d)
+            if (front < viewport.top || bottom > minOf(group.height,viewport.bottom) ||
+                rows.any { it.view.parent !== group || !visibleRow(it.view) || !it.view.isShown ||
+                    !it.safeTransform() || !eligible(it.view) }) return false
+            val option = LockClearance.fingerprintOption()
+            val limit = StackPlacement.clearance(group.rootView.height,d,
+                clearance.sensorTop(group.rootView,option),(option ?: scanner) && Build.MODEL.startsWith("SM-S911"))
+            if (anchorWindowBottom > limit || group.rootView.height != anchorScreenHeight) return false
+            for (i in 0 until group.childCount) {
+                val v = group.getChildAt(i)
+                if (!visibleRow(v) || kept(v)) continue
+                val h = ((v.field("mActualHeight") as? Number)?.toInt() ?: v.height).coerceAtMost(v.height)
+                if (!StackStability.separated(front,bottom,v.y,h,d)) return false
+            }
+            if (!stability.keep(SystemClock.uptimeMillis(),folded,group === host.get(),true)) return false
+            stopArrival()
+            foldedBottom = bottom
+            anchor = front
+            layout(group)
+            group.postInvalidateDelayed(32L)
+            return true
         }
 
         override fun onPreDraw(): Boolean {
@@ -886,7 +969,7 @@ internal object LockNotificationStack {
                 // Some One UI versions re-show this same host without a
                 // fresh layout or a new row background display list.
                 if (!group.isShown || group.windowVisibility != View.VISIBLE ||
-                    !group.hasWindowFocus() || PinKeyMotion.showingPanel()) {
+                    PinKeyMotion.showingPanel()) {
                     clearGesture()
                     revealUntil = 0L
                     pendingPull = null
@@ -894,6 +977,17 @@ internal object LockNotificationStack {
                     IosNotificationCards.releaseStack(group)
                     expanded = false
                     return@guarded
+                }
+                if (!group.hasWindowFocus()) {
+                    // A heads-up window or a focus transfer must not replay
+                    // the original arrival. End any gesture without taking input.
+                    clearGesture()
+                    pendingPull = null
+                    revealUntil = 0L
+                    if (pull != null) {
+                        pull = null
+                        settleTo(false)
+                    }
                 }
                 if (keyguardHost(group)) IosNotificationCards.prepareStack(group)
                 else IosNotificationCards.releaseStack(group)
@@ -904,7 +998,8 @@ internal object LockNotificationStack {
                     if (expanded && count < 2) expanded = false
                     // Retry unsettled layouts on the scheduled pass, not
                     // on every draw while the native list is being laid out.
-                    if (count >= 2 && (before != count || !scheduled)) {
+                    if (count >= 2 && (before != count || !scheduled ||
+                            !stability.playEntrance(SystemClock.uptimeMillis()))) {
                         if (scheduled) { group.removeCallbacks(settle); scheduled = false }
                         fold(group)
                         if (rows.isEmpty()) schedule(group)
@@ -919,7 +1014,12 @@ internal object LockNotificationStack {
                 val folded = progress == 0f && !expanded && animation == null && pull == null
                 val previousFront = if (folded) anchor else 0f
                 val transient = group.field("mAnimationRunning") == true
-                val moved = anchorScreenHeight != group.rootView.height || anchorHostY != hostPosition(group)
+                val icons = group.field("mShelf") as? View
+                val hasShelf = nextRowTop == null && icons != null && icons.isShown && icons.parent === group &&
+                    icons.alpha > .01f && icons.height > 0 && icons.translationY.isFinite()
+                val moved = anchorScreenHeight != group.rootView.height || anchorHostY != hostPosition(group) ||
+                    trackedWidth != group.width || hasShelf != shelfShown ||
+                    (group.getLocalVisibleRect(viewport) && trackedBottom != minOf(group.height,viewport.bottom))
                 var changed = count != before
                 var safe = true
                 var applyAgain = shelf?.let { it.translationY != assignedShelfY || !it.isShown } == true
@@ -965,8 +1065,9 @@ internal object LockNotificationStack {
                 val dirty = changed || count != tracked || !safe
                 val action = changes.decide(SystemClock.uptimeMillis(), changed, moving && (dirty || changes.pending),
                     safe && (folded || !dirty))
-                if (action == StackArrival.Action.COMMIT) {
+                if (action == StackArrival.Action.COMMIT || stability.retrying) {
                     if (!build(group, progress, previousFront)) {
+                        if (retainFold(group,folded)) return@guarded
                         restore()
                         if (count < 2) expanded = false
                         schedule(group)
@@ -981,11 +1082,16 @@ internal object LockNotificationStack {
                 }
                 if (moved) {
                     val result = placement(group, rows, nextRowTop)
-                    if (result == null) { restore(); schedule(group); return@guarded }
+                    if (result == null) {
+                        if (retainFold(group,folded)) return@guarded
+                        restore()
+                        schedule(group)
+                        return@guarded
+                    }
                     applyPlacement(result)
                 } else if (changed && folded) {
-                    anchor = foldedBottom - rows.first().height -
-                        StackGeometry.depth(rows.lastIndex) * StackGeometry.STEP_DP * d
+                    anchor = StackStability.front(foldedBottom,rows.first().height,
+                        StackGeometry.depth(rows.lastIndex),StackGeometry.STEP_DP*d)
                 }
                 if (moved || applyAgain || changed || progress != lastLayoutProgress ||
                     arrival != lastLayoutArrival || materialMoving() != lastLayoutMotion)

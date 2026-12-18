@@ -24,6 +24,7 @@ class ObserveModuleStatusUseCase(private val repository: StatusRepository) {
             pinMotionEnabled = current?.pinMotionEnabled == true,
             pinKeypadDrawn = current?.pinKeypadDrawn == true,
             pinLayout = current?.pinLayout.orEmpty(),
+            pinMaterial = current?.pinMaterial.orEmpty(),
             stackHooks = count("LockNotificationStack"),
             gestureHooks = count("LockscreenGestureRouter"),
             stackEnabled = current?.stackEnabled == true,

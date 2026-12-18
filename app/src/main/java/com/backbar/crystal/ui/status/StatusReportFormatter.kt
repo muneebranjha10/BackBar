@@ -37,6 +37,10 @@ object StatusReportFormatter {
         appendLine(context.getString(R.string.report_module_apk, report.moduleApkPath, state.installedApkPath))
         appendLine(context.getString(R.string.report_hooked_framework, report.framework))
         appendLine(context.getString(R.string.report_capture, report.captureAvailable.toString()))
+        if (report.pinMotionEnabled) {
+            appendLine("PIN layout · " + report.pinLayout.ifBlank { "Pending" })
+            appendLine("PIN glass · " + report.pinMaterial.ifBlank { "Pending" })
+        }
 
         lines(context, R.string.report_section_mods, report.mods.map { mod ->
             mod.name + ": " + mod.hooks + (if (mod.broken) " (" + context.getString(R.string.mod_report_paused) + ")" else "")

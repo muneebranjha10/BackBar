@@ -44,7 +44,8 @@ internal object IosNotificationCards {
     private val spring = Interpolator { NotificationSpring.progress(it) }
     private val xy = IntArray(2)
     private var sharedLens: BackdropV2Lens? = null
-    private var lensFailed = false
+    private var lensRetryAt = 0L
+    private var nextWallpaperRequest = 0L
     private var firstMaterial = true
     private var firstLens = true
     private val glass = LockGlass()
@@ -65,7 +66,7 @@ internal object IosNotificationCards {
         method.intercept { chain ->
             val view = chain.thisObject as? View ?: return@intercept chain.proceed()
             val canvas = chain.args.firstOrNull() as? Canvas ?: return@intercept chain.proceed()
-            if (Looper.myLooper() != Looper.getMainLooper() || !canvas.isHardwareAccelerated) {
+            if (Looper.myLooper() != Looper.getMainLooper()) {
                 return@intercept chain.proceed()
             }
             val row = if (active() || GlassConfig.headsUp) findRow(view, rowType) else null
@@ -74,7 +75,7 @@ internal object IosNotificationCards {
             var stackMode = DrawMode.NATIVE
             val layer = Guard.run("$TAG.tint", -1) {
                 if (row == null) return@run -1
-                if (GlassConfig.enabled && GlassConfig.headsUp && !DozeTracker.isDozing &&
+                if (canvas.isHardwareAccelerated && GlassConfig.enabled && GlassConfig.headsUp && !DozeTracker.isDozing &&
                     LiquidBanners.painting(row)) {
                     val bounds = (view.field("mBackground") as? Drawable)?.bounds ?: return@run -1
                     val saved = LiquidBanners.material(view, row, canvas, bounds)
@@ -200,7 +201,7 @@ internal object IosNotificationCards {
     }
 
     private fun layerAlpha(v: View?): Int {
-        if (v == null || !cards.containsKey(v) || !v.isAttachedToWindow || !v.isShown || v.display?.displayId != 0 ||
+        if (v == null || !v.isAttachedToWindow || !v.isShown || v.display?.displayId != 0 ||
             v.field("mIsPinned") == true || v.field("mExpandAnimationRunning") == true) return 0
         val stock = v.field("mBackground") as? Drawable ?: return 0
         if (!stock.isVisible || stackClip(v, stock.bounds) == null) return 0
@@ -323,7 +324,7 @@ internal object IosNotificationCards {
                     HookEnv.log("$TAG: continuous stack glass shell rendered")
                 }
             } else card.draw(c, alpha)
-            if (locked || !lensFailed) drawOptics(c, v, card, locked, stacked, alpha, d)
+            drawOptics(c, v, card, locked, stacked, alpha, d)
             if (firstMaterial) {
                 firstMaterial = false
                 HookEnv.log("$TAG: native background glass rendered")
@@ -346,7 +347,7 @@ internal object IosNotificationCards {
                 x + b.width() > frame.screenRect.right || y + b.height() > frame.screenRect.bottom) return
             if (locked && !stacked)
                 glass.transmit(c, card.path, frame, x, y, b.width(), b.height(), .45f * alpha / 255f)
-            if (lensFailed) return
+            if (!c.isHardwareAccelerated || android.os.SystemClock.uptimeMillis() < lensRetryAt) return
             val lens = sharedLens ?: BackdropV2Lens().also { sharedLens = it }
             // The shader masks the bevel itself. No per-row layer, path clip or second row draw.
             val drawn = lens.draw(c, card.path, frame, x, y, b.width(), b.height(), card.radii,
@@ -358,8 +359,8 @@ internal object IosNotificationCards {
                 HookEnv.log("$TAG: wallpaper refraction rendered")
             }
         } catch (failure: Throwable) {
-            // Do not compile a rejected shader again for every card or every frame.
-            lensFailed = true
+            // A transient GPU/context failure must not disable later lock sessions.
+            lensRetryAt = android.os.SystemClock.uptimeMillis() + 5000L
             sharedLens = null
             Guard.fail("$TAG.optics", failure)
         }
@@ -384,20 +385,40 @@ internal object IosNotificationCards {
         cachedUser = user
         if (cachedRoot.get() !== root) cachedRoot = WeakReference(root)
         cachedFrame = null
-        val frame = trackedFrame(root, user) ?: recentFrame(root) ?: LockGlassAsset.frame(root, user) ?: return null
+        val frame = trackedFrame(root, user) ?: recentFrame(root) ?: LockGlassAsset.frame(root, user)
+        if (frame == null) requestWallpaper(root,user)
         cachedFrame = frame
         return frame
     }
 
-    // A live Samsung engine can skip CanvasEngine entirely. Only borrow
-    // an existing current-user lock wallpaper with the same screen crop.
+    // Opening the PIN directly may bypass the swipe entirely. Prime one eligible
+    // wallpaper surface on demand. Never request the keyguard window itself.
+    private fun requestWallpaper(root: View, user: Int) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now < nextWallpaperRequest || !GlassConfig.enabled || DozeTracker.isDozing ||
+            !root.isAttachedToWindow || root.display?.displayId != 0) return
+        nextWallpaperRequest = now + 800L
+        val owner = WeakReference(root)
+        runCatching {
+            WallpaperSurfaceSource.request(110L) {
+                val window = owner.get() ?: return@request
+                if (!window.isAttachedToWindow || !window.isShown || DozeTracker.isDozing ||
+                    ActivityManager::class.java.callStatic("getCurrentUser") != user) return@request
+                lockFrameTime = -1L
+                cachedFrame = null
+                PinKeyMotion.onBackdropChanged()
+                if (active()) cards.keys.toList().forEach { if (it.rootView === window) it.invalidate() }
+            }
+        }
+    }
+
+    // Some Samsung wallpaper engines supply an overscanned surface rather
+    // than a bitmap at the exact display aspect ratio.
     private fun recentFrame(root: View): BackdropFrame? {
         val bitmap = WallpaperSurfaceSource.recentBitmap() ?: return null
-        if (bitmap.width.toLong() * root.height / root.width !in
-            (bitmap.height - 2L)..(bitmap.height + 2L)) return null
         root.getLocationOnScreen(xy)
-        val bounds = Rect(xy[0], xy[1], xy[0] + root.width, xy[1] + root.height)
-        return BackdropFrame(bitmap, bounds, bitmap.width.toFloat() / root.width)
+        return BackdropFrame.cover(bitmap,xy[0],xy[1],root.width,root.height,
+            android.os.SystemClock.uptimeMillis())
     }
 
     private fun trackedFrame(root: View, user: Int): BackdropFrame? {

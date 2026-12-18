@@ -58,6 +58,7 @@ object SystemUiModule {
         BackGestureGlass::refresh,
         PinKeyMotion::refresh,
         IosNavBar::refresh,
+        LockNotificationStack::refresh,
         IosNotificationCards::refresh,
         LockscreenHomeIndicator::refresh,
         NativeCrystalSwitch::refresh,
