@@ -9,6 +9,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BixbyMotionTest {
+    @Test fun glassStaysVisibleAsRealReplyAppears() {
+        val motion = BixbyMotion()
+        motion.show(Stage.THINKING,0)
+        val height = BixbyMotion.answerHeight(945,489)
+        motion.show(Stage.ANSWER,300,height)
+        assertEquals(0f,BixbyMotion.replyOpacity(100),0f)
+        assertEquals(.5f,BixbyMotion.replyOpacity(200),.001f)
+        assertEquals(1f,BixbyMotion.replyOpacity(255),0f)
+        val card = motion.sample(555)
+        assertEquals(1f,card.opacity,0f)
+        assertEquals(1f,card.card,0f)
+        assertTrue((BixbyMotion.TOP + card.h - .032f)*945 > 105 + 489)
+    }
     @Test fun optInAndSynced() {
         assertFalse(GlassPrefMapper.default(GlassToggle.BIXBY_GLASS))
         assertEquals(PrefKeys.BIXBY_GLASS, GlassPrefMapper.key(GlassToggle.BIXBY_GLASS))

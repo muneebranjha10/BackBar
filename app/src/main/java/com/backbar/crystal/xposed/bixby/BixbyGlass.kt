@@ -6,7 +6,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.graphics.RenderEffect
 import android.graphics.Shader
-import android.graphics.ColorMatrixColorFilter
+import android.graphics.RuntimeShader
 import android.os.PowerManager
 import android.os.SystemClock
 import android.view.*
@@ -22,6 +22,25 @@ import kotlin.math.*
 
 /** Only Samsung's compact assistant window. No power events, mic or transcript hooks. */
 internal object BixbyGlass {
+    private const val REPLY_INK = """
+uniform shader resultLayer;
+uniform float panelWidth;
+uniform float reveal;
+half4 main(float2 p) {
+    half4 s = resultLayer.eval(p);
+    if (s.a < .001 || reveal <= 0.0) return half4(0.0);
+    float3 c = float3(s.rgb) / float(s.a);
+    // The short grey drag handle sits in the middle of the top gutter.
+    if (abs(p.x - panelWidth*.5) < panelWidth*.084 && p.y < panelWidth*.046
+        && max(c.r,c.g) < .57) return half4(0.0);
+    // The observed One UI panel is deep navy. Preserve bright glyphs,
+    // action icons and non-blue content, including anti-aliased edges.
+    float navy = smoothstep(.045,.15,c.b-max(c.r,c.g))
+        * (1.0-smoothstep(.43,.64,c.b));
+    float paper = (1.0-smoothstep(.095,.29,max(c.r,c.g))) * navy;
+    return s * half(reveal * (1.0-paper));
+}
+"""
     private const val WINDOW = "com.samsung.android.bixby.agent.mainui.main.flexible.view.FlexibleWindow"
     private var active: Session? = null
     private var pending = WeakReference<ViewGroup>(null)
@@ -149,7 +168,7 @@ internal object BixbyGlass {
                     if (now-unmatchedSince > 1200L) return stop()
                 } else unmatchedSince = -1L
                 if (!placement.applyFrame(dim,answering)) return stop()
-                surface.visibility = if (answering) View.INVISIBLE else View.VISIBLE
+                surface.visibility = View.VISIBLE
                 surface.show(stage,if (answering) placement.height(dim) else .52f,now)
                 if (stage == Stage.LISTENING) {
                     if (lastLease < 0 || now-lastLease > 1200L) {
@@ -189,6 +208,7 @@ internal object BixbyGlass {
             releaseLens()
             answering = false
             if (animate && surface.visibility == View.VISIBLE && !closing && attached && dim.isAttachedToWindow && ValueAnimator.areAnimatorsEnabled()) {
+                runCatching { placement.applyFrame(dim,false) }
                 closing = true
                 surface.show(Stage.CLOSED)
                 window.postDelayed(reveal,185L)
@@ -231,27 +251,22 @@ internal object BixbyGlass {
         private val vertical = Shift(content,false)
         private val hidden = mutableMapOf<View,Shift>()
         private val xy = IntArray(2)
-        // Style the actual answer once. Keep the native handle and actions.
-        private var tinted = false
-        private val answerTint by lazy {
-            RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(floatArrayOf(
-                .56f,.38f,.06f,0f,0f,
-                .17f,.77f,.06f,0f,0f,
-                .17f,.38f,.45f,0f,0f,
-                .12f,.10f,0f,.78f,0f
-            )))
-        }
+        // Keep Samsung's live content and hit targets. Remove the navy backing
+        // in the result layer only, without reading or copying reply text.
+        private val ink by lazy { RuntimeShader(REPLY_INK) }
+        private var effectApplied = false
+        private var effectWidth = 0
+        private var revealed = false
         private val notification = (area.parent as? View)?.part("flexible_notification")
         private var start = -1L
-        private var blur = false
-        fun height(dim: View): Float = max(.52f,area.height.toFloat()/dim.width+.162f)
+        fun height(dim: View): Float = BixbyMotion.answerHeight(dim.width,area.height)
         fun fits(dim: View): Boolean = dim.width > 0 && area.height>0 &&
             height(dim) <= 1.10f && area.height < dim.height*.55f &&
             !(notification?.let { it.isShown && it.alpha>.1f && it.height>0 } ?: false)
         fun applyFrame(dim: View, answering: Boolean): Boolean {
             if (content.parent !== dim || area.parent !== content || dim.width <= 0) return false
             if (notification?.let { it.isShown && it.alpha > .1f && it.height > 0 } == true) return false
-            if (answering && (!fits(dim) || !area.isShown || area.width <= 0)) return false
+            if (answering && (!area.isHardwareAccelerated || !fits(dim) || !area.isShown || area.width <= 0)) return false
             val iterator = hidden.entries.iterator()
             while (iterator.hasNext()) {
                 val (child,shift) = iterator.next()
@@ -269,7 +284,7 @@ internal object BixbyGlass {
             }
             if (!answering) {
                 vertical.reset()
-                clearBlur()
+                clearReplyEffect()
                 start = -1L
                 return true
             }
@@ -277,7 +292,7 @@ internal object BixbyGlass {
             val origin = xy[1]
             val inset = dim.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars() or
                 WindowInsets.Type.displayCutout())?.top ?: 0
-            val top = max(origin,inset) + (.024f*dim.width).roundToInt()
+            val top = max(origin+(.111f*dim.width).roundToInt(),inset+2)
             if (top-origin+area.height > height(dim)*dim.width) return false
             area.getLocationOnScreen(xy)
             vertical.to(content.top + top - xy[1])
@@ -285,24 +300,29 @@ internal object BixbyGlass {
             return true
         }
         private fun revealAnswer(dim: View) {
-            if (!area.isHardwareAccelerated || (tinted && !blur)) return
+            if (revealed && effectWidth == area.width) return
             val now = SystemClock.uptimeMillis()
             if (start < 0L) start = now
-            val t = if (ValueAnimator.areAnimatorsEnabled()) ((now-start)/210f).coerceIn(0f,1f) else 1f
-            val r = dim.width*.009f*(1f-t)*(1f-t)
-            blur = r > .5f
-            area.setRenderEffect(if (blur) RenderEffect.createBlurEffect(r,r,answerTint,Shader.TileMode.CLAMP)
-                else answerTint)
-            tinted = true
-            if (blur) area.postInvalidateOnAnimation()
+            val opacity = if (ValueAnimator.areAnimatorsEnabled())
+                BixbyMotion.replyOpacity(now-start) else 1f
+            ink.setFloatUniform("panelWidth",area.width.toFloat())
+            ink.setFloatUniform("reveal",opacity)
+            val effect = RenderEffect.createRuntimeShaderEffect(ink,"resultLayer")
+            val r = dim.width*.006f*(1f-opacity)
+            area.setRenderEffect(if (opacity > 0f && r > .5f)
+                RenderEffect.createBlurEffect(r,r,effect,Shader.TileMode.CLAMP) else effect)
+            effectApplied = true
+            effectWidth = area.width
+            revealed = opacity >= 1f
+            if (!revealed) area.postInvalidateOnAnimation()
         }
-        private fun clearBlur() {
-            if (tinted) area.setRenderEffect(null)
-            tinted = false
-            blur = false
+        private fun clearReplyEffect() {
+            if (effectApplied) area.setRenderEffect(null)
+            effectApplied = false
+            revealed = false
         }
         fun restore() {
-            clearBlur()
+            clearReplyEffect()
             start = -1L
             vertical.reset()
             hidden.values.forEach { it.reset() }

@@ -55,6 +55,15 @@ internal class BixbyMotion {
         return v.copy(h = v.h * (1f + kick))
     }
     companion object {
+        // Leave space for the status bar above and one glass handle below.
+        fun answerHeight(width: Int, resultHeight: Int) =
+            maxOf(.52f, resultHeight.toFloat() / width + .162f)
+
+        fun replyOpacity(elapsed: Long): Float {
+            val t = ((elapsed - 145L) / 110f).coerceIn(0f,1f)
+            return t*t*(3f-2f*t)
+        }
+
         const val TOP = .012f
         private val rest = Bubble(.30f,.086f,.043f,0f,0f,0f,0f)
         val lens = Bubble(.405f,.31f,.155f,1f,0f,0f,1f)
