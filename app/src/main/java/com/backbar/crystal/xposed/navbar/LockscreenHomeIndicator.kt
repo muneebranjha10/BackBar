@@ -534,8 +534,9 @@ internal object LockscreenHomeIndicator {
     fun transitionWallpaper(root: View): com.backbar.crystal.xposed.glass.BackdropFrame? =
         if (rootRef?.get() === root) sheet?.transitionFrame() else null
 
-    fun wallpaperChanged() {
+    fun wallpaperChanged(sleeping: Boolean = false) {
         sheet?.clearWallpaper()
+        if (sleeping) return
         pill?.invalidateSelf()
         refresh()
     }

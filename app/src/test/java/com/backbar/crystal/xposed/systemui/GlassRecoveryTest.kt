@@ -7,6 +7,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GlassRecoveryTest {
+    @Test fun idleGlassSurvivesRedrawUntilSourceChanges() {
+        for (age in listOf(0L, 999L, 1000L, 1001L, 8500L, 30_000L)) {
+            assertTrue(WallpaperPolicy.usableFrame(age,true,true))
+            assertEquals(age <= 1000L,WallpaperPolicy.usableFrame(age,true,false))
+            assertFalse(WallpaperPolicy.usableFrame(age,false,true))
+            assertFalse(WallpaperPolicy.usableFrame(age,false,false))
+        }
+        assertFalse(WallpaperPolicy.usableFrame(-1L,true,true))
+    }
+
     @Test fun wallpaperSwapDropsStaleImagesButKeepsNewEngineFrame() {
         assertFalse(WallpaperPolicy.keepTracker(23,24,true))
         assertFalse(WallpaperPolicy.keepTracker(-1,-1,true))

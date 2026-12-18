@@ -10,6 +10,11 @@ internal object WallpaperPolicy {
         else -> null
     }
 
+    // An idle lens can use the last valid lock texture until it is replaced.
+    // Gesture captures and launcher previews still require a fresh frame.
+    fun usableFrame(age: Long, sameSource: Boolean, idleLens: Boolean): Boolean =
+        sameSource && age >= 0L && (idleLens || age <= 1000L)
+
     fun keepTracker(sourceId: Int, lockId: Int, sameUser: Boolean): Boolean =
         sameUser && lockId > 0 && sourceId == lockId
 

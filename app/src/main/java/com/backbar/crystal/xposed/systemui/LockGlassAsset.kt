@@ -43,11 +43,14 @@ internal object LockGlassAsset {
     private val location = IntArray(2)
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action != Intent.ACTION_SCREEN_OFF) {
+            val sleeping = intent.action == Intent.ACTION_SCREEN_OFF
+            if (!sleeping) {
                 Guard.run("Wallpaper.tracker",Unit) { LockWallpaperTracker.wallpaperChanged(context) }
-                WallpaperSurfaceSource.forgetLockFrame()
-                IosNotificationCards.forgetWallpaper()
-                Guard.run("Wallpaper.indicator",Unit) { LockscreenHomeIndicator.wallpaperChanged() }
+            }
+            WallpaperSurfaceSource.forgetLockFrame()
+            IosNotificationCards.forgetWallpaper()
+            Guard.run("Wallpaper.indicator",Unit) {
+                LockscreenHomeIndicator.wallpaperChanged(sleeping)
             }
             clear()
         }

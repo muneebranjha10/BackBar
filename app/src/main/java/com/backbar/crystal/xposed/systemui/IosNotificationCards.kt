@@ -395,8 +395,10 @@ internal object IosNotificationCards {
         cachedFrame = null
         val frame = trackedFrame(root, user) ?: recentFrame(root) ?: LockGlassAsset.frame(root, user)
         if (frame == null) requestWallpaper(root,user)
-        cachedFrame = frame
-        return frame
+        // A static file or newer engine frame always wins. Keep the lens
+        // visible while a replacement surface request is in flight.
+        cachedFrame = frame ?: recentFrame(root, idleLens = true)
+        return cachedFrame
     }
 
     // Opening the PIN directly may bypass the swipe entirely. Prime one eligible
@@ -422,8 +424,8 @@ internal object IosNotificationCards {
 
     // Some Samsung wallpaper engines supply an overscanned surface rather
     // than a bitmap at the exact display aspect ratio.
-    private fun recentFrame(root: View): BackdropFrame? {
-        val bitmap = WallpaperSurfaceSource.recentBitmap() ?: return null
+    private fun recentFrame(root: View, idleLens: Boolean = false): BackdropFrame? {
+        val bitmap = WallpaperSurfaceSource.recentBitmap(idleLens = idleLens) ?: return null
         root.getLocationOnScreen(xy)
         return BackdropFrame.cover(bitmap,xy[0],xy[1],root.width,root.height,
             android.os.SystemClock.uptimeMillis())

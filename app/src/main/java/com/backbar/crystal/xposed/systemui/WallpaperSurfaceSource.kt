@@ -138,11 +138,11 @@ internal object WallpaperSurfaceSource {
     /** Borrow the latest successful wallpaper-only copy, not a screen image.
      * Caller must not recycle a borrowed frame. Reject old/user-switched engines.
      */
-    fun recentBitmap(forCover: Boolean = false): Bitmap? {
+    fun recentBitmap(forCover: Boolean = false, idleLens: Boolean = false): Bitmap? {
         if (forCover && !recentIsCover) return null
         val e = engine?.get() ?: return null
-        if (recentEngine?.get() !== e || !eligible(e) ||
-            SystemClock.uptimeMillis() - recentAt > 1000L) return null
+        if (!WallpaperPolicy.usableFrame(SystemClock.uptimeMillis() - recentAt,
+                recentEngine?.get() === e && eligible(e), idleLens && !forCover)) return null
         return recent?.takeUnless { it.isRecycled }
     }
 

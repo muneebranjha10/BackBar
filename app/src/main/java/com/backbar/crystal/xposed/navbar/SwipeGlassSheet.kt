@@ -209,7 +209,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                             if (generation != token || image.isRecycled ||
                                 ActivityManager::class.java.callStatic("getCurrentUser") != user ||
                                 !v.isAttachedToWindow || v.width != w || v.height != h) return@request
-                            // Invalidate only. drawPill rechecks wallpaper eligibility and age.
+                            // The idle pill rechecks the engine and user at draw time.
                             onPillTextureChanged?.invoke()
                         }
                     }
@@ -440,7 +440,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
             ActivityManager::class.java.callStatic("getCurrentUser") != wallpaperUser) return false
         v.getLocationOnScreen(location)
         val f = currentFrame()?.takeIf { textureOpacity(it) > 0f }
-            ?: WallpaperSurfaceSource.recentBitmap()?.let {
+            ?: WallpaperSurfaceSource.recentBitmap(idleLens = true)?.let {
                 BackdropFrame.cover(it,location[0],location[1],v.width,v.height,
                     android.os.SystemClock.uptimeMillis())
             } ?: return false
@@ -567,9 +567,10 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         fileRetryAt = 0L
         lastPrepareAt = Long.MIN_VALUE
         canvasLens.clear()
+        // Also invalidate an outstanding gesture capture before its first frame.
+        liveEpoch++
         if (!attempted && frame == null && !loading && liveFrame == null) return
         generation++
-        liveEpoch++
         liveFrame = null
         liveSeenThisGesture = false
         loading = false
