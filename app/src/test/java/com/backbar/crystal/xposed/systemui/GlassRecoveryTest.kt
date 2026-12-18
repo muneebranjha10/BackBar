@@ -7,6 +7,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GlassRecoveryTest {
+    @Test fun wallpaperSwapDropsStaleImagesButKeepsNewEngineFrame() {
+        assertFalse(WallpaperPolicy.keepTracker(23,24,true))
+        assertFalse(WallpaperPolicy.keepTracker(-1,-1,true))
+        assertFalse(WallpaperPolicy.keepTracker(24,24,false))
+        assertTrue(WallpaperPolicy.keepTracker(24,24,true))
+    }
+    @Test fun wallpaperRetriesCoverSlowSwitchAndStop() {
+        val delays = (0..20).mapNotNull(WallpaperPolicy::retryDelay)
+        assertEquals(4,delays.size)
+        assertTrue(delays.first() < 500L)
+        assertTrue(delays.sum() in 5000L..6000L)
+        assertNull(WallpaperPolicy.retryDelay(4))
+    }
     @Test fun neverPreferAnExpiredFrameToAvailableWallpaper() {
         for (age in 0L..1000L) {
             assertEquals(age<=240,GlassFallback.useLive(age,true))

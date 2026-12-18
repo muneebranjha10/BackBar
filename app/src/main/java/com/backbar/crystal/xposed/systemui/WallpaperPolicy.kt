@@ -1,6 +1,18 @@
 package com.backbar.crystal.xposed.systemui
 
 internal object WallpaperPolicy {
+    // A wallpaper broadcast can precede both the new file and its first frame.
+    fun retryDelay(attempt: Int): Long? = when (attempt) {
+        0 -> 250L
+        1 -> 650L
+        2 -> 1500L
+        3 -> 3000L
+        else -> null
+    }
+
+    fun keepTracker(sourceId: Int, lockId: Int, sameUser: Boolean): Boolean =
+        sameUser && lockId > 0 && sourceId == lockId
+
     // Repeated gesture samples and an occasional full-display cover have
     // different memory budgets, even at the same request interval.
     fun scale(width: Int, height: Int, cover: Boolean = false): Float {

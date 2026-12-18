@@ -17,6 +17,8 @@ import com.backbar.crystal.xposed.glass.BackdropFrame
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.callStatic
 import com.backbar.crystal.xposed.hook.openHostWallpaper
+import com.backbar.crystal.xposed.navbar.LockscreenHomeIndicator
+import com.backbar.crystal.xposed.hook.Guard
 import java.util.concurrent.Executors
 import kotlin.math.ceil
 
@@ -34,11 +36,35 @@ internal object LockGlassAsset {
     private var owner = -1
     private var loading = false
     private var retryAfter = 0L
+    private var retryIndex = 0
+    private val retry = Runnable { if (allowed() && !loading && image == null) refreshMaterials() }
     private var listening = false
     private var image: Bitmap? = null
     private val location = IntArray(2)
     private val receiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) = clear()
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != Intent.ACTION_SCREEN_OFF) {
+                Guard.run("Wallpaper.tracker",Unit) { LockWallpaperTracker.wallpaperChanged(context) }
+                WallpaperSurfaceSource.forgetLockFrame()
+                IosNotificationCards.forgetWallpaper()
+                Guard.run("Wallpaper.indicator",Unit) { LockscreenHomeIndicator.wallpaperChanged() }
+            }
+            clear()
+        }
+    }
+
+    fun watch(context: Context) {
+        if (listening) return
+        val app = context.applicationContext ?: return
+        listening = runCatching {
+            val actions = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_WALLPAPER_CHANGED)
+                addAction("android.intent.action.USER_SWITCHED")
+            }
+            app.registerReceiver(receiver,actions,Context.RECEIVER_NOT_EXPORTED)
+            true
+        }.getOrDefault(false)
     }
 
     private fun allowed() = GlassConfig.enabled && !DozeTracker.isDozing &&
@@ -53,6 +79,8 @@ internal object LockGlassAsset {
     }
 
     private fun clear() {
+        main.removeCallbacks(retry)
+        retryIndex = 0
         epoch++
         owner = -1
         loading = false
@@ -95,15 +123,7 @@ internal object LockGlassAsset {
             loading = false
             return
         }
-        if (!listening) listening = runCatching {
-            val actions = IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_OFF)
-                addAction(Intent.ACTION_WALLPAPER_CHANGED)
-                addAction("android.intent.action.USER_SWITCHED")
-            }
-            app.registerReceiver(receiver, actions, Context.RECEIVER_NOT_EXPORTED)
-            true
-        }.getOrDefault(false)
+        watch(app)
         if (!listening) { loading = false; return }
         worker.execute {
             val result = runCatching {
@@ -112,7 +132,17 @@ internal object LockGlassAsset {
             main.post {
                 if (epoch != request) return@post
                 loading = false
-                if (result == null || !allowed() || owner != user || !sameUser(user)) return@post
+                if (!allowed() || owner != user || !sameUser(user)) return@post
+                if (result == null) {
+                    val delay = WallpaperPolicy.retryDelay(retryIndex) ?: return@post
+                    retryIndex++
+                    retryAfter = SystemClock.uptimeMillis() + delay
+                    main.removeCallbacks(retry)
+                    main.postDelayed(retry,delay)
+                    return@post
+                }
+                main.removeCallbacks(retry)
+                retryIndex = 0
                 image = result
                 refreshMaterials()
             }

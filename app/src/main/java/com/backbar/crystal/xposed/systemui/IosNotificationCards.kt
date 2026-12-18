@@ -372,7 +372,15 @@ internal object IosNotificationCards {
     private var cachedUser = -1
     private var cachedRoot = WeakReference<View>(null)
     private var cachedFrame: BackdropFrame? = null
+    fun forgetWallpaper() {
+        cachedFrame = null
+        cachedRoot.clear()
+        lockFrameTime = -1L
+        nextWallpaperRequest = 0L
+    }
+
     fun lockFrame(v: View): BackdropFrame? {
+        LockGlassAsset.watch(v.context)
         val root = v.rootView
         if (root.width <= 0 || root.height <= root.width) return null
         val user = v.context.call("getUserId") as? Int ?: return null

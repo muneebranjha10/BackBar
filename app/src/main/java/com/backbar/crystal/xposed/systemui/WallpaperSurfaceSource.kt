@@ -40,6 +40,13 @@ internal object WallpaperSurfaceSource {
     private var nextRequest = 0L
     private var lastStatus = ""
     private var recent: Bitmap? = null
+    @Volatile private var lockEpoch = 0L
+    fun forgetLockFrame() {
+        lockEpoch++
+        recent = null
+        recentEngine = null
+        nextRequest = 0L
+    }
     private var recentAt = 0L
     private var recentIsCover = false
     private var recentEngine: WeakReference<Any>? = null
@@ -146,6 +153,7 @@ internal object WallpaperSurfaceSource {
         if (now < nextRequest) return
         nextRequest = now + intervalMs.coerceIn(48L, 120L)
         val e = engine?.get()
+        val requestEpoch = lockEpoch
         if (e == null || !eligible(e)) { report("No eligible local lock wallpaper surface"); return }
         val holder = e.call("getSurfaceHolder") as? SurfaceHolder ?: return
         val surface = holder.surface ?: return
@@ -160,8 +168,9 @@ internal object WallpaperSurfaceSource {
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         busy = true
         try {
-            PixelCopy.request(surface, bitmap, { result ->
+            PixelCopy.request(surface, bitmap, copied@{ result ->
                 busy = false
+                if (requestEpoch != lockEpoch) { bitmap.recycle(); return@copied }
                 if (result == PixelCopy.SUCCESS && engine?.get() === e && eligible(e)) {
                     recentIsCover = cover
                     recent = bitmap

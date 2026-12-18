@@ -26,6 +26,8 @@ import com.backbar.crystal.xposed.systemui.WallpaperSurfaceSource
 import android.util.Log
 import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.systemui.LockWallpaperTracker
+import com.backbar.crystal.xposed.systemui.LockGlassAsset
+import com.backbar.crystal.xposed.systemui.WallpaperPolicy
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.callStatic
@@ -51,6 +53,14 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
     private var sheetLens: BackdropV2Lens? = null
     private val canvasLens = CanvasLens()
     private var shaderRetryAt = 0L
+    private var retryIndex = 0
+    private val retryWallpaper = Runnable {
+        val v = owner.get()
+        if (v != null && v.isAttachedToWindow && v.isShown && frame == null && !loading) {
+            v.postInvalidateOnAnimation()
+            onPillTextureChanged?.invoke()
+        }
+    }
     private var fileRetryAt = 0L
     private var pillLens: BackdropV2Lens? = null
     private var liveFrame: BackdropFrame? = null
@@ -95,6 +105,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         val now = android.os.SystemClock.uptimeMillis()
         if (!force && lastPrepareAt != Long.MIN_VALUE && now - lastPrepareAt < 100L) return
         lastPrepareAt = now
+        LockGlassAsset.watch(v.context)
         // Same-user check mirrors GlassLayer's lockscreen wallpaper loader.
         val user = v.context.call("getUserId") as? Int
         val current = ActivityManager::class.java.callStatic("getCurrentUser") as? Int
@@ -124,6 +135,8 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                     loading = false
                     frame = BackdropFrame(tracked, mapped, tracked.width.toFloat() / mapped.width())
                     onPillTextureChanged?.invoke()
+                    main.removeCallbacks(retryWallpaper)
+                    retryIndex = 0
                     trackedGeneration = gen
                     trackedScale = zoom
                     attempted = true
@@ -180,10 +193,17 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 loading = false
                 // Do not retain a wallpaper across a user switch.
                 if (ActivityManager::class.java.callStatic("getCurrentUser") != user) { result?.bitmap?.recycle(); return@post }
+                main.removeCallbacks(retryWallpaper)
                 frame = result
+                if (result != null) retryIndex = 0
                 onPillTextureChanged?.invoke()
                 // The idle pill needs a wallpaper too, before any swipe starts.
                 if (result == null && onPillTextureChanged != null) {
+                    WallpaperPolicy.retryDelay(retryIndex)?.let { delay ->
+                        retryIndex++
+                        fileRetryAt = android.os.SystemClock.uptimeMillis() + delay
+                        main.postDelayed(retryWallpaper, delay)
+                    }
                     Guard.run("SwipeGlassSheet.idleWallpaper", Unit) {
                         WallpaperSurfaceSource.request(80L) { image ->
                             if (generation != token || image.isRecycled ||
@@ -542,6 +562,9 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
     }
 
     fun clearWallpaper() {
+        main.removeCallbacks(retryWallpaper)
+        retryIndex = 0
+        fileRetryAt = 0L
         lastPrepareAt = Long.MIN_VALUE
         canvasLens.clear()
         if (!attempted && frame == null && !loading && liveFrame == null) return

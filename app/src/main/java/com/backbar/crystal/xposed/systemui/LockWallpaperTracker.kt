@@ -91,6 +91,21 @@ internal object LockWallpaperTracker {
         return hooks
     }
 
+    @Synchronized
+    fun wallpaperChanged(context: Context) {
+        val id = runCatching { WallpaperManager.getInstance(context)
+            .getWallpaperId(WallpaperManager.FLAG_LOCK) }.getOrDefault(-1)
+        val same = sourceUser >= 0 && ActivityManager::class.java.callStatic("getCurrentUser") == sourceUser
+        if (WallpaperPolicy.keepTracker(sourceWallpaperId,id,same)) return
+        sourceUser = -1
+        source = null
+        placement = null
+        sourceWallpaperId = Int.MIN_VALUE
+        lastBitmap = null
+        generation++
+    }
+
+    @Synchronized
     private fun capture(engine: Any, bitmap: Bitmap) {
         val context = engine.call("getDisplayContext") as? Context ?: return
         if (runCatching { context.display.displayId }.getOrNull() != 0) return
