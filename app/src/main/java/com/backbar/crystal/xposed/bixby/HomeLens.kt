@@ -24,11 +24,12 @@ internal object HomeLens {
 
     fun send(context: Context, stage: Stage, now: Long, top: Int = 0,
              height: Float = .52f, cardTop: Int = 0, width: Float = .94f, detached: Boolean = false,
-             cancel: Boolean = false) {
+             cancel: Boolean = false, centerX: Int = 0, unit: Int = 0) {
         runCatching {
             val intent = Intent(ACTION).setPackage(HOME)
                 .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY or Intent.FLAG_RECEIVER_FOREGROUND)
                 .putExtra("stage",stage.name).putExtra("at",now).putExtra("top",top)
+                .putExtra("centerX",centerX).putExtra("unit",unit)
                 .putExtra("width",width).putExtra("detached",detached).putExtra("cancel",cancel)
                 .putExtra("height",height).putExtra("cardTop",cardTop)
             val opts = BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle()
@@ -82,7 +83,13 @@ internal object HomeLens {
                 val cardTop = intent.getIntExtra("cardTop",0).coerceIn(0,activity.window.decorView.width/4)
                 val width = intent.getFloatExtra("width",.94f)
                 if (!width.isFinite() || width !in .94f..3.2f) return reset()
-                lens?.show(stage,at,top,height,cardTop,width,intent.getBooleanExtra("detached",false))
+                val decor = activity.window.decorView
+                val short = BixbyMotion.unit(decor.width,decor.height)
+                val centerX = intent.getIntExtra("centerX",0)
+                val unit = intent.getIntExtra("unit",0)
+                if (on && (centerX !in 1 until decor.width || unit !in (short*2/3)..(short*11/10))) return reset()
+                lens?.show(stage,at,top,height,cardTop,width,intent.getBooleanExtra("detached",false),
+                    centerX,unit)
                 main.removeCallbacks(expire)
                 main.postDelayed(expire,if (on) EXPIRY else BixbyMotion.MAX_CLOSE+80L)
             }.onFailure { reset() }

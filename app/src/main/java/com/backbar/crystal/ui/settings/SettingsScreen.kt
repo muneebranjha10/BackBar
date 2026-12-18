@@ -46,6 +46,19 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
     onOpenStatus: () -> Unit, onOpenAbout: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    // Keep the rest of the app's original orientation policy. This screen
+    // hosts the same rotating surface that decorates the compact assistant.
+    androidx.compose.runtime.DisposableEffect(context) {
+        val activity = generateSequence(context) {
+            (it as? android.content.ContextWrapper)?.baseContext
+        }.filterIsInstance<android.app.Activity>().firstOrNull()
+        val previous = activity?.requestedOrientation
+        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER
+        onDispose {
+            if (activity != null && previous != null && !activity.isChangingConfigurations &&
+                !activity.isFinishing) activity.requestedOrientation = previous
+        }
+    }
     val scope = rememberCoroutineScope()
     var presetDialog by remember { mutableStateOf(false) }
     var applyingPreset by remember { mutableStateOf(false) }

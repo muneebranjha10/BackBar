@@ -146,6 +146,7 @@ half4 main(float2 p) {
         private var lastWidth = 0f
         private var lastUnit = 0
         private var lastAnchor = -1
+        private var lastCenter = -1
         private var lastTop = -1
         private val placement = Placement(content,area)
         private val expand = View(window.context).apply {
@@ -223,13 +224,15 @@ half4 main(float2 p) {
                 } else expand.visibility = View.INVISIBLE
                 val top = placement.cardTop.roundToInt()
                 dim.getLocationOnScreen(anchor)
-                val aligned = abs(anchor[0]*2+dim.width-window.rootView.width) <= 4 &&
-                    abs(unit-BixbyMotion.unit(window.rootView.width,window.rootView.height)) <= 4
-                if (!aligned) {
-                    if (lastLease >= 0L) releaseLens(cancel=true)
-                } else if (stage != lastStage || now-lastLease > 1200L || lastHeight != height ||
-                    lastWidth != width || lastTop != top || lastUnit != unit || lastAnchor != anchor[1]) {
-                    HomeLens.send(window.context,stage,now,anchor[1].coerceIn(0,unit/4),height,top,width)
+                // Insets can offset a landscape window on just one side.
+                // Send actual bounds so the launcher bends the same pixels.
+                val centerX = anchor[0]+dim.width/2
+                if (stage != lastStage || now-lastLease > 1200L || lastHeight != height ||
+                    lastWidth != width || lastTop != top || lastUnit != unit || lastAnchor != anchor[1] ||
+                    lastCenter != centerX) {
+                    HomeLens.send(window.context,stage,now,anchor[1].coerceIn(0,unit/4),height,top,width,
+                        centerX=centerX,unit=unit)
+                    lastCenter = centerX
                     lastLease = now
                     lastStage = stage
                     lastHeight = height
@@ -328,6 +331,7 @@ half4 main(float2 p) {
         private var effectApplied = false
         private var effectWidth = 0
         private var effectHeight = 0
+        private var effectUnit = 0
         private var effectLines: ReplyProbe.Lines? = null
         private var revealed = false
         private val notification = (area.parent as? View)?.part("flexible_notification")
@@ -418,24 +422,27 @@ half4 main(float2 p) {
             return true
         }
         private fun revealAnswer(dim: View, lines: ReplyProbe.Lines?) {
-            if (revealed && effectWidth == area.width && effectHeight == area.height && effectLines == lines) return
+            val unit = BixbyMotion.unit(dim.width,dim.height)
+            if (revealed && effectWidth == area.width && effectHeight == area.height &&
+                effectLines == lines && effectUnit == unit) return
             val now = SystemClock.uptimeMillis()
             if (start < 0L) start = now
             val opacity = if (ValueAnimator.areAnimatorsEnabled())
                 BixbyMotion.replyOpacity(now-start) else 1f
             ink.setFloatUniform("panelWidth",area.width.toFloat())
             ink.setFloatUniform("panelHeight",area.height.toFloat())
-            ink.setFloatUniform("shortSide",BixbyMotion.unit(dim.width,dim.height).toFloat())
+            ink.setFloatUniform("shortSide",unit.toFloat())
             ink.setFloatUniform("lines",lines?.first ?: 0f,lines?.end ?: 0f)
             ink.setFloatUniform("textScale",BixbyMotion.TEXT_SCALE)
             ink.setFloatUniform("reveal",opacity)
             val effect = RenderEffect.createRuntimeShaderEffect(ink,"resultLayer")
-            val r = BixbyMotion.unit(dim.width,dim.height)*.011f*(1f-opacity)
+            val r = unit*.011f*(1f-opacity)
             area.setRenderEffect(if (opacity > 0f && r > .5f)
                 RenderEffect.createBlurEffect(r,r,effect,Shader.TileMode.CLAMP) else effect)
             effectApplied = true
             effectWidth = area.width
             effectHeight = area.height
+            effectUnit = unit
             effectLines = lines
             revealed = opacity >= 1f
             if (!revealed) area.postInvalidateOnAnimation()

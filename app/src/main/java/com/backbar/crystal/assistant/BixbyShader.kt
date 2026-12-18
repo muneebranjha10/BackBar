@@ -240,7 +240,7 @@ half4 nativeGlassAberrate(float2 coordinate, float2 delta, float radius) {
 
 half4 main(float2 p) {
     float2 pos = p-center;
-    if (abs(pos.x)>size.x*1.14 || abs(pos.y)>size.y || card+wave<.001) return content.eval(p);
+    if (p.y<originY-80.*unit || abs(pos.x)>size.x*1.14 || abs(pos.y)>size.y || card+wave<.001) return content.eval(p);
     float4 surface = profile(pos);
     float sd = surface.x;
     if (sd<=0.) return content.eval(p);

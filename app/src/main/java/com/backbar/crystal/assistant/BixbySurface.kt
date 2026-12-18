@@ -39,6 +39,8 @@ internal class BixbySurface(context: Context, private val motion: BixbyMotion = 
     private var demo: ViewGroup? = null
     private var optical: BixbyRefraction? = null
     var anchorY: Int? = null
+    var anchorX: Int? = null
+    var anchorUnit: Int? = null
     var answerTop = 0f
     private val loc = IntArray(2)
     private val animate = ValueAnimator.areAnimatorsEnabled()
@@ -66,8 +68,8 @@ internal class BixbySurface(context: Context, private val motion: BixbyMotion = 
             if (demo != null && now-birth >= 2990L) show(Stage.CLOSED,now=now)
             val f = motion.sample(now)
             getLocationOnScreen(loc)
-            val w = BixbyMotion.unit(width,height).toFloat()
-            val cx = width*.5f
+            val w = (anchorUnit ?: BixbyMotion.unit(width,height)).toFloat()
+            val cx = anchorX?.let { it.toFloat()-loc[0] } ?: (width*.5f)
             val top = shader.bindGlass(f,motion,now,w,cx,loc[1],anchorY ?: loc[1],answerTop)
             val h = f.h*w
             val rx = w*f.w*.5f

@@ -14,6 +14,8 @@ internal class BixbyRefraction(private val host: View) : Runnable, View.OnAttach
     private val xy = IntArray(2)
     private var applied = false
     private var running = false
+    private var centerX: Int? = null
+    private var unit: Int? = null
     private var anchor = 0
     private var answerTop = 0
     private var answerHeight = .52f
@@ -24,7 +26,7 @@ internal class BixbyRefraction(private val host: View) : Runnable, View.OnAttach
     private var rootHeight = 0
 
     fun show(stage: Stage, since: Long, top: Int = 0, height: Float = .52f, cardTop: Int = 0,
-             width: Float = .94f, detached: Boolean = false) {
+             width: Float = .94f, detached: Boolean = false, x: Int? = null, scale: Int? = null) {
         if (stage == Stage.CLOSED) {
             if (!ValueAnimator.areAnimatorsEnabled()) return clear()
             if (motion.stage != Stage.CLOSED) motion.show(stage,since)
@@ -36,6 +38,8 @@ internal class BixbyRefraction(private val host: View) : Runnable, View.OnAttach
                 val view = BixbySurface(root.context,motion)
                 view.failure = { clear() }
                 view.anchorY = anchor
+                view.anchorX = centerX
+                view.anchorUnit = unit
                 view.answerTop = answerTop.toFloat()
                 view.layout(0,0,root.width,root.height)
                 overlayHost = root
@@ -45,9 +49,12 @@ internal class BixbyRefraction(private val host: View) : Runnable, View.OnAttach
         } else {
             removeTail()
             if (stage == motion.stage && (applied || running) && top == anchor &&
+                x == centerX && scale == unit &&
                 height == answerHeight && width == answerWidth && cardTop == answerTop &&
                 rootWidth == host.rootView.width && rootHeight == host.rootView.height) return
             anchor = top
+            centerX = x
+            unit = scale
             answerTop = cardTop
             answerHeight = height
             answerWidth = width
@@ -68,9 +75,10 @@ internal class BixbyRefraction(private val host: View) : Runnable, View.OnAttach
             if (frame.wave+frame.card <= .001f && !moving) return clear()
             rootWidth = host.rootView.width
             rootHeight = host.rootView.height
-            val w = BixbyMotion.unit(rootWidth,rootHeight).toFloat()
+            val w = (unit ?: BixbyMotion.unit(rootWidth,rootHeight)).toFloat()
+            val cx = centerX?.toFloat() ?: (rootWidth*.5f)
             host.getLocationOnScreen(xy)
-            shader.bindGlass(frame,motion,now,w,rootWidth*.5f-xy[0],xy[1],anchor,answerTop.toFloat())
+            shader.bindGlass(frame,motion,now,w,cx-xy[0],xy[1],anchor,answerTop.toFloat())
             host.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader,"content"))
             applied = true
             running = moving || (motion.stage.isOrb && ValueAnimator.areAnimatorsEnabled())
