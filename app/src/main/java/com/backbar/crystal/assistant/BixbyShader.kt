@@ -240,10 +240,13 @@ half4 nativeGlassAberrate(float2 coordinate, float2 delta, float radius) {
 
 half4 main(float2 p) {
     float2 pos = p-center;
-    if (p.y<originY-80.*unit || abs(pos.x)>size.x*1.14 || abs(pos.y)>size.y || card+wave<.001) return content.eval(p);
+    // The original content is already on screen behind this local layer.
+    // Avoid re-painting it outside the lens or under the opaque upper cap.
+    if (p.y<originY-80.*unit || abs(pos.x)>size.x*1.14 || abs(pos.y)>size.y ||
+        (wave>.999 && pos.y<-.42*size.y) || card+wave<.001) return half4(0.);
     float4 surface = profile(pos);
     float sd = surface.x;
-    if (sd<=0.) return content.eval(p);
+    if (sd<=0.) return half4(0.);
     float2 uv = pos/size;
     float u = uv.x;
     float v = uv.y;
@@ -270,9 +273,8 @@ half4 main(float2 p) {
     float edge = smoothstep(0.,2.,sd);
     float2 ray = p+edge*(wave*offset+card*foot);
     float split = wave*pull*(.24+2.7*fall)*unit;
-    half4 c = content.eval(ray);
-    if (split>.55*unit) c = nativeGlassAberrate(ray,split*normal,0.);
-    else if (card>.001) {
+    half4 c = split>.55*unit ? nativeGlassAberrate(ray,split*normal,0.) : content.eval(ray);
+    if (card>.001 && split<=.55*unit) {
         float2 delta = n*card*min(2.,refraction*.058);
         c = half4(content.eval(ray+delta).r,c.g,content.eval(ray-delta).b,c.a);
     }
@@ -286,7 +288,7 @@ half4 main(float2 p) {
             +content.eval(ray+delta.yx)+content.eval(ray-delta.yx))*.25;
         c = mix(c,blur,half(min(.80,.75*(soft+footBlur))));
     }
-    return min(c,half4(c.a));
+    return min(c,half4(c.a))*half(edge);
 }
 """
 }

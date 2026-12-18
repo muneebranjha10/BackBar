@@ -30,7 +30,7 @@ object SystemUiModule {
         "LockWallpaperTracker" to {
             LockWallpaperTracker.install {
                 PinKeyMotion.onBackdropChanged()
-                LockscreenHomeIndicator.refresh()
+                LockscreenHomeIndicator.textureChanged()
                 if (GlassConfig.iosNotificationCenter || GlassConfig.stackNotifications)
                     IosNotificationCards.onWallpaperChanged()
             }

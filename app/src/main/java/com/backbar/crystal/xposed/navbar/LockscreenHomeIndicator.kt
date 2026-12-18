@@ -54,6 +54,7 @@ internal object LockscreenHomeIndicator {
     private data class Swipe(val pointer: Int, val x: Float, val y: Float,
         val density: Float, val slop: Float, val source: String, val downTime: Long)
     private var swipe: Swipe? = null
+    private val rate = com.backbar.crystal.xposed.hook.MotionRate()
     private var travel = 0f
     private var startedFocused = false
     private val finishCancelled: Runnable = Runnable {
@@ -348,6 +349,7 @@ internal object LockscreenHomeIndicator {
                     return
                 }
                 sheet?.prepare(force = true)
+                rate.request(root,1500L)
                 // Prime the wallpaper-only texture before the finger moves.
                 com.backbar.crystal.xposed.systemui.WallpaperSurfaceSource.request(64L) { _ -> }
                 panelRef?.get()?.let { contentMotion.begin(it, root) }
@@ -438,6 +440,7 @@ internal object LockscreenHomeIndicator {
             duration = durationMs
             interpolator = easing
         }
+        rootRef?.get()?.let { rate.request(it,durationMs) }
         settle = anim
         anim.addUpdateListener {
             if (settle !== anim) return@addUpdateListener
@@ -471,6 +474,7 @@ internal object LockscreenHomeIndicator {
     }
 
     private fun resetMotion() {
+        rate.run()
         main.removeCallbacks(finishCancelled)
         startedFocused = false
         swipe = null
@@ -533,6 +537,18 @@ internal object LockscreenHomeIndicator {
 
     fun transitionWallpaper(root: View): com.backbar.crystal.xposed.glass.BackdropFrame? =
         if (rootRef?.get() === root) sheet?.transitionFrame() else null
+
+    fun textureChanged() {
+        main.post {
+            val root = rootRef?.get() ?: return@post
+            if (pill?.isVisible != true || !root.isAttachedToWindow || DozeTracker.isDozing) return@post
+            Guard.run(TAG,Unit) {
+                sheet?.prepare(force = true)
+                pill?.invalidateSelf()
+                root.postInvalidateOnAnimation()
+            }
+        }
+    }
 
     fun wallpaperChanged(sleeping: Boolean = false) {
         sheet?.clearWallpaper()

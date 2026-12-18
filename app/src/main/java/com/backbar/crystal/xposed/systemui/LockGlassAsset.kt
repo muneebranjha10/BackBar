@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
@@ -16,7 +15,9 @@ import android.view.View
 import com.backbar.crystal.xposed.glass.BackdropFrame
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.callStatic
-import com.backbar.crystal.xposed.hook.openHostWallpaper
+import com.backbar.crystal.xposed.hook.wallpaperTexture
+import com.backbar.crystal.data.source.PrefKeys
+import com.backbar.crystal.xposed.prefs.ModulePrefs
 import com.backbar.crystal.xposed.navbar.LockscreenHomeIndicator
 import com.backbar.crystal.xposed.hook.Guard
 import java.util.concurrent.Executors
@@ -44,6 +45,11 @@ internal object LockGlassAsset {
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val sleeping = intent.action == Intent.ACTION_SCREEN_OFF
+            if (intent.action == Intent.ACTION_SCREEN_ON) {
+                retryAfter = 0L
+                refreshMaterials()
+                return
+            }
             if (!sleeping) {
                 Guard.run("Wallpaper.tracker",Unit) { LockWallpaperTracker.wallpaperChanged(context) }
             }
@@ -62,6 +68,7 @@ internal object LockGlassAsset {
         listening = runCatching {
             val actions = IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_WALLPAPER_CHANGED)
                 addAction("android.intent.action.USER_SWITCHED")
             }
@@ -70,15 +77,20 @@ internal object LockGlassAsset {
         }.getOrDefault(false)
     }
 
-    private fun allowed() = GlassConfig.enabled && !DozeTracker.isDozing &&
-        (GlassConfig.pinKeyMotion || GlassConfig.stackNotifications || GlassConfig.iosNotificationCenter)
+    private fun allowed() = WallpaperPolicy.allowGlass(
+        GlassConfig.enabled,DozeTracker.isDozing,GlassConfig.pinKeyMotion,
+        GlassConfig.stackNotifications || GlassConfig.iosNotificationCenter,
+        ModulePrefs.boolean(PrefKeys.IOS_NAV_BAR,false)
+    )
 
     private fun sameUser(user: Int) =
         user >= 0 && ActivityManager::class.java.callStatic("getCurrentUser") == user
 
     private fun refreshMaterials() {
-        IosNotificationCards.refresh()
+        IosNotificationCards.forgetWallpaper()
+        if (GlassConfig.stackNotifications || GlassConfig.iosNotificationCenter) IosNotificationCards.refresh()
         PinKeyMotion.onBackdropChanged()
+        LockscreenHomeIndicator.textureChanged()
     }
 
     private fun clear() {
@@ -135,7 +147,10 @@ internal object LockGlassAsset {
             main.post {
                 if (epoch != request) return@post
                 loading = false
-                if (!allowed() || owner != user || !sameUser(user)) return@post
+                if (!WallpaperPolicy.sameRequest(epoch,request,owner,user,allowed() && sameUser(user))) {
+                    retryAfter = 0L
+                    return@post
+                }
                 if (result == null) {
                     val delay = WallpaperPolicy.retryDelay(retryIndex) ?: return@post
                     retryIndex++
@@ -155,24 +170,27 @@ internal object LockGlassAsset {
     private fun readStatic(app: Context): Bitmap? {
         val manager = WallpaperManager.getInstance(app)
         val lock = WallpaperManager.FLAG_LOCK
-        if (manager.getWallpaperInfo(lock) != null) return null
-        val which = if (manager.getWallpaperId(lock) > 0) lock else WallpaperManager.FLAG_SYSTEM
-        if (manager.getWallpaperId(which) <= 0 || manager.getWallpaperInfo(which) != null) return null
-        return manager.openHostWallpaper(which)?.use { file ->
-            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFileDescriptor(file.fileDescriptor, null, options)
-            val largest = maxOf(options.outWidth, options.outHeight)
-            if (minOf(options.outWidth, options.outHeight) <= 0 || largest > 65536) return@use null
-            options.inSampleSize = 1
-            // Preserve leaf-sized detail for refraction on tall phone displays.
-            // Cap the shared ARGB texture at roughly 12 MiB.
-            val pixels = options.outWidth.toLong() * options.outHeight
-            while (largest > 3072 * options.inSampleSize ||
-                pixels > 3_145_728L * options.inSampleSize * options.inSampleSize) {
-                options.inSampleSize *= 2
-            }
-            options.inJustDecodeBounds = false
-            BitmapFactory.decodeFileDescriptor(file.fileDescriptor, null, options)
+        val home = WallpaperManager.FLAG_SYSTEM
+        val before = manager.getWallpaperId(lock)
+        // Do not veto a real lock file because getWallpaperInfo returns
+        // Samsung's bundled image service. Never read a separate home image.
+        val lockBitmap = runCatching { manager.wallpaperTexture(lock) }.getOrNull()
+        if (lockBitmap != null) return lockBitmap.takeIf { manager.getWallpaperId(lock) == before }
+        val homeId = manager.getWallpaperId(home)
+        if (!manager.isSharedLockPhoto(before,homeId)) return null
+        val shared = manager.wallpaperTexture(home) ?: return null
+        return shared.takeIf {
+            manager.getWallpaperId(lock) == before && manager.getWallpaperId(home) == homeId
         }
     }
+}
+
+
+/** Only accept the bundled SystemUI static renderer when the lock has no ID. */
+internal fun WallpaperManager.isSharedLockPhoto(lockId: Int, homeId: Int): Boolean {
+    if (lockId != -1 || homeId <= 0) return false
+    val info = getWallpaperInfo(WallpaperManager.FLAG_LOCK)
+    val dedicated = info != null && (info.packageName != SystemUiModule.PACKAGE ||
+        info.serviceName != SystemUiModule.PACKAGE + ".wallpapers.ImageWallpaper")
+    return WallpaperPolicy.sharedLock(lockId,homeId,dedicated)
 }

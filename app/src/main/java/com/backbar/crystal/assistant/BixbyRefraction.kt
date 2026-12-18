@@ -1,19 +1,16 @@
 package com.backbar.crystal.assistant
 
 import android.animation.ValueAnimator
-import android.graphics.RenderEffect
-import android.graphics.RuntimeShader
+import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 
 /** Local GPU input. The assistant receives no image, icon or wallpaper data. */
-internal class BixbyRefraction(private val host: View) : Runnable, View.OnAttachStateChangeListener {
-    private val shader = RuntimeShader(BixbyShader.LENS)
+internal class BixbyRefraction(private val host: View) : View.OnAttachStateChangeListener {
+    private var layer: OrbBackdrop? = null
+    private var photo: Bitmap? = null
     private val motion = BixbyMotion()
-    private val xy = IntArray(2)
-    private var applied = false
-    private var running = false
     private var centerX: Int? = null
     private var unit: Int? = null
     private var anchor = 0
@@ -22,8 +19,10 @@ internal class BixbyRefraction(private val host: View) : Runnable, View.OnAttach
     private var answerWidth = .94f
     private var tail: BixbySurface? = null
     private var overlayHost: ViewGroup? = null
-    private var rootWidth = 0
-    private var rootHeight = 0
+    fun wallpaper(bitmap: Bitmap?) {
+        photo = bitmap
+        layer?.sync(anchor,answerTop,answerWidth,answerHeight,centerX,unit,bitmap)
+    }
 
     fun show(stage: Stage, since: Long, top: Int = 0, height: Float = .52f, cardTop: Int = 0,
              width: Float = .94f, detached: Boolean = false, x: Int? = null, scale: Int? = null) {
@@ -48,10 +47,9 @@ internal class BixbyRefraction(private val host: View) : Runnable, View.OnAttach
             }
         } else {
             removeTail()
-            if (stage == motion.stage && (applied || running) && top == anchor &&
+            if (stage == motion.stage && layer != null && top == anchor &&
                 x == centerX && scale == unit &&
-                height == answerHeight && width == answerWidth && cardTop == answerTop &&
-                rootWidth == host.rootView.width && rootHeight == host.rootView.height) return
+                height == answerHeight && width == answerWidth && cardTop == answerTop) return
             anchor = top
             centerX = x
             unit = scale
@@ -60,30 +58,18 @@ internal class BixbyRefraction(private val host: View) : Runnable, View.OnAttach
             answerWidth = width
             motion.show(stage,since,height,ValueAnimator.areAnimatorsEnabled(),width)
         }
-        host.removeCallbacks(this)
-        if (!running && !applied) host.addOnAttachStateChangeListener(this)
-        running = true
-        run()
-    }
-    override fun run() {
-        runCatching {
-            val now = SystemClock.uptimeMillis()
-            if (!host.isAttachedToWindow || !host.isShown || host.width <= 0 ||
-                host.height <= 0 || !host.isHardwareAccelerated) return clear()
-            val frame = motion.sample(now)
-            val moving = motion.moving(now)
-            if (frame.wave+frame.card <= .001f && !moving) return clear()
-            rootWidth = host.rootView.width
-            rootHeight = host.rootView.height
-            val w = (unit ?: BixbyMotion.unit(rootWidth,rootHeight)).toFloat()
-            val cx = centerX?.toFloat() ?: (rootWidth*.5f)
-            host.getLocationOnScreen(xy)
-            shader.bindGlass(frame,motion,now,w,cx-xy[0],xy[1],anchor,answerTop.toFloat())
-            host.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader,"content"))
-            applied = true
-            running = moving || (motion.stage.isOrb && ValueAnimator.areAnimatorsEnabled())
-            if (running) host.postOnAnimation(this)
-        }.onFailure { clear() }
+        if (layer == null) {
+            if (stage == Stage.CLOSED || !host.isAttachedToWindow || !host.isHardwareAccelerated) return clear()
+            val root = host.rootView as? ViewGroup ?: return clear()
+            if (host === root) return clear()
+            val view = OrbBackdrop(host,root,motion) { clear() }
+            view.layout(0,0,root.width,root.height)
+            layer = view
+            overlayHost = root
+            root.overlay.add(view)
+            host.addOnAttachStateChangeListener(this)
+        }
+        layer?.sync(anchor,answerTop,answerWidth,answerHeight,centerX,unit,photo)
     }
     private fun removeTail() {
         tail?.let { view ->
@@ -91,15 +77,14 @@ internal class BixbyRefraction(private val host: View) : Runnable, View.OnAttach
             runCatching { overlayHost?.overlay?.remove(view) }
         }
         tail = null
-        overlayHost = null
     }
     fun clear() {
-        host.removeCallbacks(this)
         host.removeOnAttachStateChangeListener(this)
         removeTail()
-        if (applied) runCatching { host.setRenderEffect(null) }
-        applied = false
-        running = false
+        layer?.let { view -> runCatching { overlayHost?.overlay?.remove(view) } }
+        layer = null
+        overlayHost = null
+        photo = null
     }
     override fun onViewDetachedFromWindow(v: View) = clear()
     override fun onViewAttachedToWindow(v: View) = Unit

@@ -74,20 +74,16 @@ internal object WallpaperSurfaceSource {
         Log.i(TAG, "Wallpaper-only source hooks=$count")
         return count
     }
-    private fun eligible(e: Any): Boolean {
-        val which = e.call("getWhich") as? Int ?: return false
-        val user = e.call("getMyUserId") as? Int ?: return false
-        val display = e.call("getMyDisplayId") as? Int ?: return false
-        val current = ActivityManager::class.java.callStatic("getCurrentUser") as? Int ?: return false
-        return which and WallpaperManager.FLAG_LOCK != 0 && user == current && display == 0
-    }
+    private fun eligible(e: Any) = matches(e,WallpaperManager.FLAG_LOCK)
+    private fun eligibleHome(e: Any) = matches(e,WallpaperManager.FLAG_SYSTEM)
 
-    private fun eligibleHome(e: Any): Boolean {
-        val which = e.call("getWhich") as? Int ?: return false
-        val user = e.call("getMyUserId") as? Int ?: return false
-        val display = e.call("getMyDisplayId") as? Int ?: return false
-        val current = ActivityManager::class.java.callStatic("getCurrentUser") as? Int ?: return false
-        return which and WallpaperManager.FLAG_SYSTEM != 0 && user == current && display == 0
+    private fun matches(e: Any, flag: Int): Boolean {
+        val which = e.call("getWhich") as? Int ?: e.call("getWallpaperFlags") as? Int ?: return false
+        if (which and flag == 0) return false
+        val ctx = e.call("getDisplayContext") as? android.content.Context
+        val user = e.call("getMyUserId") as? Int ?: ctx.call("getUserId") as? Int ?: return false
+        val display = e.call("getMyDisplayId") as? Int ?: runCatching { ctx?.display?.displayId }.getOrNull()
+        return display == 0 && user >= 0 && ActivityManager::class.java.callStatic("getCurrentUser") == user
     }
 
     fun recentHomeBitmap(): Bitmap? {

@@ -30,7 +30,8 @@ internal class BackdropV2Lens {
     fun draw(canvas: Canvas, clip: Path, frame: BackdropFrame, screenX: Float, screenY: Float,
         width: Float, height: Float, radii: FloatArray, lensHeight: Float, amount: Float,
         continuousEdge: Boolean = false, fast: Boolean = false, opacity: Float = 1f,
-        credentialCapsule: Boolean = false, dispersionOverride: Float? = null, clearCover: Boolean = false): Boolean {
+        credentialCapsule: Boolean = false, dispersionOverride: Float? = null, clearCover: Boolean = false,
+        pill: Boolean = false): Boolean {
         if (!canvas.isHardwareAccelerated || frame.bitmap.isRecycled || frame.screenRect.isEmpty ||
             width <= 0f || height <= 0f || lensHeight <= 0f || amount <= 0f || !opacity.isFinite()) return false
         if (opacity <= 0f) return true
@@ -56,7 +57,7 @@ internal class BackdropV2Lens {
         lens.setFloatUniform("refractionAmount", if (clearCover) -minOf(amount,lensHeight*.58f) else -amount)
         lens.setFloatUniform("depthEffect", 0f)
         lens.setFloatUniform("chromaticAberration", dispersionOverride?.coerceIn(0f,1f) ?: if (credentialCapsule) .62f else if (continuousEdge) .50f else .20f)
-        lens.setFloatUniform("credentialCapsule", if (credentialCapsule) 1f else 0f)
+        lens.setFloatUniform("credentialCapsule", if (pill) 2f else if (credentialCapsule) 1f else 0f)
         lens.setFloatUniform("continuousEdge", if (continuousEdge) 1f else 0f)
         lens.setFloatUniform("clearCover", if (clearCover) 1f else 0f)
         lens.setFloatUniform("fastMode", if (fast) 1f else 0f)
@@ -217,7 +218,14 @@ half4 main(float2 coord) {
     if (credentialCapsule > 0.5) {
         // The small glass control samples the real wallpaper. Its center
         // is lightly tinted while its curved perimeter refracts and reflects.
-        color.rgb *= half(0.38);
+        // A navigation pill is clear across its whole height. Keep the
+        // darker credential capsule independent from the lock screen handle.
+        if (credentialCapsule < 1.5) color.rgb *= half(0.38);
+        else {
+            float y = clamp(coord.y / size.y, 0.0, 1.0);
+            float lip = exp(-pow(abs(y-.16)*11.0,2.0)) + .66*exp(-pow(abs(y-.91)*12.0,2.0));
+            color.rgb = mix(color.rgb * half(.84), half3(color.a), half(.07+.30*lip));
+        }
         coverage = 1.0;
     }
     if (continuousEdge > 0.5 || credentialCapsule > 0.5) {

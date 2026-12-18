@@ -29,7 +29,7 @@ internal fun RuntimeShader.bindGlass(
 }
 
 /** Touch-through. Speech, transcripts and answers stay in Bixby's own UI. */
-internal class BixbySurface(context: Context, private val motion: BixbyMotion = BixbyMotion()) : View(context) {
+internal class BixbySurface @JvmOverloads constructor(context: Context, private val motion: BixbyMotion = BixbyMotion()) : View(context) {
     private val shader = RuntimeShader(BixbyShader.SHELL)
     private val shell = Paint(Paint.ANTI_ALIAS_FLAG).also { it.shader = shader }
     private val light = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -49,6 +49,7 @@ internal class BixbySurface(context: Context, private val motion: BixbyMotion = 
         isFocusable = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         setWillNotDraw(false)
+        if (animate) requestedFrameRate = GlassTiming.TARGET_HZ
     }
 
     fun show(stage: Stage, answerHeight: Float = .52f, now: Long = SystemClock.uptimeMillis(),
@@ -64,7 +65,7 @@ internal class BixbySurface(context: Context, private val motion: BixbyMotion = 
         if (failed || width <= 0) return
         val save = canvas.save()
         try {
-            val now = SystemClock.uptimeMillis()
+            val now = GlassTiming.frameTime(drawingTime,SystemClock.uptimeMillis())
             if (demo != null && now-birth >= 2990L) show(Stage.CLOSED,now=now)
             val f = motion.sample(now)
             getLocationOnScreen(loc)
@@ -74,7 +75,7 @@ internal class BixbySurface(context: Context, private val motion: BixbyMotion = 
             val h = f.h*w
             val rx = w*f.w*.5f
             shell.alpha = (255*f.opacity).roundToInt().coerceIn(0,255)
-            val pad = if (f.wave>.001f) w*.110f else 1f
+            val pad = if (f.wave>.001f) w*.106f else 1f
             if (shell.alpha>0) canvas.drawRect(cx-rx-pad,top-pad,cx+rx+pad,top+h+pad,shell)
             if (f.card>.04f) {
                 light.color = Color.WHITE
@@ -137,9 +138,9 @@ internal class BixbySurface(context: Context, private val motion: BixbyMotion = 
                     root.findViewById<View>(android.R.id.content)?.let { BixbyRefraction(it) }
                 }.getOrNull()
                 view.layout(0,0,root.width,root.height)
+                view.show(Stage.LISTENING,now=view.birth)
                 root.overlay.add(view)
                 root.addOnLayoutChangeListener(resize)
-                view.show(Stage.LISTENING,now=view.birth)
                 view.postDelayed(view.closeDemo,2995L)
                 view.postDelayed(view.finishLater,3540L)
                 true

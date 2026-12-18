@@ -1,6 +1,14 @@
 package com.backbar.crystal.xposed.bixby
 
 import android.app.Activity
+import android.app.Application
+import android.app.KeyguardManager
+import android.app.WallpaperManager
+import android.os.Bundle
+import android.view.WindowManager
+import com.backbar.crystal.xposed.hook.HostApplication
+import com.backbar.crystal.xposed.hook.wallpaperTexture
+import java.util.concurrent.Executors
 import android.app.BroadcastOptions
 import android.content.*
 import android.os.Handler
@@ -21,6 +29,11 @@ internal object HomeLens {
     private const val HOME = "com.sec.android.app.launcher"
     private const val EXPIRY = 2250L
     private var current: Binding? = null
+    private val worker by lazy {
+        Executors.newSingleThreadExecutor { task ->
+            Thread(task,"HomeGlassPhoto").apply { isDaemon = true }
+        }
+    }
 
     fun send(context: Context, stage: Stage, now: Long, top: Int = 0,
              height: Float = .52f, cardTop: Int = 0, width: Float = .94f, detached: Boolean = false,
@@ -37,21 +50,54 @@ internal object HomeLens {
         }
     }
 
+    private fun started(activity: Activity) {
+        if (activity.packageName != HOME || activity.isFinishing || activity.isDestroyed ||
+            activity.display?.displayId != 0 || current?.activity === activity) return
+        val isHome = activity.intent?.hasCategory(Intent.CATEGORY_HOME) == true ||
+            activity.javaClass.simpleName in setOf("Launcher","LauncherActivity") ||
+            HookEnv.findClass("com.sec.android.app.launcher.Launcher")?.isInstance(activity) == true
+        if (!isHome) return
+        runCatching {
+            current?.close()
+            current = Binding(activity).also { it.register() }
+        }.onFailure { HookEnv.log("Home lens registration failed",it) }
+    }
+    private fun stopped(activity: Activity) {
+        current?.takeIf { it.activity === activity }?.close()
+    }
+    private val lifecycle = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+        override fun onActivityStarted(activity: Activity) = started(activity)
+        override fun onActivityResumed(activity: Activity) = started(activity)
+        override fun onActivityPaused(activity: Activity) = Unit
+        override fun onActivityStopped(activity: Activity) = stopped(activity)
+        override fun onActivityDestroyed(activity: Activity) = stopped(activity)
+        override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+    }
+
     fun install() {
-        val launcher = HookEnv.findClass("com.sec.android.app.launcher.Launcher") ?: return
-        launcher.hookAllAfter("onStart") { chain,_ ->
-            val activity = chain.thisObject as? Activity ?: return@hookAllAfter
-            runCatching {
-                current?.close()
-                current = Binding(activity).also { it.register() }
+        // One UI variants inherit onStart. The application callback also
+        // covers those builds and launcher subclasses with different names.
+        val main = Handler(Looper.getMainLooper())
+        main.post(object : Runnable {
+            private var attempts = 0
+            override fun run() {
+                val app = HostApplication.get()
+                if (app == null) {
+                    if (++attempts < 16) main.postDelayed(this,125L)
+                    return
+                }
+                if (app.packageName == HOME) app.registerActivityLifecycleCallbacks(lifecycle)
             }
+        })
+        val launcher = HookEnv.findClass("com.sec.android.app.launcher.Launcher")
+        for (name in listOf("onStart","onResume")) {
+            launcher.hookAllAfter(name) { chain,_ -> (chain.thisObject as? Activity)?.let(::started) }
         }
-        listOf("onStop","onDestroy").forEach { name ->
-            launcher.hookAllAfter(name) { chain,_ ->
-                current?.takeIf { it.activity === chain.thisObject }?.close()
-            }
+        for (name in listOf("onStop","onDestroy")) {
+            launcher.hookAllAfter(name) { chain,_ -> (chain.thisObject as? Activity)?.let(::stopped) }
         }
-        ModulePrefs.addListener { if (!BixbyGlass.enabled()) current?.reset() }
+        ModulePrefs.addListener { main.post { if (!BixbyGlass.enabled()) current?.reset() } }
     }
 
     private class Binding(val activity: Activity) : BroadcastReceiver() {
@@ -59,23 +105,53 @@ internal object HomeLens {
         private val main = Handler(Looper.getMainLooper())
         private val expire = Runnable { reset() }
         private var last = -1L
+        private var photoEpoch = 0L
+        private val keyguard = activity.getSystemService(KeyguardManager::class.java)
+        private fun eligible() = activity.window.decorView.isShown &&
+            activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE == 0 &&
+            keyguard?.isKeyguardLocked == false && !activity.isFinishing && !activity.isDestroyed
+
+        private fun loadPhoto(target: BixbyRefraction) {
+            val token = ++photoEpoch
+            val app = activity.applicationContext
+            worker.execute {
+                val photo = runCatching {
+                    val manager = WallpaperManager.getInstance(app)
+                    val home = WallpaperManager.FLAG_SYSTEM
+                    val id = manager.getWallpaperId(home)
+                    manager.wallpaperTexture(home)?.takeIf { manager.getWallpaperId(home) == id }
+                }.getOrNull() ?: return@execute
+                main.post {
+                    if (token == photoEpoch && this === current && lens === target && eligible())
+                        target.wallpaper(photo)
+                }
+            }
+        }
         fun register() {
-            activity.registerReceiver(this,IntentFilter(ACTION),Context.RECEIVER_EXPORTED)
+            activity.registerReceiver(this,IntentFilter(ACTION).apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_WALLPAPER_CHANGED)
+            },Context.RECEIVER_EXPORTED)
         }
         override fun onReceive(context: Context, intent: Intent) {
-            if (this !== current || intent.action != ACTION) return
+            if (this !== current) return
+            if (intent.action == Intent.ACTION_SCREEN_OFF || intent.action == Intent.ACTION_WALLPAPER_CHANGED) {
+                reset()
+                return
+            }
+            if (intent.action != ACTION) return
             runCatching {
                 if (sentFromPackage != ReportContract.BIXBY ||
                     sentFromUid != activity.packageManager.getPackageUid(ReportContract.BIXBY,0)) return
                 val at = intent.getLongExtra("at",-1L)
                 if (at < last || SystemClock.uptimeMillis()-at !in 0L..EXPIRY) return
                 last = at
-                if (!BixbyGlass.enabled() || intent.getBooleanExtra("cancel",false)) return reset()
+                if (!BixbyGlass.enabled() || !eligible() || intent.getBooleanExtra("cancel",false)) return reset()
                 val stage = Stage.entries.firstOrNull { it.name == intent.getStringExtra("stage") } ?: return reset()
                 val on = stage != Stage.CLOSED
                 if (on && lens == null) {
                     val content = activity.findViewById<View>(android.R.id.content) ?: return
-                    lens = BixbyRefraction(content)
+                    lens = BixbyRefraction(content).also { loadPhoto(it) }
                 }
                 val top = intent.getIntExtra("top",0).coerceIn(0,activity.window.decorView.width/4)
                 val height = intent.getFloatExtra("height",.52f)
@@ -92,9 +168,10 @@ internal object HomeLens {
                     centerX,unit)
                 main.removeCallbacks(expire)
                 main.postDelayed(expire,if (on) EXPIRY else BixbyMotion.MAX_CLOSE+80L)
-            }.onFailure { reset() }
+            }.onFailure { HookEnv.log("Home optics failed",it); reset() }
         }
         fun reset() {
+            photoEpoch++
             main.removeCallbacks(expire)
             lens?.clear()
             lens = null

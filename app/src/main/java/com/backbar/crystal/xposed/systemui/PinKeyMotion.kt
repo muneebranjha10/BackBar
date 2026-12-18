@@ -496,6 +496,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         private var original: Drawable? = null
         private var recoil: Drawable? = null
         private var motion: Animation? = null
+        private val rate = com.backbar.crystal.xposed.hook.MotionRate()
         private var lightAnimation: ValueAnimator? = null
 
         fun hasLens() = material?.hasLens == true
@@ -550,6 +551,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 down -> PinKeyFrames.PRESS_MS
                 else -> PinKeyFrames.RELEASE_MS
             }
+            if (ios) rate.request(view,length)
             val growth = if (deleting) .085f else IosPin.GROWTH
             fun sample(t: Float) = if (ios && arriving) IosPin.entrance(row, column, t)
                 else if (ios) IosPin.contact(from, down, t, growth)
@@ -597,6 +599,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         }
 
         fun clear() {
+            rate.run()
             lightAnimation?.cancel()
             lightAnimation = null
             val own = motion

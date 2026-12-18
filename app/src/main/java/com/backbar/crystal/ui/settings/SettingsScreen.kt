@@ -333,7 +333,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             val note = when {
                 !status.bixbyScoped -> "Select Bixby in LSPosed, then restart Bixby. Tap here to preview."
                 !status.launcherScoped -> "Select One UI Home in LSPosed for live icon refraction. Tap to preview."
-                else -> "Set Side button long press to Bixby. Hold while unlocked in portrait or landscape. Tap here to preview."
+                else -> "Up to 120 Hz in portrait and landscape. Hold the Side button for Bixby on One UI Home. Tap to preview."
             }
             RootedMenuRow("Bixby Liquid Glass", note, R.drawable.ic_section_glass, bixbyGlass, enabled,
                 { viewModel.onToggle(GlassToggle.BIXBY_GLASS, it) }) {

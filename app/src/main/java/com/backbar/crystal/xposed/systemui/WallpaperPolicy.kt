@@ -1,6 +1,18 @@
 package com.backbar.crystal.xposed.systemui
 
 internal object WallpaperPolicy {
+    // A dedicated lock wallpaper can be reported as a service on Samsung.
+    // Always try its actual file. A missing ID alone is insufficient to
+    // substitute the home image if a separate lock service is active.
+    fun sharedLock(lockId: Int, systemId: Int, dedicatedService: Boolean) =
+        lockId == -1 && systemId > 0 && !dedicatedService
+
+    fun allowGlass(enabled: Boolean, dozing: Boolean, pin: Boolean, cards: Boolean, pill: Boolean) =
+        enabled && !dozing && (pin || cards || pill)
+
+    fun sameRequest(epoch: Long, request: Long, owner: Int, user: Int, active: Boolean) =
+        epoch == request && owner == user && user >= 0 && active
+
     // A wallpaper broadcast can precede both the new file and its first frame.
     fun retryDelay(attempt: Int): Long? = when (attempt) {
         0 -> 250L

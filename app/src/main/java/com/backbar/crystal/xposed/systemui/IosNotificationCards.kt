@@ -393,7 +393,7 @@ internal object IosNotificationCards {
         cachedUser = user
         if (cachedRoot.get() !== root) cachedRoot = WeakReference(root)
         cachedFrame = null
-        val frame = trackedFrame(root, user) ?: recentFrame(root) ?: LockGlassAsset.frame(root, user)
+        val frame = trackedFrame(root, user) ?: LockGlassAsset.frame(root, user) ?: recentFrame(root)
         if (frame == null) requestWallpaper(root,user)
         // A static file or newer engine frame always wins. Keep the lens
         // visible while a replacement surface request is in flight.
@@ -431,7 +431,7 @@ internal object IosNotificationCards {
             android.os.SystemClock.uptimeMillis())
     }
 
-    private fun trackedFrame(root: View, user: Int): BackdropFrame? {
+    internal fun trackedFrame(root: View, user: Int): BackdropFrame? {
         if (user != LockWallpaperTracker.sourceUser) return null
         val bitmap = LockWallpaperTracker.source ?: return null
         val placement = LockWallpaperTracker.placement ?: return null
@@ -443,8 +443,12 @@ internal object IosNotificationCards {
         val mapped = Rect()
         RectF(cx + (placement.left - cx) * zoom, cy + (placement.top - cy) * zoom,
             cx + (placement.right - cx) * zoom, cy + (placement.bottom - cy) * zoom).roundOut(mapped)
-        if (mapped.isEmpty) return null
         root.getLocationOnScreen(xy)
+        if (!mapped.contains(0,0,root.width,root.height)) {
+            // Some static engines report the unscaled crop, leaving the
+            // bottom row and navigation pill outside the texture bounds.
+            return BackdropFrame.cover(bitmap,xy[0],xy[1],root.width,root.height,0L)
+        }
         mapped.offset(xy[0], xy[1])
         return BackdropFrame(bitmap, mapped, bitmap.width.toFloat() / mapped.width())
     }
