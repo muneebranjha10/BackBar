@@ -1,9 +1,11 @@
 package com.backbar.crystal.assistant
 
+import android.animation.ValueAnimator
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewGroup
 
 /** Local GPU input. The assistant receives no image, icon or wallpaper data. */
 internal class BixbyRefraction(private val host: View) : Runnable, View.OnAttachStateChangeListener {
@@ -15,15 +17,42 @@ internal class BixbyRefraction(private val host: View) : Runnable, View.OnAttach
     private var anchor = 0
     private var answerTop = 0
     private var answerHeight = .52f
-    fun show(stage: Stage, since: Long, top: Int = 0, height: Float = .52f, cardTop: Int = 0) {
-        if (stage == Stage.CLOSED) return clear()
-        if (stage == Stage.THINKING && !running && !applied) return
-        if (stage == motion.stage && (applied || running) && top == anchor &&
-            height == answerHeight && cardTop == answerTop) return
-        anchor = top
-        answerTop = cardTop
-        answerHeight = height
-        motion.show(stage, since, height, android.animation.ValueAnimator.areAnimatorsEnabled())
+    private var answerWidth = .94f
+    private var tail: BixbySurface? = null
+    private var overlayHost: ViewGroup? = null
+    private var rootWidth = 0
+    private var rootHeight = 0
+
+    fun show(stage: Stage, since: Long, top: Int = 0, height: Float = .52f, cardTop: Int = 0,
+             width: Float = .94f, detached: Boolean = false) {
+        if (stage == Stage.CLOSED) {
+            if (!ValueAnimator.areAnimatorsEnabled()) return clear()
+            if (motion.stage != Stage.CLOSED) motion.show(stage,since)
+            if (!motion.moving(SystemClock.uptimeMillis())) return clear()
+            // Samsung may remove its window before the release completes.
+            // Finish just the remaining frames in the existing launcher decor.
+            if (detached && tail == null) {
+                val root = host.rootView as? ViewGroup ?: return clear()
+                val view = BixbySurface(root.context,motion)
+                view.failure = { clear() }
+                view.anchorY = anchor
+                view.answerTop = answerTop.toFloat()
+                view.layout(0,0,root.width,root.height)
+                overlayHost = root
+                tail = view
+                root.overlay.add(view)
+            }
+        } else {
+            removeTail()
+            if (stage == motion.stage && (applied || running) && top == anchor &&
+                height == answerHeight && width == answerWidth && cardTop == answerTop &&
+                rootWidth == host.rootView.width && rootHeight == host.rootView.height) return
+            anchor = top
+            answerTop = cardTop
+            answerHeight = height
+            answerWidth = width
+            motion.show(stage,since,height,ValueAnimator.areAnimatorsEnabled(),width)
+        }
         host.removeCallbacks(this)
         if (!running && !applied) host.addOnAttachStateChangeListener(this)
         running = true
@@ -33,28 +62,33 @@ internal class BixbyRefraction(private val host: View) : Runnable, View.OnAttach
         runCatching {
             val now = SystemClock.uptimeMillis()
             if (!host.isAttachedToWindow || !host.isShown || host.width <= 0 ||
-                host.width >= host.height || !host.isHardwareAccelerated) return clear()
+                host.height <= 0 || !host.isHardwareAccelerated) return clear()
             val frame = motion.sample(now)
             val moving = motion.moving(now)
             if (frame.wave+frame.card <= .001f && !moving) return clear()
-            val w = host.rootView.width.toFloat()
+            rootWidth = host.rootView.width
+            rootHeight = host.rootView.height
+            val w = BixbyMotion.unit(rootWidth,rootHeight).toFloat()
             host.getLocationOnScreen(xy)
-            val pin = maxOf(w*BixbyMotion.TOP,anchor.toFloat())
-            val y = pin + (anchor+answerTop-pin)*frame.card
-            shader.setFloatUniform("center",w*.5f-xy[0],y+w*frame.h*.5f-xy[1])
-            shader.setFloatUniform("size",w*frame.w*.5f,w*frame.h*.5f)
-            shader.setFloatUniform("radius",w*frame.r)
-            shader.setFloatUniform("power",frame.wave+frame.card)
-            shader.setFloatUniform("card",frame.card)
+            shader.bindGlass(frame,motion,now,w,rootWidth*.5f-xy[0],xy[1],anchor,answerTop.toFloat())
             host.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader,"content"))
             applied = true
-            running = moving
-            if (moving) host.postOnAnimation(this)
+            running = moving || (motion.stage.isOrb && ValueAnimator.areAnimatorsEnabled())
+            if (running) host.postOnAnimation(this)
         }.onFailure { clear() }
+    }
+    private fun removeTail() {
+        tail?.let { view ->
+            view.failure = null
+            runCatching { overlayHost?.overlay?.remove(view) }
+        }
+        tail = null
+        overlayHost = null
     }
     fun clear() {
         host.removeCallbacks(this)
         host.removeOnAttachStateChangeListener(this)
+        removeTail()
         if (applied) runCatching { host.setRenderEffect(null) }
         applied = false
         running = false

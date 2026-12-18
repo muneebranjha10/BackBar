@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import com.backbar.crystal.assistant.BixbyRefraction
+import com.backbar.crystal.assistant.BixbyMotion
 import com.backbar.crystal.assistant.Stage
 import com.backbar.crystal.data.source.ReportContract
 import com.backbar.crystal.xposed.hook.HookEnv
@@ -16,17 +17,19 @@ import com.backbar.crystal.xposed.prefs.ModulePrefs
 
 /** Short, sender-verified optical leases. Only send the public shell geometry. */
 internal object HomeLens {
-    private const val ACTION = "com.backbar.crystal.action.BIXBY_LENS_V1"
+    private const val ACTION = "com.backbar.crystal.action.BIXBY_LENS_V2"
     private const val HOME = "com.sec.android.app.launcher"
     private const val EXPIRY = 2250L
     private var current: Binding? = null
 
     fun send(context: Context, stage: Stage, now: Long, top: Int = 0,
-             height: Float = .52f, cardTop: Int = 0) {
+             height: Float = .52f, cardTop: Int = 0, width: Float = .94f, detached: Boolean = false,
+             cancel: Boolean = false) {
         runCatching {
             val intent = Intent(ACTION).setPackage(HOME)
                 .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY or Intent.FLAG_RECEIVER_FOREGROUND)
                 .putExtra("stage",stage.name).putExtra("at",now).putExtra("top",top)
+                .putExtra("width",width).putExtra("detached",detached).putExtra("cancel",cancel)
                 .putExtra("height",height).putExtra("cardTop",cardTop)
             val opts = BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle()
             context.sendOrderedBroadcast(intent,null,opts,null,null,0,null,null)
@@ -66,9 +69,9 @@ internal object HomeLens {
                 val at = intent.getLongExtra("at",-1L)
                 if (at < last || SystemClock.uptimeMillis()-at !in 0L..EXPIRY) return
                 last = at
-                if (!BixbyGlass.enabled()) return reset()
+                if (!BixbyGlass.enabled() || intent.getBooleanExtra("cancel",false)) return reset()
                 val stage = Stage.entries.firstOrNull { it.name == intent.getStringExtra("stage") } ?: return reset()
-                val on = stage == Stage.LISTENING || stage == Stage.ANSWER
+                val on = stage != Stage.CLOSED
                 if (on && lens == null) {
                     val content = activity.findViewById<View>(android.R.id.content) ?: return
                     lens = BixbyRefraction(content)
@@ -77,9 +80,11 @@ internal object HomeLens {
                 val height = intent.getFloatExtra("height",.52f)
                 if (!height.isFinite() || height !in .29f..1.12f) return reset()
                 val cardTop = intent.getIntExtra("cardTop",0).coerceIn(0,activity.window.decorView.width/4)
-                lens?.show(stage,at,top,height,cardTop)
+                val width = intent.getFloatExtra("width",.94f)
+                if (!width.isFinite() || width !in .94f..3.2f) return reset()
+                lens?.show(stage,at,top,height,cardTop,width,intent.getBooleanExtra("detached",false))
                 main.removeCallbacks(expire)
-                main.postDelayed(expire,if (on) EXPIRY else 270L)
+                main.postDelayed(expire,if (on) EXPIRY else BixbyMotion.MAX_CLOSE+80L)
             }.onFailure { reset() }
         }
         fun reset() {

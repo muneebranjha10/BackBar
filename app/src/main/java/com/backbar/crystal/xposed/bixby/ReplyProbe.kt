@@ -42,12 +42,14 @@ internal class ReplyProbe(private val area: View) {
         if (now < next && area.width == width && area.height == height) return
         width = area.width
         height = area.height
-        val w = ReplyRows.WIDTH
-        val scale = w.toFloat()/width
+        // Keep glyph and icon measurements at the same scale on wide cards.
+        val short = minOf(area.rootView.width,area.rootView.height).coerceAtLeast(1)
+        val scale = ReplyRows.WIDTH.toFloat()/minOf(width,short)
+        val w = maxOf(ReplyRows.WIDTH,ceil(width*scale).toInt())
         val h = ceil(height*scale).toInt()
         attempts++
         next = now + if (attempts <= 2) 135L else if (streaming) 320L else 1200L
-        measured = if (h !in 52..300) null else runCatching {
+        measured = if (h !in 52..300 || w > 960) null else runCatching {
             val image = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
             val pixels = IntArray(w*h)
             try {
@@ -55,7 +57,7 @@ internal class ReplyProbe(private val area: View) {
                 canvas.scale(scale,scale)
                 area.draw(canvas)
                 image.getPixels(pixels,0,w,0,0,w,h)
-                ReplyRows.find(pixels,h)?.let { Lines(it.top/scale,it.bottom/scale) }
+                ReplyRows.find(pixels,h,w)?.let { Lines(it.top/scale,it.bottom/scale) }
             } finally {
                 pixels.fill(0)
                 image.eraseColor(0)

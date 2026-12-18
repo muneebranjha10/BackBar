@@ -69,20 +69,73 @@ class BixbyMotionTest {
     @Test fun geometryAndCancel() {
         val m = BixbyMotion()
         m.show(Stage.LISTENING,0)
-        assertEquals(.3f,m.sample(0).w,0f)
-        assertEquals(BixbyMotion.lens,m.sample(260))
+        assertEquals(.032f,m.sample(0).w,0f)
+        assertTrue(m.sample(135).w > 1.8f*m.sample(135).h)
+        val before = m.sample(300)
         m.show(Stage.THINKING,300)
-        assertTrue(m.moving(524))
-        assertFalse(m.moving(525))
-        assertEquals(.60f,m.sample(525).w,0f)
-        assertEquals(1f,m.sample(525).dots,0f)
+        assertEquals(before,m.sample(300))
+        assertTrue(m.sample(306).h > .344f)
+        assertTrue(m.moving(719))
+        assertFalse(m.moving(720))
+        assertEquals(.418f,m.sample(720).w,.003f)
+        assertEquals(.312f,m.sample(720).h,.004f)
+        assertEquals(1f,m.sample(720).wave,0f)
         m.show(Stage.ANSWER,810)
         assertTrue(m.moving(1109))
         assertFalse(m.moving(1110))
         assertEquals(.94f,m.sample(1110).w,0f)
         assertEquals(.52f,m.sample(1110).h,0f)
         m.show(Stage.CLOSED,1115)
-        assertEquals(0f,m.sample(1290).opacity,0f)
+        assertTrue(m.sample(1290).opacity>.99f)
+        assertEquals(0f,m.sample(1115+BixbyMotion.MAX_CLOSE).opacity,0f)
+    }
+    @Test fun releaseMatchesTheConceptEvenWhenTheWindowDetaches() {
+        val m = BixbyMotion()
+        m.show(Stage.LISTENING,100)
+        val start = 3090L
+        val before = m.sample(start)
+        m.show(Stage.CLOSED,start)
+        assertEquals(before,m.sample(start))
+        val tip = m.sample(start+265)
+        assertTrue(tip.h > tip.w && tip.w in .13f.. .18f)
+        assertTrue(m.sample(start+396).w < .034f)
+        m.show(Stage.CLOSED,start+400)
+        assertEquals(.4f,m.closing(start+400),.0001f)
+        assertTrue(m.moving(start+474))
+        assertFalse(m.moving(start+475))
+        assertEquals(0f,m.sample(start+475).opacity,0f)
+    }
+    @Test fun landscapeKeepsTheOrbAndFitsWideAnswers() {
+        val m = BixbyMotion()
+        m.show(Stage.LISTENING,10)
+        for ((w,h) in listOf(1080 to 2340,2340 to 1080,2160 to 1080,1080 to 1080)) {
+            val unit = BixbyMotion.unit(w,h)
+            assertEquals(1080,unit)
+            for (at in 10L..3100L step 8) {
+                val v = m.sample(at)
+                assertTrue(v.w*unit <= w && (v.top+v.h)*unit <= h)
+                assertTrue(v.top >= .0089f && v.r*2<=minOf(v.w,v.h)+.0001f)
+            }
+            val area = (w*.90f).toInt()
+            val width = BixbyMotion.panelWidth(w,h,area)*unit
+            assertTrue(width in area.toFloat()..w.toFloat())
+        }
+        m.show(Stage.LISTENING,3200,animate=false)
+        assertEquals(BixbyMotion.lens,m.sample(3200))
+        m.show(Stage.CLOSED,3201,animate=false)
+        assertEquals(0f,m.sample(3201).opacity,0f)
+    }
+    @Test fun wideParagraphRetainsTheSameRowMetrics() {
+        val w = 548
+        val pixels = IntArray(w*125) { 0xff01104e.toInt() }
+        fun mark(x: Int,y: Int,width: Int) {
+            repeat(12) { pixels.fill(-1,(y+it)*w+x,(y+it)*w+x+width) }
+        }
+        mark(16,24,388)
+        for (x in listOf(417,440,461,485,507)) mark(x,54,10)
+        assertEquals(ReplyRows.Bounds(24,36),ReplyRows.find(pixels,125,w))
+        mark(25,84,66)
+        assertNull(ReplyRows.find(pixels,125,w))
     }
     @Test fun noJumpOnInterruptionOrSpam() {
         val m = BixbyMotion()

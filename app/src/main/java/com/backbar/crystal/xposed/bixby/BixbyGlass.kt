@@ -29,18 +29,20 @@ uniform float reveal;
 uniform float panelHeight;
 uniform float2 lines;
 uniform float textScale;
+uniform float shortSide;
 half4 main(float2 p) {
     if (reveal <= 0.0) return half4(0.0);
     bool compact = lines.y > lines.x;
+    float metric = min(panelWidth,shortSide);
     float2 at = p;
     if (compact) {
         float2 pivot = float2(panelWidth*.5,lines.x);
-        at = pivot + (p-pivot-float2(0.,panelWidth*.014*(1.-reveal))) / textScale;
-        if (at.y < lines.x-panelWidth*.018 || at.y > lines.y+panelWidth*.018) return half4(0.);
+        at = pivot + (p-pivot-float2(0.,metric*.014*(1.-reveal))) / textScale;
+        if (at.y < lines.x-metric*.018 || at.y > lines.y+metric*.018) return half4(0.);
     }
     // Exclude the stock outline, rounded gutters and top drag tab.
-    if (at.x < panelWidth*.018 || at.x > panelWidth*.982 ||
-        at.y < panelWidth*.040 || at.y > panelHeight-panelWidth*.012) return half4(0.);
+    if (at.x < metric*.018 || at.x > panelWidth-metric*.018 ||
+        at.y < metric*.040 || at.y > panelHeight-metric*.012) return half4(0.);
     half4 s = resultLayer.eval(at);
     if (s.a < .001) return half4(0.);
     float3 c = float3(s.rgb) / float(s.a);
@@ -93,7 +95,7 @@ half4 main(float2 p) {
 
     private fun dismiss(host: ViewGroup, detached: Boolean) {
         if (pending.get() === host) pending.clear()
-        if (active?.window === host) active?.stop(!detached)
+        if (active?.window === host) active?.stop(animate = !detached, detached = detached)
     }
     private fun request(window: ViewGroup, readState: Method) {
         if (!enabled()) return
@@ -141,6 +143,9 @@ half4 main(float2 p) {
         private var lastLease = -1L
         private var lastStage = Stage.CLOSED
         private var lastHeight = 0f
+        private var lastWidth = 0f
+        private var lastUnit = 0
+        private var lastAnchor = -1
         private var lastTop = -1
         private val placement = Placement(content,area)
         private val expand = View(window.context).apply {
@@ -171,14 +176,15 @@ half4 main(float2 p) {
                     if (now-started < 400L) return schedule(24L)
                     return stop()
                 }
-                if (dim.width >= dim.height || dim.width < window.rootView.width*.93f ||
+                if (dim.height < 1 || dim.width < min(window.rootView.width,window.rootView.height)*.90f ||
                     window.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) return stop()
+                val unit = BixbyMotion.unit(dim.width,dim.height)
                 if (!attached) {
                     surface.failure = { stop() }
-                    dim.addView(surface,0,FrameLayout.LayoutParams(-1,(dim.width*1.42f).roundToInt()))
+                    dim.addView(surface,0,FrameLayout.LayoutParams(-1,-1))
                     attached = true
-                    dim.addView(expand,FrameLayout.LayoutParams((dim.width*.32f).roundToInt(),
-                        (dim.width*.105f).roundToInt()))
+                    dim.addView(expand,FrameLayout.LayoutParams((unit*.32f).roundToInt(),
+                        (unit*.105f).roundToInt()))
                     dim.viewTreeObserver.addOnPreDrawListener(this)
                 }
                 val state = (readState.invoke(model) as? Enum<*>)?.name ?: return stop()
@@ -200,24 +206,38 @@ half4 main(float2 p) {
                 if (!placement.applyFrame(dim,answering)) return stop()
                 surface.visibility = View.VISIBLE
                 val height = if (answering) placement.height(dim) else .52f
+                val width = if (answering) BixbyMotion.panelWidth(dim.width,dim.height,area.width) else .94f
                 surface.answerTop = placement.cardTop
-                surface.show(stage,height,now)
+                surface.show(stage,height,now,width)
                 if (answering && placement.probe.lines != null) {
-                    expand.x = dim.width*.34f
-                    expand.y = placement.cardTop + dim.width*(height-.105f)
+                    val params = expand.layoutParams
+                    val handleWidth = (unit*.32f).roundToInt()
+                    if (params.width != handleWidth) {
+                        params.width = handleWidth
+                        params.height = (unit*.105f).roundToInt()
+                        expand.layoutParams = params
+                    }
+                    expand.x = (dim.width-handleWidth)*.5f
+                    expand.y = placement.cardTop + unit*(height-.105f)
                     expand.visibility = View.VISIBLE
                 } else expand.visibility = View.INVISIBLE
-                if (stage == Stage.LISTENING || stage == Stage.ANSWER) {
-                    val top = placement.cardTop.roundToInt()
-                    if (stage != lastStage || now-lastLease > 1200L || lastHeight != height || lastTop != top) {
-                        dim.getLocationOnScreen(anchor)
-                        HomeLens.send(window.context,stage,now,anchor[1].coerceIn(0,dim.width/4),height,top)
-                        lastLease = now
-                        lastStage = stage
-                        lastHeight = height
-                        lastTop = top
-                    }
-                } else releaseLens(Stage.THINKING)
+                val top = placement.cardTop.roundToInt()
+                dim.getLocationOnScreen(anchor)
+                val aligned = abs(anchor[0]*2+dim.width-window.rootView.width) <= 4 &&
+                    abs(unit-BixbyMotion.unit(window.rootView.width,window.rootView.height)) <= 4
+                if (!aligned) {
+                    if (lastLease >= 0L) releaseLens(cancel=true)
+                } else if (stage != lastStage || now-lastLease > 1200L || lastHeight != height ||
+                    lastWidth != width || lastTop != top || lastUnit != unit || lastAnchor != anchor[1]) {
+                    HomeLens.send(window.context,stage,now,anchor[1].coerceIn(0,unit/4),height,top,width)
+                    lastLease = now
+                    lastStage = stage
+                    lastHeight = height
+                    lastWidth = width
+                    lastTop = top
+                    lastUnit = unit
+                    lastAnchor = anchor[1]
+                }
                 schedule(if (answering) 85L else 40L)
             }.onFailure { report(it); stop() }
         }
@@ -238,25 +258,31 @@ half4 main(float2 p) {
             }
             return true
         }
-        private fun releaseLens(stage: Stage = Stage.CLOSED) {
-            if (lastLease < 0) return
-            lastLease = -1L
-            lastStage = stage
-            HomeLens.send(window.context,stage,SystemClock.uptimeMillis(),anchor[1])
+        private fun releaseLens(detached: Boolean = false,cancel: Boolean = false) {
+            if (lastLease < 0L) return
+            lastStage = Stage.CLOSED
+            HomeLens.send(window.context,Stage.CLOSED,SystemClock.uptimeMillis(),anchor[1],
+                detached=detached,cancel=cancel)
+            if (detached || cancel) lastLease = -1L
         }
-        fun stop(animate: Boolean = false) {
+        fun stop(animate: Boolean = false, detached: Boolean = false) {
             if (active !== this) return
             window.removeCallbacks(this)
-            releaseLens()
             answering = false
-            if (animate && surface.visibility == View.VISIBLE && !closing && attached && dim.isAttachedToWindow && ValueAnimator.areAnimatorsEnabled()) {
+            val canAnimate = surface.visibility == View.VISIBLE && attached &&
+                ValueAnimator.areAnimatorsEnabled() && power?.isInteractive == true &&
+                keyguard?.isKeyguardLocked == false && enabled()
+            if (animate && canAnimate && dim.isAttachedToWindow) {
+                if (closing) return
                 runCatching { placement.applyFrame(dim,false) }
                 expand.visibility = View.INVISIBLE
                 closing = true
                 surface.show(Stage.CLOSED)
-                window.postDelayed(reveal,185L)
+                releaseLens()
+                window.postDelayed(reveal,BixbyMotion.MAX_CLOSE+32L)
                 return
             }
+            releaseLens(detached=detached && canAnimate,cancel=!detached || !canAnimate)
             runCatching { placement.restore() }
             active = null
             surface.failure = null
@@ -293,6 +319,7 @@ half4 main(float2 p) {
             }
         }
         private val vertical = Shift(content,false)
+        private val horizontal = Shift(content,true)
         private val hidden = mutableMapOf<View,Shift>()
         private val xy = IntArray(2)
         // Keep Samsung's live content and hit targets. Remove the navy backing
@@ -328,12 +355,21 @@ half4 main(float2 p) {
         }
 
         fun height(dim: View): Float {
-            val lines = probe.lines ?: return BixbyMotion.answerHeight(dim.width,area.height)
-            return BixbyMotion.compactHeight(dim.width,lines.end-lines.first)
+            val unit = BixbyMotion.unit(dim.width,dim.height)
+            val lines = probe.lines ?: return BixbyMotion.answerHeight(unit,area.height)
+            return BixbyMotion.compactHeight(unit,lines.end-lines.first)
         }
-        fun fits(dim: View): Boolean = dim.width > 0 && area.height>0 &&
-            height(dim) <= 1.10f && area.height < dim.height*.55f &&
-            !(notification?.let { it.isShown && it.alpha>.1f && it.height>0 } ?: false)
+        private fun fits(dim: View): Boolean {
+            val unit = BixbyMotion.unit(dim.width,dim.height)
+            val insets = dim.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars() or
+                WindowInsets.Type.displayCutout())
+            dim.getLocationOnScreen(xy)
+            val top = max(.028f*unit,(insets?.top ?: 0)-xy[1]+.009f*unit)
+            val bottom = dim.height-(insets?.bottom ?: 0)
+            val h = height(dim)
+            return area.height > 0 && area.width <= dim.width && h <= 1.10f &&
+                top+h*unit <= bottom && (dim.width >= dim.height || area.height < dim.height*.55f)
+        }
         fun applyFrame(dim: View, answering: Boolean): Boolean {
             if (content.parent !== dim || area.parent !== content || dim.width <= 0) return false
             if (notification?.let { it.isShown && it.alpha > .1f && it.height > 0 } == true) return false
@@ -356,23 +392,27 @@ half4 main(float2 p) {
             if (!answering) {
                 trimParent(null)
                 vertical.reset()
+                horizontal.reset()
                 clearReplyEffect()
                 start = -1L
                 return true
             }
             dim.getLocationOnScreen(xy)
             val origin = xy[1]
+            val center = xy[0]+dim.width/2
+            val unit = BixbyMotion.unit(dim.width,dim.height)
             val inset = dim.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars() or
                 WindowInsets.Type.displayCutout())?.top ?: 0
-            cardTop = max(dim.width*.028f,inset-origin+dim.width*.009f)
+            cardTop = max(unit*.028f,inset-origin+unit*.009f)
             val lines = probe.lines
-            val textOffset = if (lines == null) dim.width*.040f
-                else dim.width*BixbyMotion.TEXT_TOP - lines.first
+            val textOffset = if (lines == null) unit*.040f
+                else unit*BixbyMotion.TEXT_TOP - lines.first
             val top = origin + (cardTop+textOffset).roundToInt()
             area.getLocationOnScreen(xy)
+            horizontal.to(content.left + center - (xy[0]+area.width/2))
             vertical.to(content.top + top - xy[1])
             trimParent(lines?.let {
-                top-origin + (it.first + (it.end-it.first)*BixbyMotion.TEXT_SCALE + .030f*dim.width).roundToInt()
+                top-origin + (it.first + (it.end-it.first)*BixbyMotion.TEXT_SCALE + .030f*unit).roundToInt()
             })
             revealAnswer(dim,lines)
             return true
@@ -385,11 +425,12 @@ half4 main(float2 p) {
                 BixbyMotion.replyOpacity(now-start) else 1f
             ink.setFloatUniform("panelWidth",area.width.toFloat())
             ink.setFloatUniform("panelHeight",area.height.toFloat())
+            ink.setFloatUniform("shortSide",BixbyMotion.unit(dim.width,dim.height).toFloat())
             ink.setFloatUniform("lines",lines?.first ?: 0f,lines?.end ?: 0f)
             ink.setFloatUniform("textScale",BixbyMotion.TEXT_SCALE)
             ink.setFloatUniform("reveal",opacity)
             val effect = RenderEffect.createRuntimeShaderEffect(ink,"resultLayer")
-            val r = dim.width*.011f*(1f-opacity)
+            val r = BixbyMotion.unit(dim.width,dim.height)*.011f*(1f-opacity)
             area.setRenderEffect(if (opacity > 0f && r > .5f)
                 RenderEffect.createBlurEffect(r,r,effect,Shader.TileMode.CLAMP) else effect)
             effectApplied = true
@@ -411,6 +452,7 @@ half4 main(float2 p) {
             clearReplyEffect()
             start = -1L
             vertical.reset()
+            horizontal.reset()
             hidden.values.forEach { it.reset() }
             hidden.clear()
         }

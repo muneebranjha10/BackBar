@@ -320,13 +320,13 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             val note = when {
                 !status.bixbyScoped -> "Select Bixby in LSPosed, then restart Bixby. Tap here to preview."
                 !status.launcherScoped -> "Select One UI Home in LSPosed for live icon refraction. Tap to preview."
-                else -> "Set Side button long press to Bixby. Hold while unlocked in portrait. Tap here to preview."
+                else -> "Set Side button long press to Bixby. Hold while unlocked in portrait or landscape. Tap here to preview."
             }
             RootedMenuRow("Bixby Liquid Glass", note, R.drawable.ic_section_glass, bixbyGlass, enabled,
                 { viewModel.onToggle(GlassToggle.BIXBY_GLASS, it) }) {
                 if (root !is android.view.ViewGroup ||
                     !com.backbar.crystal.assistant.BixbySurface.preview(root)) {
-                    Toast.makeText(context,"Preview requires a portrait display",Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context,"Wait for the screen to finish rotating and try again",Toast.LENGTH_SHORT).show()
                 }
             }
         }
