@@ -1,6 +1,9 @@
 package com.backbar.crystal.xposed
 
 import com.backbar.crystal.BuildConfig
+import com.backbar.crystal.data.source.ReportContract
+import com.backbar.crystal.xposed.bixby.BixbyGlass
+import com.backbar.crystal.xposed.bixby.HomeLens
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.apps.AppModule
 import com.backbar.crystal.xposed.apps.SearchBarGlass
@@ -29,6 +32,14 @@ class ModuleMain : XposedModule() {
     override fun onPackageReady(param: PackageReadyParam) {
         if (!param.isFirstPackage && !(processName == param.packageName && param.packageName in switchSettingsPackages)) return
         when (param.packageName) {
+            ReportContract.BIXBY -> {
+                if (processName != null && processName != param.packageName) return
+                HookEnv.init(this, param.classLoader)
+                runCatching {
+                    ModulePrefs.init(this, param.applicationInfo?.deviceProtectedDataDir)
+                    BixbyGlass.install()
+                }.onFailure { HookEnv.log("Bixby glass unavailable", it) }
+            }
             SystemUiModule.PACKAGE -> {
                 if (processName != null && processName != SystemUiModule.PACKAGE) return
                 if (!SystemUiModule.claim()) return
@@ -94,6 +105,8 @@ class ModuleMain : XposedModule() {
                 if (!LauncherPopupGlass.claim()) return
                 HookEnv.init(this, param.classLoader)
                 ModulePrefs.init(this, param.applicationInfo?.deviceProtectedDataDir)
+                runCatching { HomeLens.install() }
+                    .onFailure { HookEnv.log("Home lens unavailable", it) }
                 if (BuildConfig.HOME_SLIDE_AVAILABLE) {
                     runCatching { LauncherCoverSheet.install() }
                         .onFailure { HookEnv.log("LauncherCoverSheet install failed", it) }

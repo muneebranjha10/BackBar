@@ -1,0 +1,88 @@
+package com.backbar.crystal.xposed.bixby
+
+import android.app.Activity
+import android.app.BroadcastOptions
+import android.content.*
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.View
+import com.backbar.crystal.assistant.BixbyRefraction
+import com.backbar.crystal.data.source.ReportContract
+import com.backbar.crystal.xposed.hook.HookEnv
+import com.backbar.crystal.xposed.hook.hookAllAfter
+import com.backbar.crystal.xposed.prefs.ModulePrefs
+
+/** Short, sender-verified listening leases. Never send imagery or conversation data. */
+internal object HomeLens {
+    private const val ACTION = "com.backbar.crystal.action.BIXBY_LENS_V1"
+    private const val HOME = "com.sec.android.app.launcher"
+    private const val EXPIRY = 2250L
+    private var current: Binding? = null
+
+    fun send(context: Context, on: Boolean, now: Long) {
+        runCatching {
+            val intent = Intent(ACTION).setPackage(HOME)
+                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY or Intent.FLAG_RECEIVER_FOREGROUND)
+                .putExtra("on",on).putExtra("at",now)
+            val opts = BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle()
+            context.sendOrderedBroadcast(intent,null,opts,null,null,0,null,null)
+        }
+    }
+
+    fun install() {
+        val launcher = HookEnv.findClass("com.sec.android.app.launcher.Launcher") ?: return
+        launcher.hookAllAfter("onStart") { chain,_ ->
+            val activity = chain.thisObject as? Activity ?: return@hookAllAfter
+            runCatching {
+                current?.close()
+                current = Binding(activity).also { it.register() }
+            }
+        }
+        listOf("onStop","onDestroy").forEach { name ->
+            launcher.hookAllAfter(name) { chain,_ ->
+                current?.takeIf { it.activity === chain.thisObject }?.close()
+            }
+        }
+        ModulePrefs.addListener { if (!BixbyGlass.enabled()) current?.reset() }
+    }
+
+    private class Binding(val activity: Activity) : BroadcastReceiver() {
+        private var lens: BixbyRefraction? = null
+        private val main = Handler(Looper.getMainLooper())
+        private val expire = Runnable { reset() }
+        private var last = -1L
+        fun register() {
+            activity.registerReceiver(this,IntentFilter(ACTION),Context.RECEIVER_EXPORTED)
+        }
+        override fun onReceive(context: Context, intent: Intent) {
+            if (this !== current || intent.action != ACTION) return
+            runCatching {
+                if (sentFromPackage != ReportContract.BIXBY ||
+                    sentFromUid != activity.packageManager.getPackageUid(ReportContract.BIXBY,0)) return
+                val at = intent.getLongExtra("at",-1L)
+                if (at < last || SystemClock.uptimeMillis()-at !in 0L..EXPIRY) return
+                last = at
+                if (!BixbyGlass.enabled()) return reset()
+                val on = intent.getBooleanExtra("on",false)
+                if (on && lens == null) {
+                    val content = activity.findViewById<View>(android.R.id.content) ?: return
+                    lens = BixbyRefraction(content)
+                }
+                lens?.show(on,at)
+                main.removeCallbacks(expire)
+                main.postDelayed(expire,if (on) EXPIRY else 270L)
+            }.onFailure { reset() }
+        }
+        fun reset() {
+            main.removeCallbacks(expire)
+            lens?.clear()
+            lens = null
+        }
+        fun close() {
+            reset()
+            if (current === this) current = null
+            runCatching { activity.unregisterReceiver(this) }
+        }
+    }
+}

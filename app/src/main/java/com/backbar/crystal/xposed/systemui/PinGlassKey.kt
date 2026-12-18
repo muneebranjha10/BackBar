@@ -18,9 +18,16 @@ import kotlin.math.roundToInt
  * second stock disk, duplicated ripple, touch handler or input overlay. */
 internal class PinGlassKey(
     private val owner: View, private val optics: LockGlass, private val deleting: Boolean,
-    private val ios: Boolean = false
+    private val ios: Boolean = false, private val nativePad: Boolean = false
 ) : Drawable() {
     private val sweep = Matrix()
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val contrast = Paint(Paint.ANTI_ALIAS_FLAG)
+    // Keep dark OEM digits legible on a bright native theme. No label text is read.
+    private val darkInk = nativePad && (owner as? android.view.ViewGroup)?.let { group ->
+        (0 until group.childCount).mapNotNull { group.getChildAt(it) as? android.widget.TextView }
+            .firstOrNull { it.isShown }?.let { android.graphics.Color.luminance(it.currentTextColor) < .36f }
+    } == true
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
     private val light = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -53,6 +60,15 @@ internal class PinGlassKey(
         if (radius <= 0f) return
         val x = bounds.exactCenterX()
         val y = bounds.exactCenterY()
+        // The highlight and internal shadow remain visible on a solid color,
+        // with a cached wallpaper and when the system has no shareable texture.
+        edge.shader = RadialGradient(x, y, radius,
+            intArrayOf(0x00000000, 0x02000000, 0x290b0c1a, 0x36dae8ff, 0x82ffffff.toInt()),
+            floatArrayOf(0f,.65f,.875f,.976f,1f), Shader.TileMode.CLAMP)
+        contrast.shader = LinearGradient(x-radius*.54f,y-radius,x+radius*.42f,y+radius,
+            if (darkInk) intArrayOf(0xccffffff.toInt(),0x86ffffff.toInt(),0x9fe5eeff.toInt(),0x61ffffff)
+            else intArrayOf(0x5cffffff,0x15101a2a,0x36050b18,0x40f0e2ff),
+            floatArrayOf(0f,.30f,.73f,1f), Shader.TileMode.CLAMP)
         if (ios) {
             rim.strokeWidth = (d * .0145f).coerceAtLeast(1f)
             body.shader = RadialGradient(x, y, radius,
@@ -96,22 +112,21 @@ internal class PinGlassKey(
         val cy = bounds.exactCenterY()
         if (!deleting) {
             optics.key(canvas, owner, cx, cy, radius, glow, ios)
-            // Glasmio already completes the edge, tint and both press layers.
-            if (ios && optics.lensDrawn) {
-                reportDrawn()
-                return
-            }
-            body.alpha = opacity
+            val lens = optics.lensDrawn
+            contrast.alpha = (opacity * (if (darkInk || !lens) 1f else .62f)).roundToInt()
+            canvas.drawCircle(cx, cy, radius, contrast)
+            edge.alpha = (opacity * (if (lens) .81f else 1f)).roundToInt()
+            canvas.drawCircle(cx, cy, radius, edge)
+            body.alpha = if (lens) opacity / 4 else opacity
             canvas.drawCircle(cx, cy, radius, body)
             sweep.setTranslate(glow * radius * .68f, -glow * radius * .2f)
             sheen.shader?.setLocalMatrix(sweep)
             sheen.alpha = opacity
             canvas.drawCircle(cx, cy, radius, sheen)
         }
-        // The iOS shader supplies its own exposure. Keep the painted
-        // highlight for the permission-limited wallpaper fallback.
+        // Glass transmission already supplies most of the pressed exposure.
         if (glow > 0f) {
-            light.alpha = (opacity * glow * (if (deleting) .68f else 1f)).roundToInt()
+            light.alpha = (opacity * glow * (if (deleting) .68f else if (optics.lensDrawn) .26f else .87f)).roundToInt()
             canvas.drawCircle(cx, cy, radius, light)
         }
         sweep.setTranslate(glow * radius * .34f, if (ios) glow * radius * .10f else 0f)

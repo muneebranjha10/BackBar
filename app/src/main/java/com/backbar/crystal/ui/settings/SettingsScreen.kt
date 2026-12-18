@@ -154,11 +154,12 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 !active -> connection
                 status.pinHooks == 0 -> "No compatible keypad hooks. See Diagnostics."
                 status.pinHooks == null -> "Waiting for the keypad report"
-                !android.animation.ValueAnimator.areAnimatorsEnabled() -> "System animations are turned off"
                 !state.settings.isOn(GlassToggle.PIN_KEY_MOTION) -> "Choose ColorOS or iOS Liquid Glass for your portrait PIN screen."
                 !status.pinMotionEnabled -> "Waiting for System UI to apply the setting. Check Diagnostics if it stays here."
+                status.pinLayout == "native_glass" && status.pinKeypadDrawn -> "Liquid Glass · Using Samsung’s original key spacing and labels"
                 status.pinLayout == "label_fallback" -> "Samsung keypad restored because a number could not be drawn."
                 status.pinLayout == "unavailable" -> "Samsung layout kept. This screen couldn’t fit the reference layout."
+                status.pinKeypadDrawn && !android.animation.ValueAnimator.areAnimatorsEnabled() -> "Glass active · System animations are off"
                 status.pinLayout == "font_fallback" -> "Glass layout active · System font in use"
                 status.pinLayout == "adjusted" -> "Layout adjusted to leave room for system controls"
                 status.pinLayout == "reference" && status.pinKeypadDrawn -> if (iosPin) "iOS Liquid Glass · Inter" else "ColorOS · DM Sans · Delete on the right"
@@ -310,11 +311,27 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 }
             }
         }
+        val bixbyGlass = state.settings.isOn(GlassToggle.BIXBY_GLASS)
+        item(key = "bixby_glass") {
+            val root = androidx.compose.ui.platform.LocalView.current.rootView
+            val note = when {
+                !status.bixbyScoped -> "Select Bixby in LSPosed, then restart Bixby. Tap here to preview."
+                !status.launcherScoped -> "Select One UI Home in LSPosed for live icon refraction. Tap to preview."
+                else -> "Set Side button long press to Bixby. Hold while unlocked in portrait. Tap here to preview."
+            }
+            RootedMenuRow("Bixby Liquid Glass", note, R.drawable.ic_section_glass, bixbyGlass, enabled,
+                { viewModel.onToggle(GlassToggle.BIXBY_GLASS, it) }) {
+                if (root !is android.view.ViewGroup ||
+                    !com.backbar.crystal.assistant.BixbySurface.preview(root)) {
+                    Toast.makeText(context,"Preview requires a portrait display",Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
         item(key = "assistant_light") {
             val root = androidx.compose.ui.platform.LocalView.current.rootView
             RootedMenuRow("Assistant edge light",
-                "Tap to preview both colors in turn. Set Side button → Long press to Digital assistant. Opens after 2.45 seconds while unlocked.",
-                R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.ASSISTANT_LIGHT), enabled,
+                if (bixbyGlass) "Paused while Bixby Liquid Glass is on" else "Tap to preview both colors in turn. Set Side button → Long press to Digital assistant. Opens after 2.45 seconds while unlocked.",
+                R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.ASSISTANT_LIGHT), enabled && !bixbyGlass,
                 { viewModel.onToggle(GlassToggle.ASSISTANT_LIGHT, it) }) {
                 if (root !is android.view.ViewGroup ||
                     !com.backbar.crystal.assistant.AssistantLightView.preview(root)) {

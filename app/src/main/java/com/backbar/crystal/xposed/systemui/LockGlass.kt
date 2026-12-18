@@ -24,11 +24,12 @@ internal class LockGlass {
     private var lens: android.graphics.RuntimeShader? = null
     var lensDrawn = false
         private set
-    private var lensFailed = false
-    private var unavailable = false
-    private var noTexture = false
+    private var lensRetryAt = 0L
+    private var textureRetryAt = 0L
 
     fun release() {
+        lensRetryAt = 0L
+        textureRetryAt = 0L
         lens = null
         texture = null
         source = null
@@ -38,7 +39,7 @@ internal class LockGlass {
     /** The material stays behind the number. Only the wallpaper supplies pixels. */
     fun key(canvas: Canvas, key: View, cx: Float, cy: Float, r: Float, light: Float, ios: Boolean = false) {
         lensDrawn = false
-        if (unavailable || !canvas.isHardwareAccelerated || r <= 0f) return
+        if (android.os.SystemClock.uptimeMillis() < textureRetryAt || !canvas.isHardwareAccelerated || r <= 0f) return
         val save = canvas.save()
         try {
             val frame = IosNotificationCards.lockFrame(key) ?: return
@@ -53,11 +54,11 @@ internal class LockGlass {
             // A single circular mask prevents the square lens corners and
             // an extra inner ring from showing through on high contrast photos.
             transmit(canvas, shape, frame, x, y, size, size,
-                if (ios) 1f else CrystalLight.KEY * (1f - .4f * light),
-                if (ios) key.resources.displayMetrics.density else 0f, light)
+                if (ios) .93f else .72f,
+                key.resources.displayMetrics.density, if (ios) light else light*.72f)
         } catch (_: Throwable) {
-            unavailable = true
             release()
+            textureRetryAt = android.os.SystemClock.uptimeMillis() + 750L
         } finally {
             canvas.restoreToCount(save)
         }
@@ -66,7 +67,7 @@ internal class LockGlass {
     fun transmit(canvas: Canvas, path: Path, frame: BackdropFrame, x: Float, y: Float,
              width: Float, height: Float, opacity: Float,
              density: Float = 0f, press: Float = 0f) {
-        if (noTexture || !canvas.isHardwareAccelerated || !inside(frame, x, y, width, height)) return
+        if (android.os.SystemClock.uptimeMillis() < textureRetryAt || !canvas.isHardwareAccelerated || !inside(frame, x, y, width, height)) return
         try {
             val image = texture?.takeIf { source === frame.bitmap } ?: BitmapShader(
                 frame.bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP
@@ -78,7 +79,7 @@ internal class LockGlass {
                 frame.screenRect.height().toFloat() / frame.bitmap.height)
             transform.postTranslate(frame.screenRect.left - x, frame.screenRect.top - y)
             image.setLocalMatrix(transform)
-            if (density > 0f && !lensFailed) {
+            if (density > 0f && android.os.SystemClock.uptimeMillis() >= lensRetryAt) {
                 try {
                     val shader = lens ?: IosPinLens.make().also { lens = it }
                     shader.setInputShader("content", image)
@@ -91,7 +92,7 @@ internal class LockGlass {
                     lensDrawn = true
                     return
                 } catch (_: Throwable) {
-                    lensFailed = true
+                    lensRetryAt = android.os.SystemClock.uptimeMillis() + 1750L
                     lens = null
                 }
             }
@@ -99,8 +100,8 @@ internal class LockGlass {
             surface.alpha = (255f * (if (density > 0f) .3f else opacity)).toInt().coerceIn(0, 255)
             canvas.drawPath(path, surface)
         } catch (_: Throwable) {
-            noTexture = true
             release()
+            textureRetryAt = android.os.SystemClock.uptimeMillis() + 750L
         }
     }
 

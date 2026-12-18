@@ -19,6 +19,7 @@ class ObserveModuleStatusUseCase(private val repository: StatusRepository) {
             settingsScoped = framework?.scope?.contains("com.android.settings") == true,
             systemUiScoped = framework?.scope?.contains("com.android.systemui") == true,
             launcherScoped = framework?.scope?.contains("com.sec.android.app.launcher") == true,
+            bixbyScoped = framework?.scope?.contains(com.backbar.crystal.data.source.ReportContract.BIXBY) == true,
             pinHooks = count("PinKeyMotion"),
             pinMotionEnabled = current?.pinMotionEnabled == true,
             pinKeypadDrawn = current?.pinKeypadDrawn == true,

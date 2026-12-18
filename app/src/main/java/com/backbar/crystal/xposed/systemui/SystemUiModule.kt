@@ -29,6 +29,7 @@ object SystemUiModule {
         "IosNavBar" to IosNavBar::install,
         "LockWallpaperTracker" to {
             LockWallpaperTracker.install {
+                PinKeyMotion.onBackdropChanged()
                 LockscreenHomeIndicator.refresh()
                 if (GlassConfig.iosNotificationCenter || GlassConfig.stackNotifications)
                     IosNotificationCards.onWallpaperChanged()

@@ -132,7 +132,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
     }
 
     private fun enabled() = GlassConfig.enabled && GlassConfig.pinKeyMotion &&
-        !DozeTracker.isDozing && ValueAnimator.areAnimatorsEnabled()
+        !DozeTracker.isDozing
 
     private fun visible(root: ViewGroup) = root.isAttachedToWindow && root.isShown &&
         root.windowVisibility == View.VISIBLE && root.display?.displayId == 0
@@ -202,12 +202,14 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         private var generation = LockWallpaperTracker.generation
 
         fun refreshGlass() {
+            generation = LockWallpaperTracker.generation
             optics.release()
             keys.forEach { it.view.invalidate() }
         }
 
         fun showDrop() {
-            if (!enabled() || !visible(root) || root.javaClass.name != SAMSUNG_PANEL ||
+            if (!ValueAnimator.areAnimatorsEnabled() || materialOnly ||
+                !enabled() || !visible(root) || root.javaClass.name != SAMSUNG_PANEL ||
                 keys.size != 10 || boxId == 0 || accessibility?.isTouchExplorationEnabled == true) return
             // iOS uses the platform error shake, without ColorOS particles.
             if (ios) return
@@ -227,7 +229,8 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         var waitingForLayout = true
             private set
         private val retry = PinMeasureRetry()
-        private var stockUntilHidden = false
+        private var materialOnly = false
+        private var preferNative = false
 
         fun restartEntrance() {
             enter = true
@@ -235,14 +238,38 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         }
 
         private fun restoreReadableLayout() {
-            stockUntilHidden = true
+            preferNative = true
+            nativeGlass()
+            root.postInvalidateOnAnimation()
+        }
+
+        // A custom grid needs a precise fit. The material only needs all ten
+        // real phone keys and visible native labels, at their own coordinates.
+        private fun nativeGlass() {
+            resetKeys()
             enter = false
             rescan = false
-            waitingForLayout = false
-            resetKeys()
-            root.requestLayout()
-            root.postInvalidateOnAnimation()
-            HookReporter.pinLayout("label_fallback")
+            waitingForLayout = !preferNative
+            nativeArrival = false
+            materialOnly = true
+            collect(root,0)
+            val ok = PinMaterialPolicy.canDecorate(
+                root.javaClass.name == SAMSUNG_PANEL,
+                root.rootView.width in 1 until root.rootView.height,
+                keys.size, keys.all { key ->
+                    val v = key.view as? ViewGroup
+                    v != null && v.javaClass.name == SAMSUNG_KEY &&
+                        (0 until v.childCount).any { i ->
+                            val child = v.getChildAt(i)
+                            child.isShown && child.width > 0 && child.height > 0 &&
+                                (child is android.widget.TextView || child is android.widget.ImageView)
+                        }
+                })
+            if (!ok) {
+                keys.clear()
+                waitingForLayout = true
+            }
+            HookReporter.pinLayout(if (ok) "native_glass" else "unavailable")
         }
         private val unclipped = ArrayList<ViewGroup>(6)
         private var nativeArrival = false
@@ -269,8 +296,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             unclipped.clear()
         }
 
-        // Run only on a complete, recognized portrait phone layout. A partial
-        // match must never silently fall back to decorating the original pad.
+        // Only change layout after validating the complete portrait phone grid.
         private fun fitSamsungGrid(): Boolean {
             if (root.javaClass.name != SAMSUNG_PANEL || keys.size != 10 ||
                 keys.any { it.view.javaClass.name != SAMSUNG_KEY }) return false
@@ -337,9 +363,12 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     if (session === this) stop()
                     return@safe
                 }
-                if (stockUntilHidden || root.width == 0 || root.height == 0 || root.alpha <= 0f) return@safe
+                if (root.width == 0 || root.height == 0 || root.alpha <= 0f) return@safe
                 val resized = lastWidth != root.width || lastHeight != root.height
-                if (resized) retry.reset()
+                if (resized) {
+                    retry.reset()
+                    preferNative = false
+                }
                 val layoutRetry = !enter && !rescan && !resized &&
                     retry.afterLayout(waitingForLayout, layoutChanged)
                 if (enter || rescan || resized || layoutRetry) {
@@ -369,24 +398,22 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                         HookReporter.pinLayout("unavailable")
                         return@safe
                     }
-                    if (!fitSamsungGrid()) {
-                        if (fit.invalidLabels) { restoreReadableLayout(); return@safe }
-                        resetKeys()
-                        enter = false
-                        waitingForLayout = true
-                        HookReporter.pinLayout("unavailable")
-                        return@safe
+                    if (preferNative || !runCatching { fitSamsungGrid() }.getOrDefault(false)) {
+                        if (fit.invalidLabels) preferNative = true
+                        nativeGlass()
+                    } else {
+                        materialOnly = false
+                        layoutChanged = false
+                        retry.reset()
+                        if (firstFit) enter = true
+                        HookReporter.pinLayout(when {
+                            !fit.previewTypeface -> "font_fallback"
+                            fit.adjusted -> "adjusted"
+                            else -> "reference"
+                        })
+                        nativeArrival = (root.field("mAppearAnimator") as? ValueAnimator)?.isStarted == true
                     }
-                    layoutChanged = false
-                    retry.reset()
-                    if (firstFit) enter = true
-                    HookReporter.pinLayout(when {
-                        !fit.previewTypeface -> "font_fallback"
-                        fit.adjusted -> "adjusted"
-                        else -> "reference"
-                    })
-                    nativeArrival = (root.field("mAppearAnimator") as? ValueAnimator)?.isStarted == true
-                } else if (layoutChanged && keys.isNotEmpty()) {
+                } else if (layoutChanged && !materialOnly && keys.isNotEmpty()) {
                     layoutChanged = false
                     if (!fit.refresh()) {
                         if (fit.invalidLabels) { restoreReadableLayout(); return@safe }
@@ -396,7 +423,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                         return@safe
                     }
                 }
-                if (keys.isNotEmpty() && !fit.verifyLabels()) {
+                if (!materialOnly && keys.isNotEmpty() && !fit.verifyLabels()) {
                     restoreReadableLayout()
                     return@safe
                 }
@@ -404,7 +431,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     generation = LockWallpaperTracker.generation
                     refreshGlass()
                 }
-                for (key in keys) key.render(enter, nativeArrival)
+                for (key in keys) key.render(enter, nativeArrival, materialOnly)
                 delete?.render(enter, nativeArrival)
                 enter = false
             }
@@ -425,7 +452,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         private var motion: Animation? = null
         private var lightAnimation: ValueAnimator? = null
 
-        fun render(entering: Boolean, nativeArrival: Boolean) {
+        fun render(entering: Boolean, nativeArrival: Boolean, nativePad: Boolean = false) {
             if (!view.isAttachedToWindow || !view.isShown ||
                 view.isAccessibilityFocused || view.width <= 0 || view.height <= 0) {
                 clear()
@@ -436,7 +463,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 // Samsung changed style. Retire only our own visual state.
                 clear()
             }
-            val glass = material ?: PinGlassKey(view, optics, deleting, ios).also {
+            val glass = material ?: PinGlassKey(view, optics, deleting, ios, nativePad).also {
                 material = it
                 original = view.background
                 if (deleting) view.overlay.add(it) else view.background = it
@@ -445,6 +472,11 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             val down = view.isEnabled && (view.isPressed ||
                 view.background?.state?.contains(android.R.attr.state_pressed) == true)
             val pulse = glass.consumeFlash()
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                pressed = down
+                glass.illuminate(if (down) 1f else 0f)
+                return
+            }
             val phase = PinKeyFrames.phase(entering, pressed, down, pulse)
             if (phase == PinKeyFrames.Phase.KEEP) return
             if (phase == PinKeyFrames.Phase.PRESS || pulse) drop.stop()

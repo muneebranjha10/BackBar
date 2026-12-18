@@ -7,6 +7,7 @@ data class ModuleStatus(
     val settingsScoped: Boolean = false,
     val systemUiScoped: Boolean = false,
     val launcherScoped: Boolean = false,
+    val bixbyScoped: Boolean = false,
     val pinHooks: Int? = null,
     val pinMotionEnabled: Boolean = false,
     val pinKeypadDrawn: Boolean = false,

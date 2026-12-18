@@ -86,7 +86,8 @@ internal object AssistantEdge {
     }
 
     private fun currentUser() = ActivityManager::class.java.callStatic("getCurrentUser") as? Int
-    private fun enabled() = GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.ASSISTANT_LIGHT,false)
+    private fun enabled() = GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.ASSISTANT_LIGHT,false) &&
+        !ModulePrefs.boolean(PrefKeys.BIXBY_GLASS, false)
     private fun awake(c: Context) = c.getSystemService(PowerManager::class.java)?.isInteractive == true &&
         !DozeTracker.isDozing
     private fun locked(c: Context) = c.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false
