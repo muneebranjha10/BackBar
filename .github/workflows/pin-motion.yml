@@ -47,7 +47,32 @@ jobs:
           shader = skia.RuntimeEffect.MakeForShader(Path('app/src/main/assets/eclipse/orbit.agsl').read_text())
           pin = Path('app/src/main/java/com/backbar/crystal/xposed/systemui/IosPinLens.kt').read_text()
           skia.RuntimeEffect.MakeForShader(pin.split('"""')[1])
-          print('Liquid PIN lens compiled')
+          # Exercise the actual optics against a generated texture, including
+          # uniform binding, color response, contrast, blur and edge sampling.
+          texture = """
+          half4 testTexture(float2 pos) {
+              float f = 0.24 + 0.13 * sin(pos.x * 0.8) + 0.06 * cos(pos.y * 0.43);
+              return half4(f*0.68, f*1.35, f*0.42, 1.0);
+          }
+          """
+          src = pin.split('"""')[1].replace('uniform shader content;',texture).replace('content.eval(', 'testTexture(')
+          optics = skia.RuntimeEffect.MakeForShader(src)
+          def lens(press, density=3):
+              s = skia.Surface(200, 200)
+              p = skia.Paint()
+              p.setShader(optics.makeShader(skia.Data.MakeWithCopy(struct.pack('fff',100,density,press))))
+              s.getCanvas().drawCircle(100,100,100,p)
+              return s.makeImageSnapshot().toarray().astype(float)
+          yy,xx=np.mgrid[:200,:200]
+          rr = np.hypot(xx-100,yy-100)
+          area = rr < 95
+          idle, down, sharp = lens(0), lens(1), lens(0,0)
+          assert down[0,0,3] == 0 and idle[area,3].min() == 255
+          assert down[area,1].mean() > 1.35 * idle[area,1].mean()
+          assert down[area,1].mean() > max(down[area,0].mean(), down[area,2].mean())
+          assert 4 < idle[area,1].std() < sharp[area,1].std()
+          assert np.abs(idle[area,1]-sharp[area,1]).mean() > 2
+          print('Liquid PIN lens verified', idle[area,1].mean(), down[area,1].mean())
           def draw(t,r):
               surface = skia.Surface(720,1560)
               canvas = surface.getCanvas()
@@ -94,12 +119,12 @@ jobs:
           set -euo pipefail
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
-          apk=LiquidBar-2.9.0-pin.22.apk
+          apk=LiquidBar-2.9.0-pin.23.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='93' versionName='2.9.0-pin.22'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='94' versionName='2.9.0-pin.23'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -117,6 +142,6 @@ jobs:
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.22
+          name: LiquidBar-2.9.0-pin.23
           path: dist/*
           if-no-files-found: error

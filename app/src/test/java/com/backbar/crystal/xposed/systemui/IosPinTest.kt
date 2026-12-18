@@ -57,17 +57,50 @@ class IosPinTest {
 
     @Test fun holdAndReleaseIncludingSubframeTap() {
         val rest = PinKeyFrames.rest
-        val held = IosPin.contact(rest,true,1f,.06f)
-        assertEquals(1.06f,held.scale,.0001f)
-        assertTrue(IosPin.contact(rest,false,.12f,.06f).light > .9f)
+        val held = IosPin.contact(rest,true,1f)
+        assertEquals(1.20f,held.scale,.0001f)
+        assertTrue(IosPin.contact(rest,false,.15f).light > .9f)
         for (i in 0..100) {
-            val start = IosPin.contact(rest,true,i/100f,.06f)
-            assertEquals(start,IosPin.contact(start,false,0f,.06f))
+            val start = IosPin.contact(rest,true,i/100f)
+            assertEquals(start,IosPin.contact(start,false,0f))
             for (j in 0..100) {
-                val pose = IosPin.contact(start,false,j/100f,.06f)
-                assertTrue(pose.scale in .97f..1.1f && pose.light in 0f..1f)
+                val pose = IosPin.contact(start,false,j/100f)
+                assertTrue(pose.scale in .969f..1.201f && pose.light in 0f..1f)
             }
-            assertEquals(rest,IosPin.contact(start,false,1f,.06f))
+            assertEquals(rest,IosPin.contact(start,false,1f))
+        }
+    }
+
+    @Test fun measuredRimAndExposureRecoverSeparately() {
+        fun pulse(ms: Int) = IosPin.contact(PinKeyFrames.rest, false, ms.toFloat() / IosPin.UP)
+        for ((ms, ratio) in listOf(56 to 1.11f, 83 to 1.15f, 167 to 1.20f, 222 to 1.19f,
+                278 to 1.15f, 333 to 1.09f, 417 to 1.01f, 500 to .97f, 694 to 1f)) {
+            assertEquals(ratio, pulse(ms).scale, .003f)
+        }
+        assertEquals(.59f, pulse(333).light, .005f)
+        assertTrue(pulse(500).light > .18f)
+        assertEquals(0f, pulse(694).light, .001f)
+        assertEquals(PinKeyFrames.rest, pulse(760))
+    }
+
+    @Test fun rapidRetapsStayContinuousAndBounded() {
+        var p = PinKeyFrames.rest
+        repeat(120) { i ->
+            assertEquals(p, IosPin.contact(p, true, 0f))
+            val held = IosPin.contact(p, true, (i % 10) / 10f)
+            assertEquals(held, IosPin.contact(held, false, 0f))
+            p = IosPin.contact(held, false, (i % 13) / 13f)
+            assertTrue(p.scale in .969f..1.201f && p.light in 0f..1f)
+        }
+        assertEquals(PinKeyFrames.rest, IosPin.contact(p, false, Float.NaN))
+    }
+
+    @Test fun frameRatesRetainPeakAndRecoil() {
+        for (hz in listOf(30,60,90,120,144)) {
+            val samples = (0..hz).map { IosPin.contact(PinKeyFrames.rest, false, it*1000f/hz/IosPin.UP) }
+            assertTrue(samples.maxOf { it.scale } >= 1.19f)
+            assertTrue(samples.minOf { it.scale } <= .975f)
+            assertEquals(PinKeyFrames.rest, samples.last())
         }
     }
 }

@@ -11,7 +11,7 @@ import android.view.View
 import com.backbar.crystal.xposed.glass.BackdropFrame
 
 /**
- * A single wallpaper material per host. The center samples the aligned wallpaper once without a frost filter.
+ * A single wallpaper material per host. The PIN lens uses only the aligned wallpaper texture.
  * Never sample the window, notification content or any keypad view.
  */
 internal class LockGlass {
@@ -22,6 +22,8 @@ internal class LockGlass {
     private val transform = Matrix()
     private val surface = Paint(Paint.ANTI_ALIAS_FLAG)
     private var lens: android.graphics.RuntimeShader? = null
+    var lensDrawn = false
+        private set
     private var lensFailed = false
     private var unavailable = false
     private var noTexture = false
@@ -35,6 +37,7 @@ internal class LockGlass {
 
     /** The material stays behind the number. Only the wallpaper supplies pixels. */
     fun key(canvas: Canvas, key: View, cx: Float, cy: Float, r: Float, light: Float, ios: Boolean = false) {
+        lensDrawn = false
         if (unavailable || !canvas.isHardwareAccelerated || r <= 0f) return
         val save = canvas.save()
         try {
@@ -50,7 +53,7 @@ internal class LockGlass {
             // A single circular mask prevents the square lens corners and
             // an extra inner ring from showing through on high contrast photos.
             transmit(canvas, shape, frame, x, y, size, size,
-                if (ios) .83f else CrystalLight.KEY * (1f - .4f * light),
+                if (ios) .96f else CrystalLight.KEY * (1f - .4f * light),
                 if (ios) key.resources.displayMetrics.density else 0f, light)
         } catch (_: Throwable) {
             unavailable = true
@@ -85,6 +88,7 @@ internal class LockGlass {
                     surface.shader = shader
                     surface.alpha = (opacity * 255f).toInt().coerceIn(0, 255)
                     canvas.drawPath(path, surface)
+                    lensDrawn = true
                     return
                 } catch (_: Throwable) {
                     lensFailed = true

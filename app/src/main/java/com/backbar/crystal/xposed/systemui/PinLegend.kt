@@ -10,10 +10,10 @@ import android.graphics.drawable.Drawable
 
 internal class PinLegend(face: Typeface) : Drawable() {
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = face
+        typeface = Typeface.create(face, 500, false)
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
-        letterSpacing = .092f
+        letterSpacing = .115f
     }
     private var group = ""
     val hasGroup get() = group.isNotEmpty()

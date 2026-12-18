@@ -43,7 +43,7 @@ internal fun PinDesignChooser(ios: Boolean, enabled: Boolean, select: (Boolean) 
             LaunchedEffect(selected, replay) {
                 if (selected) {
                     clock.snapTo(0f)
-                    clock.animateTo(1500f, tween(1500, easing = LinearEasing))
+                    clock.animateTo(1600f, tween(1600, easing = LinearEasing))
                 }
             }
             val face = remember {
@@ -60,12 +60,12 @@ internal fun PinDesignChooser(ios: Boolean, enabled: Boolean, select: (Boolean) 
                 }.padding(bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Canvas(Modifier.fillMaxWidth().height(96.dp)) {
                     val canvas = drawContext.canvas.nativeCanvas
-                    val ms = if (selected) clock.value else 1500f
+                    val ms = if (selected) clock.value else 1600f
                     val pose = when {
                         ms < 710f && glass -> IosPin.entrance(0, 1, ms / IosPin.OPEN)
                         ms < 710f -> PinKeyFrames.entrance(ms / PinKeyFrames.ARRIVE_MS)
                         ms < 800f -> PinKeyFrames.rest
-                        glass -> IosPin.contact(PinKeyFrames.rest, false, (ms - 800f) / IosPin.UP, .065f)
+                        glass -> IosPin.contact(PinKeyFrames.rest, false, (ms - 800f) / IosPin.UP)
                         else -> PinReference.release(PinKeyFrames.rest, (ms - 800f) / PinKeyFrames.RELEASE_MS, false)
                     }
                     val r = minOf(size.width * .32f, 30.dp.toPx())
@@ -74,7 +74,8 @@ internal fun PinDesignChooser(ios: Boolean, enabled: Boolean, select: (Boolean) 
                     canvas.scale(pose.scale + pose.stretch, pose.scale - pose.stretch)
                     canvas.translate(-r, -r)
                     val gradient = LinearGradient(0f, r*.4f, 2f*r, 1.7f*r,
-                        intArrayOf(0xFF392839.toInt(),0xFF9D687F.toInt(),0xFFECACAA.toInt(),0xFF443557.toInt()),
+                        intArrayOf(0xFF392839.toInt(), 0xFF663D51.toInt(), 0xFFD98C73.toInt(),
+                            0xFF5E324F.toInt(), 0xFFAD6982.toInt(), 0xFF202039.toInt()),
                         null, Shader.TileMode.CLAMP)
                     paint.style = Paint.Style.FILL
                     paint.shader = if (shader != null && canvas.isHardwareAccelerated) {
@@ -88,7 +89,7 @@ internal fun PinDesignChooser(ios: Boolean, enabled: Boolean, select: (Boolean) 
                     canvas.drawCircle(r, r, r, paint)
                     paint.shader = null
                     paint.color = android.graphics.Color.WHITE
-                    paint.alpha = ((if (glass) 9f else 42f + 150f * pose.light) * pose.alpha).toInt()
+                    paint.alpha = ((if (glass) 4f else 42f + 150f * pose.light) * pose.alpha).toInt()
                     canvas.drawCircle(r, r, r, paint)
                     paint.style = Paint.Style.STROKE
                     paint.strokeWidth = r * .032f

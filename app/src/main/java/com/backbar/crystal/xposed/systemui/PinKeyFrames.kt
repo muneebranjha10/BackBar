@@ -40,7 +40,7 @@ internal object PinKeyFrames {
 
     // Shape-preserving cubic interpolation between measured poses. A local
     // maximum has zero velocity, with no extra extrema at low refresh rates.
-    private class Track(private val times: FloatArray, vararg values: Float) {
+    internal class Track(private val times: FloatArray, vararg values: Float) {
         private val y = values
         private val slope = FloatArray(times.size) { i ->
             if (i == 0 || i == times.lastIndex) 0f else {

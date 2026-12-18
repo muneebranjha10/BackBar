@@ -59,7 +59,7 @@ internal class PinGlassKey(
                 intArrayOf(0x0CFFFFFF, 0x10FFFFFF, 0x17FFFFFF, 0x30FFFFFF),
                 floatArrayOf(0f, .72f, .93f, 1f), Shader.TileMode.CLAMP)
             rim.shader = LinearGradient(x, y-radius, x+radius*.12f, y+radius,
-                intArrayOf(0xCAFFFFFF.toInt(), 0x75FFFFFF, 0x2DFFFFFF, 0x10FFFFFF, 0x14000000),
+                intArrayOf(0xC0FFFFFF.toInt(), 0x65FFFFFF, 0x1BFFFFFF, 0x25FFFFFF, 0x70FFFFFF),
                 floatArrayOf(0f, .19f, .46f, .7f, 1f), Shader.TileMode.CLAMP)
             sheen.shader = LinearGradient(x, y-radius, x, y+radius,
                 intArrayOf(0x23FFFFFF, 0x02FFFFFF, 0x00000000, 0x17000000),
@@ -84,7 +84,7 @@ internal class PinGlassKey(
     }
 
     fun illuminate(value: Float) {
-        val next = CrystalLight.intensity(value)
+        val next = if (ios) value.coerceIn(0f, 1f) else CrystalLight.intensity(value)
         if (glow == next) return
         glow = next
         invalidateSelf()
@@ -94,20 +94,24 @@ internal class PinGlassKey(
         if (radius < 1f || opacity <= 0 || deleting && glow <= 0f) return
         val cx = bounds.exactCenterX()
         val cy = bounds.exactCenterY()
+        var refracted = false
         if (!deleting) {
             optics.key(canvas, owner, cx, cy, radius, glow, ios)
-            body.alpha = opacity
+            refracted = ios && optics.lensDrawn
+            body.alpha = if (refracted) opacity / 4 else opacity
             canvas.drawCircle(cx, cy, radius, body)
             sweep.setTranslate(glow * radius * .68f, -glow * radius * .2f)
             sheen.shader?.setLocalMatrix(sweep)
-            sheen.alpha = opacity
+            sheen.alpha = if (refracted) opacity / 2 else opacity
             canvas.drawCircle(cx, cy, radius, sheen)
         }
-        if (glow > 0f) {
+        // The iOS shader supplies its own exposure. Keep the painted
+        // highlight for the permission-limited wallpaper fallback.
+        if (glow > 0f && !refracted) {
             light.alpha = (opacity * glow * (if (deleting) .68f else 1f)).roundToInt()
             canvas.drawCircle(cx, cy, radius, light)
         }
-        sweep.setTranslate(glow * radius * .34f, 0f)
+        sweep.setTranslate(glow * radius * .34f, if (ios) glow * radius * .10f else 0f)
         rim.shader?.setLocalMatrix(sweep)
         rim.alpha = if (deleting) (opacity * glow).roundToInt() else opacity
         canvas.drawCircle(cx, cy, radius - rim.strokeWidth*.5f, rim)

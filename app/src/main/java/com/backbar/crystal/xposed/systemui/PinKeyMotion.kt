@@ -460,7 +460,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 down -> PinKeyFrames.PRESS_MS
                 else -> PinKeyFrames.RELEASE_MS
             }
-            val growth = (4f * view.resources.displayMetrics.density / view.height).coerceIn(.04f, .09f)
+            val growth = if (deleting) .085f else IosPin.GROWTH
             fun sample(t: Float) = if (ios && arriving) IosPin.entrance(row, column, t)
                 else if (ios) IosPin.contact(from, down, t, growth)
                 else if (arriving) PinKeyFrames.entrance(t, nativeArrival)
@@ -471,7 +471,9 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             // Keep the glow responsive if a system animation owns this view.
             lightAnimation?.cancel()
             val native = view.animation?.takeIf { it !== motion && !it.hasEnded() }
-            lightAnimation = ValueAnimator.ofFloat(0f, 1f).apply {
+            // Drive iOS lens and diameter on the same display frame. An
+            // OEM animation retains priority and still gets the optical pulse.
+            lightAnimation = if (ios && native == null) null else ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = length
                 interpolator = LinearInterpolator()
                 addUpdateListener {
@@ -487,6 +489,10 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 override fun applyTransformation(time: Float, transform: Transformation) {
                     if (motion !== this) return
                     val frame = sample(time)
+                    if (ios && material === glass) {
+                        pose = frame
+                        glass.illuminate(frame.light)
+                    }
                     transform.matrix.setScale(frame.scale + frame.stretch, frame.scale - frame.stretch, view.width * .5f, view.height * .5f)
                     val diameter = minOf(view.width, view.height)
                     transform.matrix.postTranslate(frame.lateral * diameter, frame.shift * diameter)

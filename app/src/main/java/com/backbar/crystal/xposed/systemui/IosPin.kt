@@ -1,20 +1,16 @@
 /*
- * Spring parameters and scale adapted from Kyant's AndroidLiquidGlass 2.0.1
- * LiquidButton and InteractiveHighlight, Apache-2.0. Changes: analytic motion
+ * Liquid button interaction based on Kyant's AndroidLiquidGlass 2.0.1
+ * LiquidButton and InteractiveHighlight, Apache-2.0. Changes: measured motion
  * with no gesture listener, a brief-tap envelope and independent row tracks.
  * See assets/licenses/android_liquid_glass_apache.txt.
  */
 package com.backbar.crystal.xposed.systemui
 
-import kotlin.math.cos
-import kotlin.math.exp
-import kotlin.math.sin
-import kotlin.math.sqrt
-
 internal object IosPin {
     const val OPEN = 710L
-    const val DOWN = 590L
-    const val UP = 690L
+    const val DOWN = 180L
+    const val UP = 760L
+    const val GROWTH = .20f
 
     private val groups = arrayOf("", "", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ")
     fun legend(staticLabel: CharSequence): String =
@@ -43,38 +39,37 @@ internal object IosPin {
             lateral = (column - 1) * 1.33f * (at(spread) - 1f))
     }
 
-    // Unit step response of spring(dampingRatio = .5, stiffness = 300).
-    private fun response(ms: Float): Float {
-        val t = ms * .001f
-        val decay = sqrt(300f) * .5f
-        return 1f - exp(-decay * t) * (cos(15f * t) + decay / 15f * sin(15f * t))
-    }
+    // Radius of the unobscured rim relative to the resting diameter.
+    // Time is in milliseconds. Expansion and exposure are independent.
+    private val riseMs = floatArrayOf(0f, 28f, 56f, 83f, 111f, 139f, 167f, 180f)
+    private val inflate = PinKeyFrames.Track(riseMs, 0f, .29f, .55f, .75f, .90f, .95f, 1f, 1f)
+    private val expose = PinKeyFrames.Track(riseMs, 0f, .35f, .67f, .86f, .95f, .99f, 1f, 1f)
+    private val fallMs = floatArrayOf(0f, 42f, 70f, 98f, 126f, 153f, 181f, 209f, 237f,
+        264f, 292f, 320f, 348f, 376f, 403f, 431f, 459f, 487f, 514f, 580f)
+    private val recoil = PinKeyFrames.Track(fallMs, 1f, .95f, .85f, .75f, .60f, .45f, .30f,
+        .20f, .05f, 0f, -.10f, -.15f, -.15f, -.15f, -.15f, -.10f, -.05f, -.05f, 0f, 0f)
+    private val radiance = PinKeyFrames.Track(fallMs, 1f, .95f, .89f, .82f, .71f, .59f,
+        .48f, .41f, .36f, .30f, .25f, .20f, .20f, .16f, .11f, .07f, .05f, .02f, 0f, 0f)
 
-    fun contact(from: PinPose, pressed: Boolean, progress: Float, growth: Float): PinPose {
+    fun contact(from: PinPose, pressed: Boolean, progress: Float, growth: Float = GROWTH): PinPose {
         val t = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 1f
         if (t <= 0f) return from
-        val held = PinPose(scale = 1f + growth, light = 1f)
-        if (t >= 1f) return if (pressed) held else PinKeyFrames.rest
+        val peak = 1f + growth
+        if (t >= 1f) return if (pressed) PinPose(scale = peak, light = 1f) else PinKeyFrames.rest
+        // Complete short taps from the current pose, even for a drawable pulse
+        // that began and ended between frames. A held key can release directly.
+        val rise = if (pressed) DOWN.toFloat() else DOWN *
+            ((peak - from.scale) / growth).coerceIn(0f, 1f)
         val ms = t * (if (pressed) DOWN else UP)
-        fun mix(a: PinPose, b: PinPose, f: Float): PinPose {
-            val k = f.coerceIn(0f, 1f)
-            return PinPose(a.scale + (b.scale - a.scale) * f, a.shift * (1f - k),
-                a.alpha + (1f - a.alpha) * k, (a.light + (b.light - a.light) * f).coerceIn(0f, 1f),
-                a.lateral * (1f - k), a.stretch * (1f - k))
-        }
-        if (pressed) {
-            val p = mix(from, held, response(ms))
-            return p.copy(stretch = p.stretch + growth * .48f * sin(ms * .024f) * exp(-ms * .008f))
-        }
-        // When DOWN and UP occur within one frame complete the rise first.
-        val rise = 78f * (1f - from.light)
         if (ms < rise) {
-            val u = ms / rise
-            return mix(from, held, u * u * (3f - 2f * u))
+            val age = ms * DOWN / rise
+            val k = 1f - inflate(age)
+            val dim = 1f - expose(age)
+            return PinPose(peak + (from.scale - peak) * k, from.shift * k,
+                1f - (1f - from.alpha) * dim, 1f - (1f - from.light) * dim,
+                from.lateral * k, from.stretch * k)
         }
-        val peak = if (rise > 0f) held else from
-        val p = mix(peak, PinKeyFrames.rest, response(ms - rise))
-        val wave = growth * .45f * sin((ms - rise) * .025f) * exp(-(ms - rise) * .008f)
-        return p.copy(stretch = p.stretch - wave)
+        val age = ms - rise
+        return PinPose(scale = 1f + growth * recoil(age), light = radiance(age))
     }
 }
