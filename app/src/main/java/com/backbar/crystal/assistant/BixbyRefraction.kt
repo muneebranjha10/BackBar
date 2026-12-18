@@ -13,12 +13,17 @@ internal class BixbyRefraction(private val host: View) : Runnable, View.OnAttach
     private var applied = false
     private var running = false
     private var anchor = 0
-    fun show(listening: Boolean, since: Long, top: Int = 0) {
-        if (!listening && !running && !applied) return
-        val next = if (listening) Stage.LISTENING else Stage.THINKING
-        if (next == motion.stage && (applied || running) && top == anchor) return
-        if (listening) anchor = top
-        motion.show(next, since, animate = android.animation.ValueAnimator.areAnimatorsEnabled())
+    private var answerTop = 0
+    private var answerHeight = .52f
+    fun show(stage: Stage, since: Long, top: Int = 0, height: Float = .52f, cardTop: Int = 0) {
+        if (stage == Stage.CLOSED) return clear()
+        if (stage == Stage.THINKING && !running && !applied) return
+        if (stage == motion.stage && (applied || running) && top == anchor &&
+            height == answerHeight && cardTop == answerTop) return
+        anchor = top
+        answerTop = cardTop
+        answerHeight = height
+        motion.show(stage, since, height, android.animation.ValueAnimator.areAnimatorsEnabled())
         host.removeCallbacks(this)
         if (!running && !applied) host.addOnAttachStateChangeListener(this)
         running = true
@@ -31,13 +36,16 @@ internal class BixbyRefraction(private val host: View) : Runnable, View.OnAttach
                 host.width >= host.height || !host.isHardwareAccelerated) return clear()
             val frame = motion.sample(now)
             val moving = motion.moving(now)
-            if (frame.wave <= .001f && !moving) return clear()
+            if (frame.wave+frame.card <= .001f && !moving) return clear()
             val w = host.rootView.width.toFloat()
             host.getLocationOnScreen(xy)
-            shader.setFloatUniform("center",w*.5f-xy[0],maxOf(w*BixbyMotion.TOP,anchor.toFloat())+w*frame.h*.5f-xy[1])
+            val pin = maxOf(w*BixbyMotion.TOP,anchor.toFloat())
+            val y = pin + (anchor+answerTop-pin)*frame.card
+            shader.setFloatUniform("center",w*.5f-xy[0],y+w*frame.h*.5f-xy[1])
             shader.setFloatUniform("size",w*frame.w*.5f,w*frame.h*.5f)
             shader.setFloatUniform("radius",w*frame.r)
-            shader.setFloatUniform("power",frame.wave)
+            shader.setFloatUniform("power",frame.wave+frame.card)
+            shader.setFloatUniform("card",frame.card)
             host.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader,"content"))
             applied = true
             running = moving

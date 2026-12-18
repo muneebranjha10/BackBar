@@ -29,15 +29,15 @@ internal class BixbyMotion {
             Stage.CLOSED -> rest
             Stage.LISTENING -> lens
             Stage.THINKING -> pill
-            Stage.ANSWER -> answer.copy(h = height.coerceIn(.40f, 1.12f))
+            Stage.ANSWER -> answer.copy(h = height.coerceIn(.29f, 1.12f))
         }
         if (stage == next && to == target) return
         from = sample(now)
         start = now
         duration = if (!animate) 0L else when (next) {
             Stage.LISTENING -> 246L
-            Stage.THINKING -> 195L
-            Stage.ANSWER -> if (stage == next) 145L else 235L
+            Stage.THINKING -> 225L
+            Stage.ANSWER -> if (stage == next) 145L else 300L
             Stage.CLOSED -> 165L
         }
         stage = next
@@ -59,8 +59,13 @@ internal class BixbyMotion {
         fun answerHeight(width: Int, resultHeight: Int) =
             maxOf(.52f, resultHeight.toFloat() / width + .162f)
 
+        const val TEXT_SCALE = .89f
+        const val TEXT_TOP = .078f
+        fun compactHeight(width: Int, inkHeight: Float): Float =
+            maxOf(.29f, TEXT_TOP + inkHeight * TEXT_SCALE / width + .122f)
+
         fun replyOpacity(elapsed: Long): Float {
-            val t = ((elapsed - 145L) / 110f).coerceIn(0f,1f)
+            val t = ((elapsed - 180L) / 190f).coerceIn(0f,1f)
             return t*t*(3f-2f*t)
         }
 
@@ -86,7 +91,7 @@ internal class BixbyStages {
             phase == "Loading" || phase == "Reasoning")
         if (response || waiting) {
             if (thinkingSince < 0L) thinkingSince = now
-            current = if (response && now - thinkingSince >= 285L) Stage.ANSWER else Stage.THINKING
+            current = if (response && now - thinkingSince >= 510L) Stage.ANSWER else Stage.THINKING
         } else {
             thinkingSince = -1L
             current = Stage.LISTENING

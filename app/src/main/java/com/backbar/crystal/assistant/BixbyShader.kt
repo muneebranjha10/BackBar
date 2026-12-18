@@ -32,14 +32,18 @@ half4 main(float2 p) {
     float3 ink = mix(float3(.72,.79,1.)*(.105+.185*belly),float3(.004,.004,.011),sky);
     float folded = .14 + .26*smoothstep(.48,1.,y);
     ink = mix(float3(.019,.019,.027) * (1.-.8*card) + float3(.05,.04,.09)*folded,ink,wave);
-    a = mix(.995 - card*.72*smoothstep(.06,.88,y),a,wave);
-    ink += card*float3(.065,.067,.088)*smoothstep(.10,.99,y);
+    // The reference opens into the scene at the base, with a dark field
+    // behind the answer and a narrow violet reflection on the glass lip.
+    float transmit = smoothstep(.07,.96,y);
+    a = mix(.995 - card*.91*transmit,a,wave);
+    ink += card*float3(.056,.057,.095)*transmit;
     float halo = exp(-d*10.);
     float polish = exp(-d*3.1);
     float rim = 1.-smoothstep(.4,max(1.7,size.y*.023),inside);
     float light = clamp(.43+.55*y-.28*x,.03,1.);
     float shine = wave * (.40*halo+.115*polish) * smoothstep(-.5,.9,y);
-    shine += rim*light*(.53+.26*wave) + .043*halo;
+    shine += rim*light*(.52+.28*wave) + (.043-.030*card)*halo;
+    shine += card*.11*exp(-d*19.)*smoothstep(.35,1.,y);
     float3 shineColor = mix(float3(.8,.87,1.),float3(1.),rim);
     ink = mix(ink,shineColor,min(shine,1.));
     a += (1.-a)*min(shine,1.);
@@ -86,6 +90,7 @@ uniform float2 center;
 uniform float2 size;
 uniform float radius;
 uniform float power;
+uniform float card;
 float nativeGlassDisplacement(float signedDistance, float inverseHeight, float signedAmount) {
     float u = clamp(-signedDistance * inverseHeight, 0.0, 1.0);
     return signedAmount * (1.0 - clamp(sqrt(u * (2.0 - u)), 0.0, 1.0));
@@ -102,11 +107,21 @@ half4 main(float2 p) {
     float m = power * smoothstep(0.,2.,-d);
     float2 offset = float2(pos.x*(-.09-.29*uv.y+.31*uv.x*uv.x),
         size.y*(.11+.48*uv.y+.29*uv.x*uv.x-.21*uv.y*uv.y));
-    float2 ray = p + m * (offset + n*bend*.67);
+    // The answer has a shallow, clear foot, unlike the deep listening bulb.
+    float2 foot = float2(-pos.x*.035,size.y*.10)*smoothstep(.20,1.,uv.y)
+        + n*min(size.y*.17,bend*.43);
+    float2 ray = p + m * mix(offset+n*bend*.67,foot,card);
     float2 split = n * m * min(2.,bend*.058);
     half4 s = content.eval(ray);
     half4 c = half4(content.eval(ray+split).r,s.g,content.eval(ray-split).b,s.a);
-    return min(c,half4(s.a));
+    float softness = card * smoothstep(.08,.49,uv.y) * (1.-smoothstep(.50,.86,uv.y));
+    if (softness > .001) {
+        float2 delta = float2(size.x*.008,0.);
+        half4 blur = (content.eval(ray+delta) + content.eval(ray-delta)
+            + content.eval(ray+delta.yx) + content.eval(ray-delta.yx))*.25;
+        c = mix(c,blur,half(softness*.75));
+    }
+    return min(c,half4(c.a));
 }
 """
 }

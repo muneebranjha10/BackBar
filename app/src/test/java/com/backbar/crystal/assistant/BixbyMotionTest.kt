@@ -15,13 +15,51 @@ class BixbyMotionTest {
         val height = BixbyMotion.answerHeight(945,489)
         motion.show(Stage.ANSWER,300,height)
         assertEquals(0f,BixbyMotion.replyOpacity(100),0f)
-        assertEquals(.5f,BixbyMotion.replyOpacity(200),.001f)
-        assertEquals(1f,BixbyMotion.replyOpacity(255),0f)
-        val card = motion.sample(555)
+        assertEquals(.5f,BixbyMotion.replyOpacity(275),.001f)
+        assertEquals(1f,BixbyMotion.replyOpacity(385),0f)
+        val card = motion.sample(685)
         assertEquals(1f,card.opacity,0f)
         assertEquals(1f,card.card,0f)
         assertTrue((BixbyMotion.TOP + card.h - .032f)*945 > 105 + 489)
     }
+    @Test fun collapsesOnlyRecognizedFeedbackFooter() {
+        // Geometry of the two-line reply in the S23 report, reduced to simple strokes.
+        val w = ReplyRows.WIDTH
+        val pixels = IntArray(w*153) { 0xff01104e.toInt() }
+        fun mark(x: Int, y: Int, width: Int, height: Int) {
+            repeat(height) { pixels.fill(-1,(y+it)*w+x,(y+it)*w+x+width) }
+        }
+        assertNull(ReplyRows.find(pixels,153))
+        mark(14,24,230,12)
+        mark(14,42,162,13)
+        // Unrecognized layouts must keep their visible controls.
+        assertNull(ReplyRows.find(pixels,153))
+        for (x in listOf(161,184,205,229)) mark(x,71,10,12)
+        assertNull(ReplyRows.find(pixels,153))
+        mark(251,71,9,12)
+        val rows = requireNotNull(ReplyRows.find(pixels,153))
+        assertEquals(24,rows.top)
+        assertEquals(55,rows.bottom)
+        val small = BixbyMotion.compactHeight(945,(rows.bottom-rows.top)*895f/w)
+        assertTrue(small in .29f..0.32f)
+        assertTrue(small < BixbyMotion.answerHeight(945,489)*.5f)
+        mark(11,96,222,23)
+        assertNull(ReplyRows.find(pixels,153))
+    }
+
+    @Test fun referenceSizedParagraphHasRoomForClearFoot() {
+        val h = BixbyMotion.compactHeight(1080,390f)
+        assertTrue(h in .51f..0.54f)
+        assertTrue(h - BixbyMotion.TEXT_TOP - 390f*BixbyMotion.TEXT_SCALE/1080f > .11f)
+        val m = BixbyMotion()
+        m.show(Stage.THINKING,0)
+        m.show(Stage.ANSWER,520,h)
+        for (elapsed in 0L..400L) {
+            val ink = BixbyMotion.replyOpacity(elapsed)
+            if (ink > 0f) assertTrue(m.sample(520L+elapsed).w > .88f)
+        }
+    }
+
     @Test fun optInAndSynced() {
         assertFalse(GlassPrefMapper.default(GlassToggle.BIXBY_GLASS))
         assertEquals(PrefKeys.BIXBY_GLASS, GlassPrefMapper.key(GlassToggle.BIXBY_GLASS))
@@ -36,10 +74,10 @@ class BixbyMotionTest {
         assertEquals(.60f,m.sample(500).w,0f)
         assertEquals(1f,m.sample(500).dots,0f)
         m.show(Stage.ANSWER,505)
-        assertEquals(.94f,m.sample(750).w,0f)
-        assertEquals(.52f,m.sample(750).h,0f)
-        m.show(Stage.CLOSED,785)
-        assertEquals(0f,m.sample(960).opacity,0f)
+        assertEquals(.94f,m.sample(810).w,0f)
+        assertEquals(.52f,m.sample(810).h,0f)
+        m.show(Stage.CLOSED,815)
+        assertEquals(0f,m.sample(990).opacity,0f)
     }
     @Test fun noJumpOnInterruptionOrSpam() {
         val m = BixbyMotion()
@@ -65,7 +103,8 @@ class BixbyMotionTest {
         assertEquals(Stage.THINKING,r.update("PROCESSING","Loading",false,1800))
         assertEquals(Stage.THINKING,r.update("RESPONDING","Streaming",true,1900))
         assertEquals(Stage.THINKING,r.update("RESPONDING","Completed",false,2200))
-        assertEquals(Stage.ANSWER,r.update("RESPONDING","Completed",true,2300))
+        assertEquals(Stage.THINKING,r.update("RESPONDING","Completed",true,2300))
+        assertEquals(Stage.ANSWER,r.update("RESPONDING","Completed",true,2310))
         assertEquals(Stage.ANSWER,r.update("IDLE","Completed",true,2450))
         assertEquals(Stage.LISTENING,r.update("LISTENING","Completed",true,2750))
     }

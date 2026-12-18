@@ -59,17 +59,22 @@ jobs:
               return half4(.75,.79,.87,1.);
           }"""
           mask = skia.RuntimeEffect.MakeForShader(reply.replace('uniform shader resultLayer;',sample).replace('resultLayer.eval(', 'sampleReply('))
-          def renderReply(alpha):
+          def renderReply(alpha,first=0.,end=0.):
               surface = skia.Surface(100,60)
               surface.getCanvas().clear(0)
               brush = skia.Paint()
-              brush.setShader(mask.makeShader(skia.Data.MakeWithCopy(struct.pack('2f',100,alpha))))
+              brush.setShader(mask.makeShader(skia.Data.MakeWithCopy(struct.pack('6f',100,alpha,60,first,end,.89))))
               surface.getCanvas().drawPaint(brush)
               return surface.makeImageSnapshot().toarray()
           shown = renderReply(1.)
           assert shown[20,10,3] == 0 and shown[2,50,3] == 0
           assert shown[20,50,3] == 255 and shown[20,80,3] == 255
           assert renderReply(0.)[:,:,3].max() == 0
+          compact = renderReply(1.,8.,28.)
+          assert compact[20,10,3] == 0 and compact[20,50,3] > 240
+          assert compact[34:, :, 3].max() == 0 and compact[:5, :, 3].max() == 0
+          assert compact[20,50,:3].min() >= 245
+          assert shown[40,80,3] == 255 and compact[40,80,3] == 0
           def bubble(w,h,r,wave,card,t):
               s = skia.Surface(448,264)
               s.getCanvas().clear(0)
@@ -87,6 +92,7 @@ jobs:
           assert np.abs(live[82:174].astype(float)-calm[82:174]).mean() > 5
           assert wait[132,224,3] > 249 and wait[60,224,3] == 0
           assert reply[225,224,3] < reply[110,224,3]
+          assert reply[110,224,3] >= 249 and reply[231,224,3] < 66
           print('Bixby shell, motion and transmission verified')
           np.savez_compressed('bixby-check.npz',frames=np.stack([calm,live,wait,reply]))
           # Exercise the actual optics against a generated texture, including
@@ -213,12 +219,12 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
           cp glasmio-check.npz bixby-check.npz dist/
-          apk=LiquidBar-2.9.0-pin.26.apk
+          apk=LiquidBar-2.9.0-pin.27.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='97' versionName='2.9.0-pin.26'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='98' versionName='2.9.0-pin.27'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -240,6 +246,6 @@ jobs:
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.26
+          name: LiquidBar-2.9.0-pin.27
           path: dist/*
           if-no-files-found: error

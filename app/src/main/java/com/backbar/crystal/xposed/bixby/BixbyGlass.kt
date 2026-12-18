@@ -26,19 +26,34 @@ internal object BixbyGlass {
 uniform shader resultLayer;
 uniform float panelWidth;
 uniform float reveal;
+uniform float panelHeight;
+uniform float2 lines;
+uniform float textScale;
 half4 main(float2 p) {
-    half4 s = resultLayer.eval(p);
-    if (s.a < .001 || reveal <= 0.0) return half4(0.0);
+    if (reveal <= 0.0) return half4(0.0);
+    bool compact = lines.y > lines.x;
+    float2 at = p;
+    if (compact) {
+        float2 pivot = float2(panelWidth*.5,lines.x);
+        at = pivot + (p-pivot-float2(0.,panelWidth*.014*(1.-reveal))) / textScale;
+        if (at.y < lines.x-panelWidth*.018 || at.y > lines.y+panelWidth*.018) return half4(0.);
+    }
+    // Exclude the stock outline, rounded gutters and top drag tab.
+    if (at.x < panelWidth*.018 || at.x > panelWidth*.982 ||
+        at.y < panelWidth*.040 || at.y > panelHeight-panelWidth*.012) return half4(0.);
+    half4 s = resultLayer.eval(at);
+    if (s.a < .001) return half4(0.);
     float3 c = float3(s.rgb) / float(s.a);
-    // The short grey drag handle sits in the middle of the top gutter.
-    if (abs(p.x - panelWidth*.5) < panelWidth*.084 && p.y < panelWidth*.046
-        && max(c.r,c.g) < .57) return half4(0.0);
-    // The observed One UI panel is deep navy. Preserve bright glyphs,
-    // action icons and non-blue content, including anti-aliased edges.
+    if (compact) {
+        // Keep native shaping, line breaks and streaming updates, with white ink.
+        float coverage = clamp((min(c.r,c.g)-.045)/.88,0.,1.);
+        return half4(half(coverage*reveal)*s.a);
+    }
     float navy = smoothstep(.045,.15,c.b-max(c.r,c.g))
         * (1.0-smoothstep(.43,.64,c.b));
     float paper = (1.0-smoothstep(.095,.29,max(c.r,c.g))) * navy;
-    return s * half(reveal * (1.0-paper));
+    float trim = smoothstep(.12,.34,max(c.r,c.g));
+    return s * half(reveal * (1.0-paper) * trim);
 }
 """
     private const val WINDOW = "com.samsung.android.bixby.agent.mainui.main.flexible.view.FlexibleWindow"
@@ -124,7 +139,18 @@ half4 main(float2 p) {
         private val keyguard = window.context.getSystemService(KeyguardManager::class.java)
         private val started = SystemClock.uptimeMillis()
         private var lastLease = -1L
+        private var lastStage = Stage.CLOSED
+        private var lastHeight = 0f
+        private var lastTop = -1
         private val placement = Placement(content,area)
+        private val expand = View(window.context).apply {
+            visibility = View.INVISIBLE
+            contentDescription = "Show Bixby actions"
+            setOnClickListener {
+                placement.probe.expanded = true
+                schedule(0L)
+            }
+        }
         private val anchor = IntArray(2)
         private var attached = false
         var closing = false
@@ -149,8 +175,10 @@ half4 main(float2 p) {
                     window.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) return stop()
                 if (!attached) {
                     surface.failure = { stop() }
-                    dim.addView(surface,0,FrameLayout.LayoutParams(-1,(dim.width*1.16f).roundToInt()))
+                    dim.addView(surface,0,FrameLayout.LayoutParams(-1,(dim.width*1.42f).roundToInt()))
                     attached = true
+                    dim.addView(expand,FrameLayout.LayoutParams((dim.width*.32f).roundToInt(),
+                        (dim.width*.105f).roundToInt()))
                     dim.viewTreeObserver.addOnPreDrawListener(this)
                 }
                 val state = (readState.invoke(model) as? Enum<*>)?.name ?: return stop()
@@ -167,16 +195,29 @@ half4 main(float2 p) {
                     if (unmatchedSince < 0L) unmatchedSince = now
                     if (now-unmatchedSince > 1200L) return stop()
                 } else unmatchedSince = -1L
+                if (answering) placement.probe.measure(now,phase == "Streaming")
+                else placement.probe.reset()
                 if (!placement.applyFrame(dim,answering)) return stop()
                 surface.visibility = View.VISIBLE
-                surface.show(stage,if (answering) placement.height(dim) else .52f,now)
-                if (stage == Stage.LISTENING) {
-                    if (lastLease < 0 || now-lastLease > 1200L) {
+                val height = if (answering) placement.height(dim) else .52f
+                surface.answerTop = placement.cardTop
+                surface.show(stage,height,now)
+                if (answering && placement.probe.lines != null) {
+                    expand.x = dim.width*.34f
+                    expand.y = placement.cardTop + dim.width*(height-.105f)
+                    expand.visibility = View.VISIBLE
+                } else expand.visibility = View.INVISIBLE
+                if (stage == Stage.LISTENING || stage == Stage.ANSWER) {
+                    val top = placement.cardTop.roundToInt()
+                    if (stage != lastStage || now-lastLease > 1200L || lastHeight != height || lastTop != top) {
                         dim.getLocationOnScreen(anchor)
-                        HomeLens.send(window.context,true,now,anchor[1].coerceIn(0,dim.width/4))
+                        HomeLens.send(window.context,stage,now,anchor[1].coerceIn(0,dim.width/4),height,top)
                         lastLease = now
+                        lastStage = stage
+                        lastHeight = height
+                        lastTop = top
                     }
-                } else releaseLens()
+                } else releaseLens(Stage.THINKING)
                 schedule(if (answering) 85L else 40L)
             }.onFailure { report(it); stop() }
         }
@@ -197,10 +238,11 @@ half4 main(float2 p) {
             }
             return true
         }
-        private fun releaseLens() {
+        private fun releaseLens(stage: Stage = Stage.CLOSED) {
             if (lastLease < 0) return
             lastLease = -1L
-            HomeLens.send(window.context,false,SystemClock.uptimeMillis())
+            lastStage = stage
+            HomeLens.send(window.context,stage,SystemClock.uptimeMillis(),anchor[1])
         }
         fun stop(animate: Boolean = false) {
             if (active !== this) return
@@ -209,6 +251,7 @@ half4 main(float2 p) {
             answering = false
             if (animate && surface.visibility == View.VISIBLE && !closing && attached && dim.isAttachedToWindow && ValueAnimator.areAnimatorsEnabled()) {
                 runCatching { placement.applyFrame(dim,false) }
+                expand.visibility = View.INVISIBLE
                 closing = true
                 surface.show(Stage.CLOSED)
                 window.postDelayed(reveal,185L)
@@ -220,6 +263,7 @@ half4 main(float2 p) {
             window.removeCallbacks(reveal)
             runCatching {
                 if (dim.viewTreeObserver.isAlive) dim.viewTreeObserver.removeOnPreDrawListener(this)
+                if (expand.parent === dim) dim.removeView(expand)
                 if (surface.parent === dim) dim.removeView(surface)
             }
         }
@@ -256,10 +300,31 @@ half4 main(float2 p) {
         private val ink by lazy { RuntimeShader(REPLY_INK) }
         private var effectApplied = false
         private var effectWidth = 0
+        private var effectHeight = 0
+        private var effectLines: ReplyProbe.Lines? = null
         private var revealed = false
         private val notification = (area.parent as? View)?.part("flexible_notification")
         private var start = -1L
-        fun height(dim: View): Float = BixbyMotion.answerHeight(dim.width,area.height)
+        val probe = ReplyProbe(area)
+        var cardTop = 0f
+            private set
+
+        // End the parent hit region above the hidden toolbar. A clip shader
+        // alone would leave invisible buttons active behind the glass.
+        private var normalHeight = 0
+        private var clippedHeight = -1
+        private fun trimParent(bottom: Int?) {
+            if (content.height != clippedHeight) normalHeight = content.height
+            val height = if (bottom == null) normalHeight
+                else (bottom-content.top).coerceIn(0,normalHeight.coerceAtLeast(0))
+            if (content.height != height) content.bottom = content.top + height
+            clippedHeight = if (bottom == null) -1 else height
+        }
+
+        fun height(dim: View): Float {
+            val lines = probe.lines ?: return BixbyMotion.answerHeight(dim.width,area.height)
+            return BixbyMotion.compactHeight(dim.width,lines.end-lines.first)
+        }
         fun fits(dim: View): Boolean = dim.width > 0 && area.height>0 &&
             height(dim) <= 1.10f && area.height < dim.height*.55f &&
             !(notification?.let { it.isShown && it.alpha>.1f && it.height>0 } ?: false)
@@ -283,6 +348,7 @@ half4 main(float2 p) {
                 hidden.getOrPut(child) { Shift(child,true) }.to(-2*dim.width-child.width)
             }
             if (!answering) {
+                trimParent(null)
                 vertical.reset()
                 clearReplyEffect()
                 start = -1L
@@ -292,36 +358,50 @@ half4 main(float2 p) {
             val origin = xy[1]
             val inset = dim.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars() or
                 WindowInsets.Type.displayCutout())?.top ?: 0
-            val top = max(origin+(.111f*dim.width).roundToInt(),inset+2)
-            if (top-origin+area.height > height(dim)*dim.width) return false
+            cardTop = max(dim.width*.028f,inset-origin+dim.width*.009f)
+            val lines = probe.lines
+            val textOffset = if (lines == null) dim.width*.040f
+                else dim.width*BixbyMotion.TEXT_TOP - lines.first
+            val top = origin + (cardTop+textOffset).roundToInt()
             area.getLocationOnScreen(xy)
             vertical.to(content.top + top - xy[1])
-            revealAnswer(dim)
+            trimParent(lines?.let {
+                top-origin + (it.first + (it.end-it.first)*BixbyMotion.TEXT_SCALE + .030f*dim.width).roundToInt()
+            })
+            revealAnswer(dim,lines)
             return true
         }
-        private fun revealAnswer(dim: View) {
-            if (revealed && effectWidth == area.width) return
+        private fun revealAnswer(dim: View, lines: ReplyProbe.Lines?) {
+            if (revealed && effectWidth == area.width && effectHeight == area.height && effectLines == lines) return
             val now = SystemClock.uptimeMillis()
             if (start < 0L) start = now
             val opacity = if (ValueAnimator.areAnimatorsEnabled())
                 BixbyMotion.replyOpacity(now-start) else 1f
             ink.setFloatUniform("panelWidth",area.width.toFloat())
+            ink.setFloatUniform("panelHeight",area.height.toFloat())
+            ink.setFloatUniform("lines",lines?.first ?: 0f,lines?.end ?: 0f)
+            ink.setFloatUniform("textScale",BixbyMotion.TEXT_SCALE)
             ink.setFloatUniform("reveal",opacity)
             val effect = RenderEffect.createRuntimeShaderEffect(ink,"resultLayer")
-            val r = dim.width*.006f*(1f-opacity)
+            val r = dim.width*.011f*(1f-opacity)
             area.setRenderEffect(if (opacity > 0f && r > .5f)
                 RenderEffect.createBlurEffect(r,r,effect,Shader.TileMode.CLAMP) else effect)
             effectApplied = true
             effectWidth = area.width
+            effectHeight = area.height
+            effectLines = lines
             revealed = opacity >= 1f
             if (!revealed) area.postInvalidateOnAnimation()
         }
         private fun clearReplyEffect() {
             if (effectApplied) area.setRenderEffect(null)
             effectApplied = false
+            effectLines = null
             revealed = false
         }
         fun restore() {
+            trimParent(null)
+            probe.reset()
             clearReplyEffect()
             start = -1L
             vertical.reset()
