@@ -33,7 +33,15 @@ internal class LockGlass {
     private var lensRetryAt = 0L
     private var textureRetryAt = 0L
 
+    private var retained: BackdropFrame? = null
+    private var retainedUser = -1
+    private var retainedWidth = 0
+    private var retainedHeight = 0
+    private var retainedGeneration = LockWallpaperTracker.generation
+
     fun release() {
+        retained = null
+        retainedUser = -1
         compat.clear()
         lensDrawn = false
         lensRetryAt = 0L
@@ -51,17 +59,37 @@ internal class LockGlass {
         if (android.os.SystemClock.uptimeMillis() < textureRetryAt || r <= 0f) return
         val save = canvas.save()
         try {
-            val tracked = IosNotificationCards.lockFrame(key) ?: return
+            val tracked = IosNotificationCards.lockFrame(key)
             key.getLocationOnScreen(location)
             val x = location[0] + cx - r
             val y = location[1] + cy - r
             val size = 2f * r
             // A cropped engine frame may cover the clock but miss lower keys.
-            val frame = if (inside(tracked, x, y, size, size)) tracked else {
+            val frame = if (tracked != null && inside(tracked,x,y,size,size)) {
+                if (ios && retained !== tracked) {
+                    retainedUser = key.context.call("getUserId") as? Int ?: -1
+                    retainedWidth = key.rootView.width
+                    retainedHeight = key.rootView.height
+                    retainedGeneration = LockWallpaperTracker.generation
+                    retained = tracked
+                }
+                tracked
+            } else {
                 if (!ios) return
                 val user = key.context.call("getUserId") as? Int ?: return
-                if (user < 0 || ActivityManager::class.java.callStatic("getCurrentUser") != user) return
-                LockGlassAsset.frame(key.rootView,user)?.takeIf { inside(it,x,y,size,size) } ?: return
+                if (user < 0 || ActivityManager::class.java.callStatic("getCurrentUser") != user) {
+                    release()
+                    return
+                }
+                val root = key.rootView
+                val valid = IosPin.canReuseBackdrop(retainedUser,user,
+                    root.width == retainedWidth && root.height == retainedHeight,
+                    retainedGeneration == LockWallpaperTracker.generation,
+                    key.isAttachedToWindow && key.isShown && key.windowVisibility == View.VISIBLE &&
+                        key.display?.displayId == 0 && !DozeTracker.isDozing)
+                if (!valid) retained = null
+                retained?.takeIf { inside(it,x,y,size,size) }
+                    ?: LockGlassAsset.frame(root,user)?.takeIf { inside(it,x,y,size,size) } ?: return
             }
             canvas.translate(cx - r, cy - r)
             shape.rewind()

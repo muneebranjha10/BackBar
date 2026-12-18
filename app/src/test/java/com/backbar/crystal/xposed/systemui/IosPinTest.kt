@@ -9,6 +9,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class IosPinTest {
+    @Test fun missingFrameDuringPressStaysWithinVisibleSession() {
+        assertTrue(IosPin.canReuseBackdrop(0,0,true,true,true))
+        assertFalse(IosPin.canReuseBackdrop(0,10,true,true,true))
+        assertFalse(IosPin.canReuseBackdrop(-1,-1,true,true,true))
+        assertFalse(IosPin.canReuseBackdrop(0,0,false,true,true))
+        assertFalse(IosPin.canReuseBackdrop(0,0,true,false,true))
+        assertFalse(IosPin.canReuseBackdrop(0,0,true,true,false))
+    }
     @Test fun colorOsIsPreservedUntilExplicitlyChanged() {
         assertEquals(0f, GlassPrefMapper.default(GlassLevel.PIN_DESIGN), 0f)
         assertEquals(PrefKeys.PIN_DESIGN, GlassPrefMapper.key(GlassLevel.PIN_DESIGN))

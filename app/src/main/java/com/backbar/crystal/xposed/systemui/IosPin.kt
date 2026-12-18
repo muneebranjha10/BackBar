@@ -12,6 +12,11 @@ internal object IosPin {
     const val UP = 760L
     const val GROWTH = .20f
 
+    // Only bridge a missing frame inside the same visible PIN session.
+    fun canReuseBackdrop(owner: Int, current: Int, sameSize: Boolean,
+                         sameGeneration: Boolean, visible: Boolean): Boolean =
+        owner >= 0 && current == owner && sameSize && sameGeneration && visible
+
     private val groups = arrayOf("", "", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ")
     fun legend(staticLabel: CharSequence): String =
         staticLabel.singleOrNull()?.digitToIntOrNull()?.let { groups[it] }.orEmpty()

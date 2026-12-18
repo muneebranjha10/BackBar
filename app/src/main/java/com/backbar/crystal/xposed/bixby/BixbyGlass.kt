@@ -6,6 +6,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.graphics.RenderEffect
 import android.graphics.Shader
+import android.graphics.ColorMatrixColorFilter
 import android.os.PowerManager
 import android.os.SystemClock
 import android.view.*
@@ -148,6 +149,7 @@ internal object BixbyGlass {
                     if (now-unmatchedSince > 1200L) return stop()
                 } else unmatchedSince = -1L
                 if (!placement.applyFrame(dim,answering)) return stop()
+                surface.visibility = if (answering) View.INVISIBLE else View.VISIBLE
                 surface.show(stage,if (answering) placement.height(dim) else .52f,now)
                 if (stage == Stage.LISTENING) {
                     if (lastLease < 0 || now-lastLease > 1200L) {
@@ -186,7 +188,7 @@ internal object BixbyGlass {
             window.removeCallbacks(this)
             releaseLens()
             answering = false
-            if (animate && !closing && attached && dim.isAttachedToWindow && ValueAnimator.areAnimatorsEnabled()) {
+            if (animate && surface.visibility == View.VISIBLE && !closing && attached && dim.isAttachedToWindow && ValueAnimator.areAnimatorsEnabled()) {
                 closing = true
                 surface.show(Stage.CLOSED)
                 window.postDelayed(reveal,185L)
@@ -229,7 +231,16 @@ internal object BixbyGlass {
         private val vertical = Shift(content,false)
         private val hidden = mutableMapOf<View,Shift>()
         private val xy = IntArray(2)
-        private val renderer = area.part("flexible_renderer_view")
+        // Style the actual answer once. Keep the native handle and actions.
+        private var tinted = false
+        private val answerTint by lazy {
+            RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(floatArrayOf(
+                .56f,.38f,.06f,0f,0f,
+                .17f,.77f,.06f,0f,0f,
+                .17f,.38f,.45f,0f,0f,
+                .12f,.10f,0f,.78f,0f
+            )))
+        }
         private val notification = (area.parent as? View)?.part("flexible_notification")
         private var start = -1L
         private var blur = false
@@ -266,7 +277,7 @@ internal object BixbyGlass {
             val origin = xy[1]
             val inset = dim.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars() or
                 WindowInsets.Type.displayCutout())?.top ?: 0
-            val top = max(origin+(.111f*dim.width).roundToInt(),inset+2)
+            val top = max(origin,inset) + (.024f*dim.width).roundToInt()
             if (top-origin+area.height > height(dim)*dim.width) return false
             area.getLocationOnScreen(xy)
             vertical.to(content.top + top - xy[1])
@@ -274,18 +285,20 @@ internal object BixbyGlass {
             return true
         }
         private fun revealAnswer(dim: View) {
-            if (renderer == null || !ValueAnimator.areAnimatorsEnabled()) return clearBlur()
+            if (!area.isHardwareAccelerated || (tinted && !blur)) return
             val now = SystemClock.uptimeMillis()
             if (start < 0L) start = now
-            val t = ((now-start)/245f).coerceIn(0f,1f)
-            if (t >= .95f) return clearBlur()
-            val r = max(.5f,dim.width*.017f*(1f-t)*(1f-t))
-            renderer.setRenderEffect(RenderEffect.createBlurEffect(r,r,Shader.TileMode.CLAMP))
-            blur = true
-            area.postInvalidateOnAnimation()
+            val t = if (ValueAnimator.areAnimatorsEnabled()) ((now-start)/210f).coerceIn(0f,1f) else 1f
+            val r = dim.width*.009f*(1f-t)*(1f-t)
+            blur = r > .5f
+            area.setRenderEffect(if (blur) RenderEffect.createBlurEffect(r,r,answerTint,Shader.TileMode.CLAMP)
+                else answerTint)
+            tinted = true
+            if (blur) area.postInvalidateOnAnimation()
         }
         private fun clearBlur() {
-            if (blur) renderer?.setRenderEffect(null)
+            if (tinted) area.setRenderEffect(null)
+            tinted = false
             blur = false
         }
         fun restore() {

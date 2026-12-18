@@ -129,6 +129,9 @@ internal class PinGlassKey(
             // The Clear shader already draws its face, shadow and rim.
             // Reserve the heavier painted layers for compatibility mode.
             if (ios && lens && !darkInk) {
+                // A thin contour survives both peak exposure and Canvas fallback.
+                rim.alpha = (opacity * (.45f + .5f * glow)).roundToInt()
+                canvas.drawCircle(cx, cy, radius - rim.strokeWidth*.5f, rim)
                 reportDrawn()
                 return
             }

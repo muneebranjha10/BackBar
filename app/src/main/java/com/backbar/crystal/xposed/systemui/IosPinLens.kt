@@ -238,7 +238,9 @@ half4 main(float2 p) {
     float3 color = completed.rgb / max(alpha, .0001);
     if (press > 0.0) {
         float glow = nativePressShadow(v, float2(0.0), float2(min(1.5 * radius, 80.0 * dp)));
-        color = float3(nativeApplyPressGlow(half4(color, 1.0), press, press * glow, 1.0 / .3).rgb);
+        // Keep texture contrast even when the press matrix saturates.
+        float3 lit = float3(nativeApplyPressGlow(half4(color, 1.0), press, press * glow, 1.0 / .3).rgb);
+        color = mix(color, clamp(lit, 0.0, 1.0), .62);
     }
     return half4(clamp(color, 0.0, 1.0) * alpha, alpha);
 }
