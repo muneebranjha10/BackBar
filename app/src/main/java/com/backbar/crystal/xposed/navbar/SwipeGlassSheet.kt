@@ -40,6 +40,7 @@ import kotlin.math.roundToInt
  * or denied wallpaper access falls back to a translucent edge.
  */
 internal class SwipeGlassSheet(root: View) : Drawable() {
+    var onPillTextureChanged: (() -> Unit)? = null
     private val owner = WeakReference(root)
     private val main = Handler(Looper.getMainLooper())
     private val path = Path()
@@ -115,11 +116,14 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 val top = cy + (placement.top - cy) * zoom
                 val right = cx + (placement.right - cx) * zoom
                 val bottom = cy + (placement.bottom - cy) * zoom
+                v.getLocationOnScreen(location)
                 val mapped = Rect(left.roundToInt(), top.roundToInt(), right.roundToInt(), bottom.roundToInt())
+                mapped.offset(location[0], location[1])
                 if (!mapped.isEmpty) {
                     generation++
                     loading = false
                     frame = BackdropFrame(tracked, mapped, tracked.width.toFloat() / mapped.width())
+                    onPillTextureChanged?.invoke()
                     trackedGeneration = gen
                     trackedScale = zoom
                     attempted = true
@@ -135,6 +139,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
             trackedGeneration = -1
             attempted = false
         }
+        if (frame?.bitmap?.isRecycled == true) { frame = null; attempted = false }
         if (loading || attempted && (frame != null || now < fileRetryAt)) return
         fileRetryAt = now + 2500L
         attempted = true
@@ -176,6 +181,19 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 // Do not retain a wallpaper across a user switch.
                 if (ActivityManager::class.java.callStatic("getCurrentUser") != user) { result?.bitmap?.recycle(); return@post }
                 frame = result
+                onPillTextureChanged?.invoke()
+                // The idle pill needs a wallpaper too, before any swipe starts.
+                if (result == null && onPillTextureChanged != null) {
+                    Guard.run("SwipeGlassSheet.idleWallpaper", Unit) {
+                        WallpaperSurfaceSource.request(80L) { image ->
+                            if (generation != token || image.isRecycled ||
+                                ActivityManager::class.java.callStatic("getCurrentUser") != user ||
+                                !v.isAttachedToWindow || v.width != w || v.height != h) return@request
+                            // Invalidate only. drawPill rechecks wallpaper eligibility and age.
+                            onPillTextureChanged?.invoke()
+                        }
+                    }
+                }
                 HookEnv.log("SwipeGlassSheet: wallpaper refraction source=" + (result != null))
                 invalidateSelf()
             }
@@ -398,9 +416,14 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
     /** Use the same real backdrop shader on the indicator, not a solid-white fill. */
     fun drawPill(canvas: Canvas, bounds: RectF): Boolean {
         val v = owner.get() ?: return false
-        val f = currentFrame() ?: return false
-        if (f.bitmap.isRecycled || bounds.isEmpty || !canvas.isHardwareAccelerated || textureOpacity(f) <= 0f) return false
+        if (bounds.isEmpty || wallpaperUser < 0 ||
+            ActivityManager::class.java.callStatic("getCurrentUser") != wallpaperUser) return false
         v.getLocationOnScreen(location)
+        val f = currentFrame()?.takeIf { textureOpacity(it) > 0f }
+            ?: WallpaperSurfaceSource.recentBitmap()?.let {
+                BackdropFrame.cover(it,location[0],location[1],v.width,v.height,
+                    android.os.SystemClock.uptimeMillis())
+            } ?: return false
         return drawOpticalPill(canvas,bounds,f,location[0]+bounds.left,
             location[1]+bounds.top,v.resources.displayMetrics.density,textureOpacity(f))
     }
@@ -426,10 +449,15 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         return try {
             canvas.translate(bounds.left, bounds.top)
             Guard.run("SwipeGlassSheet.pill", false) {
+                if (!canvas.isHardwareAccelerated) return@run false
                 val lens = pillLens ?: BackdropV2Lens().also { pillLens = it }
                 lens.draw(canvas, pillPath, f, sampleX, sampleY, w, h, pillRadii,
                     minOf(h / 2f, 10f * density), minOf(h * .30f, 4f * density),
                     fast = fast, opacity = opacity)
+            }.let { rendered ->
+                rendered || Guard.run("SwipeGlassSheet.pillCanvas", false) {
+                    canvasLens.edge(canvas,f,pillPath,sampleX,sampleY,minOf(density,h/16f),opacity)
+                }
             }.also { ok ->
                 if (ok) {
                     pillPaint.style = Paint.Style.STROKE
@@ -534,6 +562,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
     }
 
     fun release() {
+        onPillTextureChanged = null
         reset(); clearWallpaper()
         Guard.run("SwipeGlassSheet.releaseOptics",Unit) { sheetLens?.clearTexture(); pillLens?.clearTexture() }
         sheetLens=null;pillLens=null

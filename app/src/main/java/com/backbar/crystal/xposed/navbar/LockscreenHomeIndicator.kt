@@ -176,7 +176,10 @@ internal object LockscreenHomeIndicator {
         rootRef = WeakReference(root)
         navigationMode = readNavigationMode(root)
         pill = Indicator().apply { setVisible(false, false) }
-        sheet = SwipeGlassSheet(root).apply { setVisible(false, false) }
+        sheet = SwipeGlassSheet(root).apply {
+            setVisible(false, false)
+            onPillTextureChanged = { pill?.invalidateSelf() }
+        }
         root.overlay.add(sheet!!)
         root.overlay.add(pill!!)
         observer = root.viewTreeObserver
@@ -498,7 +501,9 @@ internal object LockscreenHomeIndicator {
             if (!isVisible || bounds.isEmpty) { drawn = false; return }
             rect.set(bounds)
             val radius = rect.height() / 2f
-            val glass = sheet?.drawPill(canvas, rect) == true
+            val glass = Guard.run("LockscreenHomeIndicator.pill", false) {
+                sheet?.drawPill(canvas, rect) == true
+            }
             if (glossHeight != rect.height()) {
                 glossHeight = rect.height()
                 paint.shader = android.graphics.LinearGradient(0f,0f,0f,glossHeight,
@@ -507,7 +512,8 @@ internal object LockscreenHomeIndicator {
             }
             glossMatrix.setTranslate(rect.left,rect.top)
             paint.shader?.setLocalMatrix(glossMatrix)
-            paint.alpha = if (glass) 147 else 255
+            val style = ModulePrefs.float(PrefKeys.NAV_BAR_STYLE,0f).toInt()
+            paint.alpha = SwipeVisualPolicy.pillTint(style,glass)
             canvas.drawRoundRect(rect, radius, radius, paint)
             rim.strokeWidth = maxOf(1f, rect.height() * .08f)
             canvas.drawRoundRect(rect, radius, radius, rim)

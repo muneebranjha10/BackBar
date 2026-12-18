@@ -11,6 +11,13 @@ internal object SwipeVisualPolicy {
         if (!distance.isFinite() || !density.isFinite() || density <= 0f) 0f
         else smooth(distance / (12f*density))
 
+    // Retain contrast without painting over the refracted wallpaper.
+    fun pillTint(style: Int, hasTexture: Boolean): Int = when {
+        style !in 2..3 -> if (hasTexture) 147 else 255
+        hasTexture -> 56
+        else -> 164
+    }
+
     fun textureOpacity(ageMs: Long): Float =
         1f - smooth((ageMs.coerceAtLeast(0L) - 200L) / 300f)
 
