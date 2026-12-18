@@ -20,11 +20,11 @@ internal object HomeLens {
     private const val EXPIRY = 2250L
     private var current: Binding? = null
 
-    fun send(context: Context, on: Boolean, now: Long) {
+    fun send(context: Context, on: Boolean, now: Long, top: Int = 0) {
         runCatching {
             val intent = Intent(ACTION).setPackage(HOME)
                 .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY or Intent.FLAG_RECEIVER_FOREGROUND)
-                .putExtra("on",on).putExtra("at",now)
+                .putExtra("on",on).putExtra("at",now).putExtra("top",top)
             val opts = BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle()
             context.sendOrderedBroadcast(intent,null,opts,null,null,0,null,null)
         }
@@ -69,7 +69,8 @@ internal object HomeLens {
                     val content = activity.findViewById<View>(android.R.id.content) ?: return
                     lens = BixbyRefraction(content)
                 }
-                lens?.show(on,at)
+                val top = intent.getIntExtra("top",0).coerceIn(0,activity.window.decorView.width/4)
+                lens?.show(on,at,top)
                 main.removeCallbacks(expire)
                 main.postDelayed(expire,if (on) EXPIRY else 270L)
             }.onFailure { reset() }

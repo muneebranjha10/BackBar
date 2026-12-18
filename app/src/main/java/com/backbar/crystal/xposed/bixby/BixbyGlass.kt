@@ -105,6 +105,7 @@ internal object BixbyGlass {
         private val started = SystemClock.uptimeMillis()
         private var lastLease = -1L
         private val placement = Placement(area)
+        private val anchor = IntArray(2)
         private var attached = false
         var closing = false
             private set
@@ -145,7 +146,8 @@ internal object BixbyGlass {
                 surface.show(stage,if (answering) placement.height(dim) else .52f,now)
                 if (stage == Stage.LISTENING) {
                     if (lastLease < 0 || now-lastLease > 1200L) {
-                        HomeLens.send(window.context,true,now)
+                        dim.getLocationOnScreen(anchor)
+                        HomeLens.send(window.context,true,now,anchor[1].coerceIn(0,dim.width/4))
                         lastLease = now
                     }
                 } else releaseLens()

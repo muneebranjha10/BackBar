@@ -21,8 +21,7 @@ internal class BixbySurface(context: Context) : View(context) {
     private var optical: BixbyRefraction? = null
     private var listeningSince = birth
     private var replySince = birth
-    private var replyAt = 0f
-    private var replySize = 0f
+    private val demoTypeface by lazy { Typeface.create(Typeface.SANS_SERIF,500,false) }
     private var top = 0f
     private val loc = IntArray(2)
     private val animate = ValueAnimator.areAnimatorsEnabled()
@@ -44,7 +43,7 @@ internal class BixbySurface(context: Context) : View(context) {
             optical?.show(stage == Stage.LISTENING,now)
         }
         motion.show(stage,now,answerHeight,animate)
-        if (stage != was || motion.moving(now) || !animate) invalidate()
+        if (stage != was || motion.moving(now) || (!animate && stage == Stage.ANSWER)) invalidate()
     }
     private fun advanceDemo(now: Long) {
         when (now-birth) {
@@ -117,9 +116,9 @@ internal class BixbySurface(context: Context) : View(context) {
         if (a<=0f) return
         light.alpha = (255*a*f.card*f.opacity).toInt()
         light.textSize = w*.045f
-        light.typeface = Typeface.create("sans-serif",500,false)
-        replyAt = top + w*(.132f+.025f*(1f-a))
-        replySize = w*.054f
+        light.typeface = demoTypeface
+        val replyAt = top + w*(.132f+.025f*(1f-a))
+        val replySize = w*.054f
         light.setShadowLayer((1f-a)*w*.028f,0f,0f,0xb0ccddff.toInt())
         for ((i,line) in sample.withIndex()) canvas.drawText(line,.119f*w,replyAt+i*replySize,light)
         light.clearShadowLayer()

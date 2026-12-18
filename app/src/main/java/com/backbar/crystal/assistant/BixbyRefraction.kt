@@ -12,10 +12,12 @@ internal class BixbyRefraction(private val host: View) : Runnable, View.OnAttach
     private val xy = IntArray(2)
     private var applied = false
     private var running = false
-    fun show(listening: Boolean, since: Long) {
+    private var anchor = 0
+    fun show(listening: Boolean, since: Long, top: Int = 0) {
         if (!listening && !running && !applied) return
         val next = if (listening) Stage.LISTENING else Stage.THINKING
-        if (next == motion.stage && (applied || running)) return
+        if (next == motion.stage && (applied || running) && top == anchor) return
+        if (listening) anchor = top
         motion.show(next, since, animate = android.animation.ValueAnimator.areAnimatorsEnabled())
         host.removeCallbacks(this)
         if (!running && !applied) host.addOnAttachStateChangeListener(this)
@@ -32,7 +34,7 @@ internal class BixbyRefraction(private val host: View) : Runnable, View.OnAttach
             if (frame.wave <= .001f && !moving) return clear()
             val w = host.rootView.width.toFloat()
             host.getLocationOnScreen(xy)
-            shader.setFloatUniform("center",w*.5f-xy[0],w*(BixbyMotion.TOP+frame.h*.5f)-xy[1])
+            shader.setFloatUniform("center",w*.5f-xy[0],maxOf(w*BixbyMotion.TOP,anchor.toFloat())+w*frame.h*.5f-xy[1])
             shader.setFloatUniform("size",w*frame.w*.5f,w*frame.h*.5f)
             shader.setFloatUniform("radius",w*frame.r)
             shader.setFloatUniform("power",frame.wave)

@@ -16,13 +16,6 @@ uniform float card;
 uniform float time;
 
 float lineLight(float d, float k) { return exp(-abs(d) * k); }
-float3 spectrum(float x, float t) {
-    float a = .5 + .5 * sin(x*4.8 + t);
-    float b = .5 + .5 * sin(x*7.3 - t*.91);
-    float3 blue = mix(float3(.14,.31,1.),float3(.08,.94,1.),b);
-    float3 red = mix(float3(1.,.04,.28),float3(1.,.63,.18),b);
-    return mix(blue,red,smoothstep(.22,.82,a));
-}
 half4 main(float2 p) {
     float2 pos = p-center;
     float2 q = abs(pos) - size + radius;
@@ -45,7 +38,7 @@ half4 main(float2 p) {
     float polish = exp(-d*3.1);
     float rim = 1.-smoothstep(.4,max(1.7,size.y*.023),inside);
     float light = clamp(.43+.55*y-.28*x,.03,1.);
-    float shine = wave * (.27*halo+.072*polish) * smoothstep(-.5,.9,y);
+    float shine = wave * (.40*halo+.115*polish) * smoothstep(-.5,.9,y);
     shine += rim*light*(.53+.26*wave) + .043*halo;
     float3 shineColor = mix(float3(.8,.87,1.),float3(1.),rim);
     ink = mix(ink,shineColor,min(shine,1.));
@@ -53,24 +46,32 @@ half4 main(float2 p) {
     if (wave > .001 && abs(y)<.96) {
         float t = time;
         float gate = max(0.,1.-x*x);
-        float energy = .1 + .90*smoothstep(.74,1.66,t)*(.64+.36*sin(4.5*t+sin(7.*t)));
-        float env = gate*(.037+.24*energy);
-        float track = horizon + .55*env*sin(4.2*x-3.6*t);
-        float3 rgb = float3(0.);
-        for (int j=0; j<4; j++) {
-            float k = float(j);
-            float curve = track + env*(.72*sin(6.6*x + k*1.52 + t*(1.9+.43*k)) +
-                .53*sin(3.9*x - t*3.4 + k));
-            float delta = y - curve;
-            float3 dye = spectrum(x+.29*k,t*2.3+.91*k);
-            float strip = lineLight(delta,118.-energy*56.);
-            float fold = lineLight(delta,.96/(.017+env*.27));
-            float glow = lineLight(delta,10.);
-            rgb += (.52*strip+.34*fold+.16*glow)*dye;
-        }
-        rgb += float3(.13,.21,.38)*lineLight(y-track,6.);
-        rgb += float3(.56,.68,.89)*lineLight(y-track,82.)*(1.-.7*energy);
-        rgb *= wave*smoothstep(.01,.56,gate);
+        float energy = smoothstep(.70,1.62,t)*(.77+.23*sin(4.5*t+sin(7.*t)));
+        float env = gate*(.045+.22*energy);
+        float track = horizon + .40*env*sin(4.2*x-3.6*t);
+        float z = y-track;
+        float3 deep = mix(float3(.025,.25,1.),float3(.025,.96,1.),.5+.5*sin(5.*x-4.*t));
+        float3 fire = mix(float3(1.,.04,.18),float3(1.,.62,.06),.5+.5*cos(4.3*x+3.9*t));
+        float3 cool = mix(deep,float3(.67,.14,1.),smoothstep(-.07,.90,sin(3.2*x+t*3.)));
+        float3 warm = mix(fire,float3(1.,.05,.48),smoothstep(.05,.87,cos(5.*x-t*2.4)));
+        float up = env*(.56+.51*sin(4.0*x-4.1*t));
+        float down = env*(.57+.56*cos(4.3*x-3.4*t));
+        float fold = .42*env*sin(x*5.2+t*3.4);
+        float front = smoothstep(-.40,.48,sin(t*4.6-x*2.6));
+        float3 topColor = mix(warm,cool,front);
+        float3 baseColor = mix(cool,warm,front);
+        float soft = .014+.031*(1.-energy);
+        float upper = smoothstep(-up-soft,-up+soft,z)*(1.-smoothstep(fold-.045,fold+.044,z));
+        float lower = smoothstep(fold-.042,fold+.042,z)*(1.-smoothstep(down-soft,down+soft,z));
+        float3 rgb = topColor*upper + baseColor*lower;
+        rgb += (.23+.48*energy)*float3(.80,.89,1.)*lineLight(z-fold,1./(.017+.28*env));
+        rgb += (.23*topColor+.11*baseColor)*lineLight(z+up,9.)
+              +(.23*baseColor+.09*topColor)*lineLight(z-down,8.);
+        float3 calm = float3(.12,.48,1.)*lineLight(z+.029,14.) +
+            float3(1.,.25,.085)*lineLight(z-.039,17.) +
+            float3(.38,.56,.63)*lineLight(z,50.);
+        rgb = mix(calm,rgb,smoothstep(.05,.60,energy));
+        rgb *= wave*smoothstep(.01,.75-.65*energy,gate);
         ink += rgb;
         a = max(a,max(rgb.r,max(rgb.g,rgb.b)));
     }
@@ -99,7 +100,9 @@ half4 main(float2 p) {
     n /= max(1.,length(n));
     float bend = nativeGlassDisplacement(d,1.0/size.y,size.y*.56);
     float m = power * smoothstep(0.,2.,-d);
-    float2 ray = p + m * (float2(-pos.x*.23,size.y*(.18+.48*uv.y)) - n*bend);
+    float2 offset = float2(pos.x*(-.09-.29*uv.y+.31*uv.x*uv.x),
+        size.y*(.11+.48*uv.y+.29*uv.x*uv.x-.21*uv.y*uv.y));
+    float2 ray = p + m * (offset + n*bend*.67);
     float2 split = n * m * min(2.,bend*.058);
     half4 s = content.eval(ray);
     half4 c = half4(content.eval(ray+split).r,s.g,content.eval(ray-split).b,s.a);
