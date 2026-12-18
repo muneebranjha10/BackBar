@@ -195,7 +195,7 @@ half4 main(float2 p) {
                     if (unmatchedSince < 0L) unmatchedSince = now
                     if (now-unmatchedSince > 1200L) return stop()
                 } else unmatchedSince = -1L
-                if (answering) placement.probe.measure(now,phase == "Streaming")
+                if (answering) placement.measure(now,phase == "Streaming")
                 else placement.probe.reset()
                 if (!placement.applyFrame(dim,answering)) return stop()
                 surface.visibility = View.VISIBLE
@@ -306,6 +306,12 @@ half4 main(float2 p) {
         private val notification = (area.parent as? View)?.part("flexible_notification")
         private var start = -1L
         val probe = ReplyProbe(area)
+        fun measure(now: Long, streaming: Boolean) {
+            // Let a clipped native renderer paint at its real horizontal
+            // position before choosing the first target height.
+            hidden.remove(area)?.reset()
+            probe.measure(now,streaming)
+        }
         var cardTop = 0f
             private set
 

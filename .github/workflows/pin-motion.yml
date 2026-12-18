@@ -103,6 +103,21 @@ jobs:
               return half4(f*0.68, f*1.35, f*0.42, 1.0);
           }
           """
+          # Test the actual launcher sampling function on a texture.
+          home = bixby.split('"""')[3].replace('uniform shader content;',texture).replace('content.eval(', 'testTexture(')
+          lensEffect = skia.RuntimeEffect.MakeForShader(home)
+          def homeFrame(power,card):
+              s = skia.Surface(448,264)
+              p = skia.Paint()
+              data = struct.pack('7f',224,132,216,119,55,power,card)
+              p.setShader(lensEffect.makeShader(skia.Data.MakeWithCopy(data)))
+              s.getCanvas().drawPaint(p)
+              return s.makeImageSnapshot().toarray().astype(float)
+          base, answer = homeFrame(0,0), homeFrame(1,1)
+          assert np.array_equal(base[:10],answer[:10])
+          assert np.abs(base[200:244,70:378]-answer[200:244,70:378]).mean() > 3
+          assert np.abs(homeFrame(1,0)[160:235]-answer[160:235]).mean() > 2
+          print('Home refraction verified for listening and answering')
           # Compile the exact swipe edge and run its high- and low-refresh paths
           # over a synthetic wallpaper. Check the center is clear and the lip visible.
           edge = Path('app/src/main/java/com/backbar/crystal/xposed/glass/BackdropV2Lens.kt').read_text().split('"""')[1]

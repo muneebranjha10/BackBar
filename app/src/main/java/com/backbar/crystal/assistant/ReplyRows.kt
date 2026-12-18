@@ -24,6 +24,7 @@ internal object ReplyRows {
             else rows[rows.lastIndex] = Bounds(last.top,y+1)
             if (rows.size > 14) return null
         }
+        rows.removeAll { it.bottom-it.top <= 2 }
         if (rows.size < 2) return null
         fun occupied(x: Int, row: Bounds) = (row.top until row.bottom).any { bright(x,it) }
         val footer = rows.removeAt(rows.lastIndex)
