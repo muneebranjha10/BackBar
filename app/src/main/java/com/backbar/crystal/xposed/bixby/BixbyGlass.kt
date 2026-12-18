@@ -74,10 +74,10 @@ internal object BixbyGlass {
                 val model = window.call("getViewModel") ?: return@post
                 val dim = window.part("flexible_dim_background") as? FrameLayout ?: return@post
                 val area = dim.part("flexible_result_area") ?: return@post
-                val content = dim.part("flexible_content_area") ?: return@post
+                val content = dim.part("flexible_content_area") as? ViewGroup ?: return@post
                 if (area.parent !== content || content.parent !== dim) return@post
                 active?.stop()
-                val session = Session(window,dim,area,model,readState)
+                val session = Session(window,dim,content,area,model,readState)
                 active = session
                 session.run()
             }.onFailure { report(it) }
@@ -95,7 +95,7 @@ internal object BixbyGlass {
     }
 
     private class Session(
-        val window: ViewGroup, val dim: FrameLayout, val area: View,
+        val window: ViewGroup, val dim: FrameLayout, content: ViewGroup, val area: View,
         val model: Any, val readState: Method
     ) : Runnable, ViewTreeObserver.OnPreDrawListener {
         private val surface = BixbySurface(window.context)
@@ -104,12 +104,13 @@ internal object BixbyGlass {
         private val keyguard = window.context.getSystemService(KeyguardManager::class.java)
         private val started = SystemClock.uptimeMillis()
         private var lastLease = -1L
-        private val placement = Placement(area)
+        private val placement = Placement(content,area)
         private val anchor = IntArray(2)
         private var attached = false
         var closing = false
             private set
         private var answering = false
+        private var unmatchedSince = -1L
         private var idleSince = -1L
         private val reveal = Runnable { stop() }
 
@@ -141,8 +142,12 @@ internal object BixbyGlass {
                 } else idleSince = -1L
                 val stage = route.update(state,phase,result,now)
                 answering = stage == Stage.ANSWER
-                if (answering && !placement.fits(dim)) return stop(true)
-                if (!answering) placement.restore()
+                // Unknown Samsung state: never leave a real result hidden indefinitely.
+                if (result && !answering && state != "LISTENING") {
+                    if (unmatchedSince < 0L) unmatchedSince = now
+                    if (now-unmatchedSince > 1200L) return stop()
+                } else unmatchedSince = -1L
+                if (!placement.applyFrame(dim,answering)) return stop()
                 surface.show(stage,if (answering) placement.height(dim) else .52f,now)
                 if (stage == Stage.LISTENING) {
                     if (lastLease < 0 || now-lastLease > 1200L) {
@@ -159,12 +164,16 @@ internal object BixbyGlass {
             window.postDelayed(this,ms)
         }
         override fun onPreDraw(): Boolean {
-            if (answering && active === this && !closing) runCatching {
-                if (placement.fits(dim)) placement.position(dim) else {
+            if (active === this && !closing) {
+                val ok = runCatching { placement.applyFrame(dim,answering) }
+                    .onFailure { report(it) }.getOrDefault(false)
+                if (!ok) {
                     placement.restore()
+                    surface.visibility = View.INVISIBLE
+                    window.removeCallbacks(reveal)
                     window.post(reveal)
                 }
-            }.onFailure { window.post(reveal) }
+            }
             return true
         }
         private fun releaseLens() {
@@ -177,13 +186,13 @@ internal object BixbyGlass {
             window.removeCallbacks(this)
             releaseLens()
             answering = false
-            runCatching { placement.restore() }
             if (animate && !closing && attached && dim.isAttachedToWindow && ValueAnimator.areAnimatorsEnabled()) {
                 closing = true
                 surface.show(Stage.CLOSED)
                 window.postDelayed(reveal,185L)
                 return
             }
+            runCatching { placement.restore() }
             active = null
             surface.failure = null
             window.removeCallbacks(reveal)
@@ -195,28 +204,76 @@ internal object BixbyGlass {
     }
 
     /** Keep the native card and its real hit targets together. Never reparent the WebView. */
-    private class Placement(val area: View) {
+    private class Placement(val content: ViewGroup, val area: View) {
+        // Offset real bounds so touch dispatch follows the card. Samsung can
+        // lay children out again between frames, so never accumulate deltas.
+        private class Shift(val view: View, val horizontal: Boolean) {
+            private var before = 0
+            private var applied: Int? = null
+            private fun coordinate() = if (horizontal) view.left else view.top
+            private fun move(delta: Int) {
+                if (delta == 0) return
+                if (horizontal) view.offsetLeftAndRight(delta) else view.offsetTopAndBottom(delta)
+            }
+            fun to(target: Int) {
+                val current = coordinate()
+                if (current != applied) before = current
+                move(target-current)
+                applied = target
+            }
+            fun reset() {
+                if (coordinate() == applied) move(before-coordinate())
+                applied = null
+            }
+        }
+        private val vertical = Shift(content,false)
+        private val hidden = mutableMapOf<View,Shift>()
         private val xy = IntArray(2)
         private val renderer = area.part("flexible_renderer_view")
         private val notification = (area.parent as? View)?.part("flexible_notification")
-        private var original = 0
-        private var moved: Int? = null
         private var start = -1L
         private var blur = false
         fun height(dim: View): Float = max(.52f,area.height.toFloat()/dim.width+.162f)
         fun fits(dim: View): Boolean = dim.width > 0 && area.height>0 &&
             height(dim) <= 1.10f && area.height < dim.height*.55f &&
             !(notification?.let { it.isShown && it.alpha>.1f && it.height>0 } ?: false)
-        fun position(dim: View) {
-            val parent = area.parent as? View ?: return
-            if (area.top != moved) original = area.top
-            parent.getLocationOnScreen(xy)
+        fun applyFrame(dim: View, answering: Boolean): Boolean {
+            if (content.parent !== dim || area.parent !== content || dim.width <= 0) return false
+            if (notification?.let { it.isShown && it.alpha > .1f && it.height > 0 } == true) return false
+            if (answering && (!fits(dim) || !area.isShown || area.width <= 0)) return false
+            val iterator = hidden.entries.iterator()
+            while (iterator.hasNext()) {
+                val (child,shift) = iterator.next()
+                if (child.parent !== content || (child === area && answering)) {
+                    shift.reset()
+                    iterator.remove()
+                }
+            }
+            // Keep the result laid out while waiting. Offscreen controls
+            // cannot intercept taps like alpha-zero buttons would.
+            for (i in 0 until content.childCount) {
+                val child = content.getChildAt(i)
+                if (child === area && answering) continue
+                hidden.getOrPut(child) { Shift(child,true) }.to(-2*dim.width-child.width)
+            }
+            if (!answering) {
+                vertical.reset()
+                clearBlur()
+                start = -1L
+                return true
+            }
+            dim.getLocationOnScreen(xy)
+            val origin = xy[1]
             val inset = dim.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars() or
                 WindowInsets.Type.displayCutout())?.top ?: 0
-            val top = max((.111f*dim.width).roundToInt(),inset+2)-xy[1]
-            if (top < 0 || top+area.height>parent.height) return restore()
-            if (area.top != top) area.offsetTopAndBottom(top-area.top)
-            moved = top
+            val top = max(origin+(.111f*dim.width).roundToInt(),inset+2)
+            if (top-origin+area.height > height(dim)*dim.width) return false
+            area.getLocationOnScreen(xy)
+            vertical.to(content.top + top - xy[1])
+            revealAnswer(dim)
+            return true
+        }
+        private fun revealAnswer(dim: View) {
             if (renderer == null || !ValueAnimator.areAnimatorsEnabled()) return clearBlur()
             val now = SystemClock.uptimeMillis()
             if (start < 0L) start = now
@@ -234,8 +291,9 @@ internal object BixbyGlass {
         fun restore() {
             clearBlur()
             start = -1L
-            if (area.top == moved) area.offsetTopAndBottom(original-area.top)
-            moved = null
+            vertical.reset()
+            hidden.values.forEach { it.reset() }
+            hidden.clear()
         }
     }
 }
