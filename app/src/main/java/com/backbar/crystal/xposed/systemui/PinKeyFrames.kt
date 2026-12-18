@@ -8,7 +8,8 @@ internal data class PinPose(
     val shift: Float = 0f,
     val alpha: Float = 1f,
     val light: Float = 0f,
-    val lateral: Float = 0f
+    val lateral: Float = 0f,
+    val stretch: Float = 0f
 )
 
 internal object PinKeyFrames {

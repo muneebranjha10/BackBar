@@ -17,7 +17,7 @@ import kotlin.math.abs
  * changes to the hierarchy. Compute and validate all bounds before moving
  * anything. A subsequent Samsung layout may reset any subset of the views.
  */
-internal class PinPanelFit {
+internal class PinPanelFit(private val ios: Boolean = false) {
     private class Slot(val view: View, val target: Rect) {
         val parent = view.parent
         val original = Rect(view.left, view.top, view.right, view.bottom)
@@ -162,13 +162,13 @@ internal class PinPanelFit {
         val emergency = child("emergency_call_button")
         val originalFooter = oldY + footer.top
         val footerY = if (emergency != null && emergency.isShown && position(emergency)) {
-            val delta = (h * .933f).toInt() - (origin[1] + emergency.height / 2)
+            val delta = (h * (if (ios) 1399f / 1536f else .933f)).toInt() - (origin[1] + emergency.height / 2)
             minOf(originalFooter + delta, inputBottom - footer.height).coerceAtLeast(originalFooter)
         } else originalFooter
         val option = LockClearance.fingerprintOption()
         val limit = PinLegibility.keypadLimit(Build.MODEL, scanner, option, h, footerY,
             LockClearance(panel).sensorTop(window, option))
-        val plan = PinLayoutSpec.create(w, h, panel.resources.displayMetrics.density, limit) ?: return false
+        val plan = PinLayoutSpec.create(w, h, panel.resources.displayMetrics.density, limit, ios) ?: return false
         val d = plan.diameter
         val startY = plan.inputTop
         val area = inputBottom - startY
@@ -199,20 +199,21 @@ internal class PinPanelFit {
         slot(footer, footer.left, footerY - startY, footer.width, footer.height)
         slot(grid, 0, plan.first - startY, wrapper.width, plan.bottom - plan.first)
 
-        val font = PinTypography.load(panel.context)
+        val font = PinTypography.load(panel.context, ios)
         previewTypeface = font != null
         val face = font ?: Typeface.create("sans-serif", Typeface.NORMAL)
+        val titleFace = if (ios) Typeface.create(face, 600, false) else face
         // Keep all of Samsung's localized prompts. Never replace lockout
         // instructions with a mock string. Respect enlarged system text.
         if (panel.resources.configuration.fontScale <= 1.02f) {
             for (id in arrayOf("sec_bouncer_message_area", "bouncer_message_area", "bouncer_primary_message_area")) {
                 val title = child(id) as? TextView ?: continue
                 if (title.parent !== message || !title.isShown) continue
-                captions.add(PinTypeStyle(title, face, plan.promptPixels, plan.promptPixels / 75f))
+                captions.add(PinTypeStyle(title, titleFace, plan.promptPixels, plan.promptPixels / 75f))
                 break
             }
             if (emergency is TextView)
-                captions.add(PinTypeStyle(emergency, face, plan.emergencyPixels, plan.emergencyPixels / 60f))
+                captions.add(PinTypeStyle(emergency, titleFace, plan.emergencyPixels, plan.emergencyPixels / 60f))
         }
         val digitId = id("digit_text")
         val lettersId = id("klondike_text")
@@ -232,7 +233,7 @@ internal class PinPanelFit {
             for ((j,key) in numbers.withIndex()) {
                 val col = if (i == 3) 1 else j
                 val label = PinDigits.find(key as? ViewGroup ?: return false, digitId,
-                    lettersId, plan.fontPixels, face) ?: return false
+                    lettersId, plan.fontPixels, face, ios) ?: return false
                 digits.add(label)
                 slot(key, plan.left(col) - startX, 0, d, d)
             }
@@ -240,7 +241,8 @@ internal class PinPanelFit {
                 if (cell in numbers) continue
                 if (i != 3 || cell !== erase && cell !== enter && cell !== enterLabel) return false
                 // Move the real actions. Preserve both Samsung confirmation variants.
-                slot(cell, plan.left(if (cell === erase) 2 else 0) - startX, 0, d, d)
+                val rtl = ios && panel.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                slot(cell, plan.left(if ((cell === erase) != rtl) 2 else 0) - startX, 0, d, d)
             }
         }
         if (digits.size != 10) return false

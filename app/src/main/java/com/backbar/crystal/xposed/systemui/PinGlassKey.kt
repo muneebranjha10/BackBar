@@ -17,7 +17,8 @@ import kotlin.math.roundToInt
 /** Entire number-key material. Draw behind the system's digit, with no
  * second stock disk, duplicated ripple, touch handler or input overlay. */
 internal class PinGlassKey(
-    private val owner: View, private val optics: LockGlass, private val deleting: Boolean
+    private val owner: View, private val optics: LockGlass, private val deleting: Boolean,
+    private val ios: Boolean = false
 ) : Drawable() {
     private val sweep = Matrix()
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -52,6 +53,21 @@ internal class PinGlassKey(
         if (radius <= 0f) return
         val x = bounds.exactCenterX()
         val y = bounds.exactCenterY()
+        if (ios) {
+            rim.strokeWidth = (d * .0145f).coerceAtLeast(1f)
+            body.shader = RadialGradient(x, y, radius,
+                intArrayOf(0x0CFFFFFF, 0x10FFFFFF, 0x17FFFFFF, 0x30FFFFFF),
+                floatArrayOf(0f, .72f, .93f, 1f), Shader.TileMode.CLAMP)
+            rim.shader = LinearGradient(x, y-radius, x+radius*.12f, y+radius,
+                intArrayOf(0xCAFFFFFF.toInt(), 0x75FFFFFF, 0x2DFFFFFF, 0x10FFFFFF, 0x14000000),
+                floatArrayOf(0f, .19f, .46f, .7f, 1f), Shader.TileMode.CLAMP)
+            sheen.shader = LinearGradient(x, y-radius, x, y+radius,
+                intArrayOf(0x23FFFFFF, 0x02FFFFFF, 0x00000000, 0x17000000),
+                floatArrayOf(0f, .22f, .56f, 1f), Shader.TileMode.CLAMP)
+            light.shader = RadialGradient(x - radius*.21f, y - radius*.32f, radius*1.35f,
+                intArrayOf(0x58FFFFFF, 0x26FFFFFF, 0x09FFFFFF), null, Shader.TileMode.CLAMP)
+            return
+        }
         body.shader = RadialGradient(x, y, radius,
             intArrayOf(0x21FFFFFF, 0x25FFFFFF, 0x2DFFFFFF, 0x36FFFFFF),
             floatArrayOf(0f, .58f, .91f, 1f), Shader.TileMode.CLAMP)
@@ -79,7 +95,7 @@ internal class PinGlassKey(
         val cx = bounds.exactCenterX()
         val cy = bounds.exactCenterY()
         if (!deleting) {
-            optics.key(canvas, owner, cx, cy, radius, glow)
+            optics.key(canvas, owner, cx, cy, radius, glow, ios)
             body.alpha = opacity
             canvas.drawCircle(cx, cy, radius, body)
             sweep.setTranslate(glow * radius * .68f, -glow * radius * .2f)

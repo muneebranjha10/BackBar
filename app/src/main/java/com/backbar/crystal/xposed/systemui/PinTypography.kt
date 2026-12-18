@@ -10,22 +10,23 @@ import android.widget.TextView
 import com.backbar.crystal.xposed.hook.HookEnv
 import java.nio.ByteBuffer
 
-/** The same DM Sans Regular asset and stroke proportions as the motion preview. */
+/** Cache the bundled faces independently across design changes. */
 internal object PinTypography {
     private const val ASSET = "liquidbar/DMSans_400Regular.ttf"
-    private var loaded: Typeface? = null
+    private val loaded = mutableMapOf<String, Typeface>()
 
-    fun load(context: Context): Typeface? {
-        loaded?.let { return it }
+    fun load(context: Context, ios: Boolean = false): Typeface? {
+        val asset = if (ios) "eclipse/inter.ttf" else ASSET
+        loaded[asset]?.let { return it }
         val direct = runCatching {
             val pkg = HookEnv.module.moduleApplicationInfo.packageName
             val resources = context.createPackageContext(pkg, 0).assets
-            Typeface.createFromAsset(resources, ASSET)
+            Typeface.createFromAsset(resources, asset)
         }.getOrNull()
         // A host can lack package visibility while the module's own class
         // loader still exposes its packaged assets.
         val face = direct ?: runCatching {
-            val bytes = PinTypography::class.java.getResourceAsStream("/assets/$ASSET")
+            val bytes = PinTypography::class.java.getResourceAsStream("/assets/$asset")
                 ?.use { it.readBytes() } ?: return@runCatching null
             val buffer = ByteBuffer.allocateDirect(bytes.size)
             buffer.put(bytes)
@@ -34,7 +35,7 @@ internal object PinTypography {
             Typeface.CustomFallbackBuilder(FontFamily.Builder(font).build())
                 .setSystemFallback("sans-serif").build()
         }.getOrNull()
-        loaded = face
+        if (face != null) loaded[asset] = face
         return face
     }
 }

@@ -147,6 +147,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FACE_UNLOCK_MOTION), enabled,
                 { viewModel.onToggle(GlassToggle.FACE_UNLOCK_MOTION, it) })
         }
+        val iosPin = state.settings.level(GlassLevel.PIN_DESIGN) == 1f
         item(key = "pin_key_motion") {
             val summary = when {
                 !enabled -> "Enable LiquidBar first"
@@ -154,18 +155,33 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 status.pinHooks == 0 -> "No compatible keypad hooks. See Diagnostics."
                 status.pinHooks == null -> "Waiting for the keypad report"
                 !android.animation.ValueAnimator.areAnimatorsEnabled() -> "System animations are turned off"
-                !state.settings.isOn(GlassToggle.PIN_KEY_MOTION) -> "DM Sans digits and glass circles. Delete moves right and OK moves left. Portrait phones only."
+                !state.settings.isOn(GlassToggle.PIN_KEY_MOTION) -> "Choose ColorOS or iOS Liquid Glass for your portrait PIN screen."
                 !status.pinMotionEnabled -> "Waiting for System UI to apply the setting. Check Diagnostics if it stays here."
                 status.pinLayout == "label_fallback" -> "Samsung keypad restored because a number could not be drawn."
                 status.pinLayout == "unavailable" -> "Samsung layout kept. This screen couldn’t fit the reference layout."
                 status.pinLayout == "font_fallback" -> "Glass layout active · System font in use"
                 status.pinLayout == "adjusted" -> "Layout adjusted to leave room for system controls"
-                status.pinLayout == "reference" && status.pinKeypadDrawn -> "Glass layout active · DM Sans · Delete on the right"
+                status.pinLayout == "reference" && status.pinKeypadDrawn -> if (iosPin) "iOS Liquid Glass · Inter" else "ColorOS · DM Sans · Delete on the right"
                 else -> "Open the phone’s PIN screen once, then return here to check the effect"
             }
             RootedMenuRow("Liquid PIN layout", summary, R.drawable.ic_section_lockscreen,
                 state.settings.isOn(GlassToggle.PIN_KEY_MOTION), enabled,
                 { viewModel.onToggle(GlassToggle.PIN_KEY_MOTION, it) }, onOpenStatus)
+        }
+        if (state.settings.isOn(GlassToggle.PIN_KEY_MOTION)) item(key = "pin_design") {
+            GlassContainer(Panel, Modifier.fillMaxWidth(), exportForControls = false) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("PIN design", fontWeight = FontWeight.Medium, color = Color.White, fontSize = 16.sp)
+                    Spacer(Modifier.height(12.dp))
+                    PinDesignChooser(iosPin, enabled) {
+                        viewModel.onLevelChange(GlassLevel.PIN_DESIGN, if (it) 1f else 0f)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(if (iosPin) "Refracted wallpaper, letter groups and a spring opening."
+                        else "DM Sans numbers, floating keys and falling dots.",
+                        color = Silver, fontSize = 13.sp)
+                }
+            }
         }
         item(key = "home_cover_glass") {
             RootedMenuRow("Liquid Glass slide", "Home screen · Coming soon in the next update",

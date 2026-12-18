@@ -14,9 +14,13 @@ import android.widget.TextView
  * Never derive a digit from position or inspect the entry indicator.
  */
 internal class PinDigits private constructor(
-    private val number: TextView, private val letters: TextView?, private val pixels: Float, face: Typeface
+    private val number: TextView, private val letters: TextView?, private val pixels: Float, face: Typeface,
+    private val ios: Boolean
 ) {
-    private val typography = PinTypeStyle(number, face, pixels, pixels * (1.2f / 88f))
+    private val typography = PinTypeStyle(number, face, pixels, if (ios) 0f else pixels * (1.2f / 88f))
+    // A decorative legend on the existing number button. Only consult the
+    // permanent numeral label, never the entry field or the pressed sequence.
+    private val legend = if (ios) PinLegend(face) else null
     private val gravity = number.gravity
     private val padding = number.includeFontPadding
     private val inset = Rect(number.paddingLeft, number.paddingTop, number.paddingRight, number.paddingBottom)
@@ -38,6 +42,7 @@ internal class PinDigits private constructor(
         if (!active) {
             active = true
             typography.apply()
+            if (legend != null) key.overlay.add(legend)
             number.includeFontPadding = false
             number.setPadding(0, 0, 0, 0)
             number.gravity = Gravity.CENTER
@@ -56,6 +61,9 @@ internal class PinDigits private constructor(
         if (target <= 0) return false
         val exact = View.MeasureSpec.makeMeasureSpec(target, View.MeasureSpec.EXACTLY)
         number.measure(exact, exact)
+        if (legend != null) {
+            legend.update(number.text, key.width, key.height)
+        }
         pinnedLayout(key)
         if (!readable()) return false
         // Never remove the second line before the primary label is ready.
@@ -71,12 +79,13 @@ internal class PinDigits private constructor(
             number.layout(left, middle, left + target, middle + target)
         val offset = if (number.baseline < 0 || glyph.isEmpty) 0 else
             (target / 2 - number.baseline - glyph.centerY()).coerceIn(-target/10, target/10)
-        val top = middle + offset
+        val top = middle + offset - if (legend?.hasGroup == true) (key.height * .10f).toInt() else 0
         if (number.top != top || number.left != left)
             number.layout(left, top, left + target, top + target)
     }
 
     fun readable(): Boolean {
+        if (legend != null && !legend.matches(number.text)) return false
         val lines = number.layout ?: return false
         if (!number.isShown || number.alpha < .99f || number.transitionAlpha <= 0f ||
             number.currentTextColor != Color.WHITE || number.paint.shader != null || number.width != target ||
@@ -88,6 +97,7 @@ internal class PinDigits private constructor(
         if (!active) return
         active = false
         if (letters != null && lettersAlpha != null && letters.alpha == 0f) letters.alpha = lettersAlpha
+        if (legend != null) (number.parent as? View)?.overlay?.remove(legend)
         typography.restore()
         if (number.gravity == Gravity.CENTER) number.gravity = gravity
         number.includeFontPadding = padding
@@ -100,13 +110,13 @@ internal class PinDigits private constructor(
     }
 
     companion object {
-        fun find(key: ViewGroup, digitId: Int, lettersId: Int, pixels: Float, face: Typeface): PinDigits? {
+        fun find(key: ViewGroup, digitId: Int, lettersId: Int, pixels: Float, face: Typeface, ios: Boolean = false): PinDigits? {
             if (digitId == 0) return null
             val number = key.findViewById<View>(digitId) as? TextView ?: return null
             if (number.parent !== key || number.visibility != View.VISIBLE) return null
             val letters = if (lettersId != 0) key.findViewById<View>(lettersId) as? TextView else null
             if (letters != null && (letters.parent !== key || letters === number)) return null
-            return PinDigits(number, letters, pixels, face)
+            return PinDigits(number, letters, pixels, face, ios)
         }
     }
 }

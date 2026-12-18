@@ -21,17 +21,20 @@ internal class LockGlass {
     private var texture: BitmapShader? = null
     private val transform = Matrix()
     private val surface = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var lens: android.graphics.RuntimeShader? = null
+    private var lensFailed = false
     private var unavailable = false
     private var noTexture = false
 
     fun release() {
+        lens = null
         texture = null
         source = null
         surface.shader = null
     }
 
     /** The material stays behind the number. Only the wallpaper supplies pixels. */
-    fun key(canvas: Canvas, key: View, cx: Float, cy: Float, r: Float, light: Float) {
+    fun key(canvas: Canvas, key: View, cx: Float, cy: Float, r: Float, light: Float, ios: Boolean = false) {
         if (unavailable || !canvas.isHardwareAccelerated || r <= 0f) return
         val save = canvas.save()
         try {
@@ -46,7 +49,9 @@ internal class LockGlass {
             shape.addCircle(r, r, r, Path.Direction.CW)
             // A single circular mask prevents the square lens corners and
             // an extra inner ring from showing through on high contrast photos.
-            transmit(canvas, shape, frame, x, y, size, size, CrystalLight.KEY * (1f - .4f * light))
+            transmit(canvas, shape, frame, x, y, size, size,
+                if (ios) .83f else CrystalLight.KEY * (1f - .4f * light),
+                if (ios) key.resources.displayMetrics.density else 0f, light)
         } catch (_: Throwable) {
             unavailable = true
             release()
@@ -56,7 +61,8 @@ internal class LockGlass {
     }
 
     fun transmit(canvas: Canvas, path: Path, frame: BackdropFrame, x: Float, y: Float,
-             width: Float, height: Float, opacity: Float) {
+             width: Float, height: Float, opacity: Float,
+             density: Float = 0f, press: Float = 0f) {
         if (noTexture || !canvas.isHardwareAccelerated || !inside(frame, x, y, width, height)) return
         try {
             val image = texture?.takeIf { source === frame.bitmap } ?: BitmapShader(
@@ -69,8 +75,24 @@ internal class LockGlass {
                 frame.screenRect.height().toFloat() / frame.bitmap.height)
             transform.postTranslate(frame.screenRect.left - x, frame.screenRect.top - y)
             image.setLocalMatrix(transform)
+            if (density > 0f && !lensFailed) {
+                try {
+                    val shader = lens ?: IosPinLens.make().also { lens = it }
+                    shader.setInputShader("content", image)
+                    shader.setFloatUniform("radius", width * .5f)
+                    shader.setFloatUniform("density", density)
+                    shader.setFloatUniform("press", press)
+                    surface.shader = shader
+                    surface.alpha = (opacity * 255f).toInt().coerceIn(0, 255)
+                    canvas.drawPath(path, surface)
+                    return
+                } catch (_: Throwable) {
+                    lensFailed = true
+                    lens = null
+                }
+            }
             surface.shader = image
-            surface.alpha = (255f * opacity).toInt().coerceIn(0, 255)
+            surface.alpha = (255f * (if (density > 0f) .3f else opacity)).toInt().coerceIn(0, 255)
             canvas.drawPath(path, surface)
         } catch (_: Throwable) {
             noTexture = true

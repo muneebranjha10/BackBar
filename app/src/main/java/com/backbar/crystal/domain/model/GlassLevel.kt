@@ -58,5 +58,6 @@ enum class GlassLevel(val min: Float = 0f, val max: Float = 100f, val unit: Leve
     COVER_CLOCK_STYLE(max = 6f),
     COVER_CLOCK_SIZE(min = 8f, max = 38f),
     COVER_CLOCK_POSITION(min = 8f, max = 65f),
-    COVER_CLOCK_COLOR(max = 360f)
+    COVER_CLOCK_COLOR(max = 360f),
+    PIN_DESIGN(max = 1f)
 }

@@ -175,8 +175,8 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         main.post {
             safe {
                 HookReporter.pinSetting(GlassConfig.enabled && GlassConfig.pinKeyMotion)
-                if (!enabled()) stop()
-                else known.keys.firstOrNull { visible(it) }?.let { observe(it, false) }
+                if (!enabled() || session?.ios != GlassConfig.iosPin) stop()
+                if (enabled()) known.keys.firstOrNull { visible(it) }?.let { observe(it, false) }
             }
         }
     }
@@ -193,7 +193,8 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         private val tree = root.viewTreeObserver
         private val keys = ArrayList<Key>(10)
         private val optics = LockGlass()
-        private val fit = PinPanelFit()
+        val ios = GlassConfig.iosPin
+        private val fit = PinPanelFit(ios)
         private val drop = PinDrop(root)
         private var delete: Key? = null
         private val boxId = PinPanelFit.systemId(root, "password_entry_box")
@@ -208,6 +209,8 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         fun showDrop() {
             if (!enabled() || !visible(root) || root.javaClass.name != SAMSUNG_PANEL ||
                 keys.size != 10 || boxId == 0 || accessibility?.isTouchExplorationEnabled == true) return
+            // iOS uses the platform error shake, without ColorOS particles.
+            if (ios) return
             val box = root.findViewById<View>(boxId) as? ViewGroup ?: return
             val first = keys.minByOrNull { it.top }?.view ?: return
             val xy = IntArray(2)
@@ -281,8 +284,16 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             val button = lines.last().findViewById<View>(deleteId) ?: return false
             if (button.javaClass.name != KG + "NumPadButton" || button.parent !== lines.last()) return false
             if (!fit.fit(root, grid, lines)) return false
-            delete = Key(button, keys.last().top, optics, drop, deleting = true)
-            for (key in keys) key.topRow = key.view.parent === lines.first()
+            delete = Key(button, keys.last().top, optics, drop, ios, deleting = true)
+            for (key in keys) {
+                val row = lines.indexOfFirst { key.view.parent === it }
+                key.topRow = row == 0
+                key.row = row
+                // Follow actual on-screen order, including right-to-left layouts.
+                key.column = if (row == 3) 1 else keys.count {
+                    it.view.parent === key.view.parent && it.view.left < key.view.left
+                }
+            }
             lines.forEach(::allowOverflow)
             allowOverflow(grid)
             (grid.parent as? LinearLayout)?.let(::allowOverflow)
@@ -309,7 +320,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 // The normal and themed keys use the same Samsung key view.
                 // Require real measured controls before assigning the new layout.
                 if (v.width > 0 && v.height > 0) {
-                    keys.add(Key(v, top, optics, drop))
+                    keys.add(Key(v, top, optics, drop, ios))
                 }
             } else if (v is ViewGroup) {
                 for (i in 0 until v.childCount) {
@@ -336,6 +347,8 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     // Our own cleanup may request layout, so the retry budget
                     // bounds even a continuously incompatible OEM variant.
                     layoutChanged = false
+                    // A delayed first measurement must still play the entrance.
+                    val firstFit = waitingForLayout
                     resetKeys()
                     lastWidth = root.width
                     lastHeight = root.height
@@ -366,6 +379,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     }
                     layoutChanged = false
                     retry.reset()
+                    if (firstFit) enter = true
                     HookReporter.pinLayout(when {
                         !fit.previewTypeface -> "font_fallback"
                         fit.adjusted -> "adjusted"
@@ -400,7 +414,9 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
     }
 
     private class Key(val view: View, val top: Int, val optics: LockGlass, private val drop: PinDrop,
-                      val deleting: Boolean = false) {
+                      val ios: Boolean, val deleting: Boolean = false) {
+        var row = 3
+        var column = 1
         var topRow = false
         private var pose = PinKeyFrames.rest
         private var pressed = false
@@ -420,7 +436,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 // Samsung changed style. Retire only our own visual state.
                 clear()
             }
-            val glass = material ?: PinGlassKey(view, optics, deleting).also {
+            val glass = material ?: PinGlassKey(view, optics, deleting, ios).also {
                 material = it
                 original = view.background
                 if (deleting) view.overlay.add(it) else view.background = it
@@ -436,12 +452,18 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             val arriving = phase == PinKeyFrames.Phase.ARRIVE
             val from = pose
             val length = when {
+                ios && arriving -> IosPin.OPEN
+                ios && down -> IosPin.DOWN
+                ios -> IosPin.UP
                 arriving -> PinKeyFrames.ARRIVE_MS
                 down && !deleting -> PinKeyFrames.HOLD_MS
                 down -> PinKeyFrames.PRESS_MS
                 else -> PinKeyFrames.RELEASE_MS
             }
-            fun sample(t: Float) = if (arriving) PinKeyFrames.entrance(t, nativeArrival)
+            val growth = (4f * view.resources.displayMetrics.density / view.height).coerceIn(.04f, .09f)
+            fun sample(t: Float) = if (ios && arriving) IosPin.entrance(row, column, t)
+                else if (ios) IosPin.contact(from, down, t, growth)
+                else if (arriving) PinKeyFrames.entrance(t, nativeArrival)
                 else if (down && !deleting) PinKeyFrames.sustain(from, t, false, topRow)
                 else if (down) PinKeyFrames.contact(from, true, t, true)
                 else PinReference.release(from, t, deleting)
@@ -465,7 +487,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 override fun applyTransformation(time: Float, transform: Transformation) {
                     if (motion !== this) return
                     val frame = sample(time)
-                    transform.matrix.setScale(frame.scale, frame.scale, view.width * .5f, view.height * .5f)
+                    transform.matrix.setScale(frame.scale + frame.stretch, frame.scale - frame.stretch, view.width * .5f, view.height * .5f)
                     val diameter = minOf(view.width, view.height)
                     transform.matrix.postTranslate(frame.lateral * diameter, frame.shift * diameter)
                     transform.alpha = frame.alpha
