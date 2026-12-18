@@ -210,8 +210,15 @@ half4 main(float2 p) {
 
     // NavigationGlassGeometry.Clear, in points converted to device pixels.
     float shift = nativeGlassDisplacement(sd, 1.0 / (18.0 * dp), -32.5 * dp);
-    float2 ray = p + normal * shift;
+    // Expand the optical footprint along with the spring. Keep the
+    // center aligned and pull detail inward most strongly at the rim.
+    float contact = smoothstep(0.0, 1.0, press);
+    float edgeWeight = smoothstep(.40, 1.0, len / extent);
+    float2 ray = p + normal * shift * (1.0 + .12 * contact)
+        - v * (.115 * contact * (1.0 - edgeWeight));
     float opacity = nativeAtlasBlurOpacity(sd + shift, dp, float3(-extent / dp, 1.0, .5));
+    // A soft edge during compression, with the digit drawn separately.
+    opacity *= 1.0 + contact * (.20 + .58 * edgeWeight);
     float3 sampled = float3(glassBlur(ray, .75 * dp * opacity).rgb);
     float3 face = clearFace(sampled);
     float4 completed = float4(face, 1.0);

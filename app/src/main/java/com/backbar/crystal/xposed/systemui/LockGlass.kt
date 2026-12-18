@@ -8,6 +8,9 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
 import android.view.View
+import android.app.ActivityManager
+import com.backbar.crystal.xposed.hook.call
+import com.backbar.crystal.xposed.hook.callStatic
 import com.backbar.crystal.xposed.glass.BackdropFrame
 
 /**
@@ -48,19 +51,25 @@ internal class LockGlass {
         if (android.os.SystemClock.uptimeMillis() < textureRetryAt || r <= 0f) return
         val save = canvas.save()
         try {
-            val frame = IosNotificationCards.lockFrame(key) ?: return
+            val tracked = IosNotificationCards.lockFrame(key) ?: return
             key.getLocationOnScreen(location)
             val x = location[0] + cx - r
             val y = location[1] + cy - r
             val size = 2f * r
-            if (!inside(frame, x, y, size, size)) return
+            // A cropped engine frame may cover the clock but miss lower keys.
+            val frame = if (inside(tracked, x, y, size, size)) tracked else {
+                if (!ios) return
+                val user = key.context.call("getUserId") as? Int ?: return
+                if (user < 0 || ActivityManager::class.java.callStatic("getCurrentUser") != user) return
+                LockGlassAsset.frame(key.rootView,user)?.takeIf { inside(it,x,y,size,size) } ?: return
+            }
             canvas.translate(cx - r, cy - r)
             shape.rewind()
             shape.addCircle(r, r, r, Path.Direction.CW)
             // A single circular mask prevents the square lens corners and
             // an extra inner ring from showing through on high contrast photos.
             transmit(canvas, shape, frame, x, y, size, size,
-                if (ios) .93f else .72f,
+                if (ios) .98f else .72f,
                 key.resources.displayMetrics.density, if (ios) light else light*.72f)
         } catch (_: Throwable) {
             release()

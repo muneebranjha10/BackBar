@@ -288,6 +288,12 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                                 (child is android.widget.TextView || child is android.widget.ImageView)
                         }
                 })
+            if (ok && ios) {
+                // A stock Samsung row can clip the 20% spring expansion.
+                keys.mapNotNull { it.view.parent as? ViewGroup }.distinct()
+                    .filter { it !== root && it.parent is ViewGroup }
+                    .forEach(::allowOverflow)
+            }
             if (!ok) {
                 keys.clear()
                 waitingForLayout = true
@@ -349,12 +355,28 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             return true
         }
 
+        // First draw can precede wallpaper readiness. Retry the whole pad
+        // together, with a bounded lifetime even on a protected background.
+        private var retryIndex = 0
+        private val delays = longArrayOf(180L, 750L, 1600L)
+        private val retryGlass = object : Runnable {
+            override fun run() {
+                if (session !== this@Session || !enabled() || !visible(root)) return
+                if (keys.size == 10 && keys.all { it.hasLens() }) return
+                keys.forEach { it.view.invalidate() }
+                retryIndex++
+                if (retryIndex < delays.size) root.postDelayed(this, delays[retryIndex])
+            }
+        }
+
         fun attach() {
+            if (ios) root.postDelayed(retryGlass, delays[0])
             tree.addOnPreDrawListener(this)
             root.postInvalidateOnAnimation()
         }
 
         fun detach() {
+            root.removeCallbacks(retryGlass)
             try {
                 if (tree.isAlive) tree.removeOnPreDrawListener(this)
             } finally {
@@ -475,6 +497,8 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         private var recoil: Drawable? = null
         private var motion: Animation? = null
         private var lightAnimation: ValueAnimator? = null
+
+        fun hasLens() = material?.hasLens == true
 
         fun render(entering: Boolean, nativeArrival: Boolean, nativePad: Boolean = false) {
             if (!view.isAttachedToWindow || !view.isShown ||

@@ -131,7 +131,13 @@ internal object LockGlassAsset {
             val largest = maxOf(options.outWidth, options.outHeight)
             if (minOf(options.outWidth, options.outHeight) <= 0 || largest > 65536) return@use null
             options.inSampleSize = 1
-            while (largest > 1024 * options.inSampleSize) options.inSampleSize *= 2
+            // Preserve leaf-sized detail for refraction on tall phone displays.
+            // Cap the shared ARGB texture at roughly 12 MiB.
+            val pixels = options.outWidth.toLong() * options.outHeight
+            while (largest > 3072 * options.inSampleSize ||
+                pixels > 3_145_728L * options.inSampleSize * options.inSampleSize) {
+                options.inSampleSize *= 2
+            }
             options.inJustDecodeBounds = false
             BitmapFactory.decodeFileDescriptor(file.fileDescriptor, null, options)
         }

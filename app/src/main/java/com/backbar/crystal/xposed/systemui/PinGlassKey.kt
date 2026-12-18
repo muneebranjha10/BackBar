@@ -22,6 +22,7 @@ internal class PinGlassKey(
 ) : Drawable() {
     private val sweep = Matrix()
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val reflection = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pool = Paint(Paint.ANTI_ALIAS_FLAG)
     private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
     private val contrast = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -36,6 +37,7 @@ internal class PinGlassKey(
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private var glow = 0f
     private var opacity = 255
+    val hasLens get() = reported == "glasmio" || reported == "canvas"
     private var reported = ""
     private var radius = 0f
     private var flash = false
@@ -78,7 +80,10 @@ internal class PinGlassKey(
             else intArrayOf(0x5cffffff,0x15101a2a,0x36050b18,0x40f0e2ff),
             floatArrayOf(0f,.30f,.73f,1f), Shader.TileMode.CLAMP)
         if (ios) {
-            rim.strokeWidth = (d * .0145f).coerceAtLeast(1f)
+            reflection.shader = LinearGradient(x-radius,y-radius*.65f,x+radius,y+radius*.65f,
+                intArrayOf(0x00FFFFFF,0x04FFFFFF,0x61E5F8FF,0x0CFFFFFF,0x00122233,0x45CDEAFF),
+                floatArrayOf(0f,.19f,.32f,.41f,.68f,1f), Shader.TileMode.CLAMP)
+            rim.strokeWidth = (d * .0105f).coerceAtLeast(1f)
             body.shader = RadialGradient(x, y, radius,
                 intArrayOf(0x0CFFFFFF, 0x10FFFFFF, 0x17FFFFFF, 0x30FFFFFF),
                 floatArrayOf(0f, .72f, .93f, 1f), Shader.TileMode.CLAMP)
@@ -121,6 +126,18 @@ internal class PinGlassKey(
         if (!deleting) {
             optics.key(canvas, owner, cx, cy, radius, glow, ios)
             val lens = optics.lensDrawn
+            // The Clear shader already draws its face, shadow and rim.
+            // Reserve the heavier painted layers for compatibility mode.
+            if (ios && lens && !darkInk) {
+                reportDrawn()
+                return
+            }
+            if (ios && !lens) {
+                sweep.setTranslate(glow*radius*.68f,-glow*radius*.12f)
+                reflection.shader?.setLocalMatrix(sweep)
+                reflection.alpha = (opacity*(.56f+.44f*glow)).roundToInt()
+                canvas.drawCircle(cx,cy,radius,reflection)
+            }
             // Maintain a curved, moving reflection even on a flat wallpaper
             // or when the lock wallpaper is protected. No synthetic image.
             sweep.setTranslate(glow*radius*.36f,glow*radius*.16f)

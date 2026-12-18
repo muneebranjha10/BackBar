@@ -69,6 +69,23 @@ internal fun PinDesignChooser(ios: Boolean, enabled: Boolean, select: (Boolean) 
                         else -> PinReference.release(PinKeyFrames.rest, (ms - 800f) / PinKeyFrames.RELEASE_MS, false)
                     }
                     val r = minOf(size.width * .32f, 30.dp.toPx())
+                    // Keep the sample behind the lens fixed as the button grows.
+                    val backdrop = if (glass) LinearGradient(0f,0f,size.width,size.height,
+                        intArrayOf(0xFF0C2121.toInt(),0xFF364D23.toInt(),0xFF112819.toInt(),
+                            0xFF789343.toInt(),0xFF152A1B.toInt(),0xFF285857.toInt(),0xFF142125.toInt()),
+                        floatArrayOf(0f,.26f,.39f,.48f,.55f,.69f,1f), Shader.TileMode.CLAMP) else null
+                    if (backdrop != null) {
+                        paint.style = Paint.Style.FILL
+                        paint.alpha = 255
+                        paint.shader = backdrop
+                        canvas.drawRect(0f,0f,size.width,size.height,paint)
+                        paint.shader = null
+                        val matrix = android.graphics.Matrix()
+                        matrix.setTranslate(-size.width*.5f,-size.height*.5f-pose.shift*r*2f)
+                        matrix.postScale(1f/pose.scale,1f/pose.scale)
+                        matrix.postTranslate(r,r)
+                        backdrop.setLocalMatrix(matrix)
+                    }
                     val save = canvas.save()
                     canvas.translate(size.width / 2f, size.height / 2f + pose.shift * r * 2f)
                     canvas.scale(pose.scale + pose.stretch, pose.scale - pose.stretch)
@@ -79,12 +96,12 @@ internal fun PinDesignChooser(ios: Boolean, enabled: Boolean, select: (Boolean) 
                         null, Shader.TileMode.CLAMP)
                     paint.style = Paint.Style.FILL
                     paint.shader = if (shader != null && canvas.isHardwareAccelerated) {
-                        shader.setInputShader("content", gradient)
+                        shader.setInputShader("content", backdrop ?: gradient)
                         shader.setFloatUniform("radius", r)
                         shader.setFloatUniform("density", density)
                         shader.setFloatUniform("press", pose.light)
                         shader
-                    } else gradient
+                    } else backdrop ?: gradient
                     paint.alpha = (255f * pose.alpha).toInt()
                     canvas.drawCircle(r, r, r, paint)
                     paint.shader = null
