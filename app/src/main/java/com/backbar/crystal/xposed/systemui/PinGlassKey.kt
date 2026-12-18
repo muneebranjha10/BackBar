@@ -94,20 +94,23 @@ internal class PinGlassKey(
         if (radius < 1f || opacity <= 0 || deleting && glow <= 0f) return
         val cx = bounds.exactCenterX()
         val cy = bounds.exactCenterY()
-        var refracted = false
         if (!deleting) {
             optics.key(canvas, owner, cx, cy, radius, glow, ios)
-            refracted = ios && optics.lensDrawn
-            body.alpha = if (refracted) opacity / 4 else opacity
+            // Glasmio already completes the edge, tint and both press layers.
+            if (ios && optics.lensDrawn) {
+                reportDrawn()
+                return
+            }
+            body.alpha = opacity
             canvas.drawCircle(cx, cy, radius, body)
             sweep.setTranslate(glow * radius * .68f, -glow * radius * .2f)
             sheen.shader?.setLocalMatrix(sweep)
-            sheen.alpha = if (refracted) opacity / 2 else opacity
+            sheen.alpha = opacity
             canvas.drawCircle(cx, cy, radius, sheen)
         }
         // The iOS shader supplies its own exposure. Keep the painted
         // highlight for the permission-limited wallpaper fallback.
-        if (glow > 0f && !refracted) {
+        if (glow > 0f) {
             light.alpha = (opacity * glow * (if (deleting) .68f else 1f)).roundToInt()
             canvas.drawCircle(cx, cy, radius, light)
         }
@@ -115,6 +118,10 @@ internal class PinGlassKey(
         rim.shader?.setLocalMatrix(sweep)
         rim.alpha = if (deleting) (opacity * glow).roundToInt() else opacity
         canvas.drawCircle(cx, cy, radius - rim.strokeWidth*.5f, rim)
+        reportDrawn()
+    }
+
+    private fun reportDrawn() {
         if (!reported && !deleting) {
             reported = true
             HookReporter.pinSurfaceDrawn()

@@ -45,6 +45,8 @@ fun AboutScreen(onBack: () -> Unit) {
                     Text("Credits", color = Accent, style = MaterialTheme.typography.titleMedium)
                     Text("Face ID source code by Orvex", color = OnInk,
                         style = MaterialTheme.typography.bodyLarge)
+                    Text("PIN glass adapted from Glasmio 0.1.7 by NEORUAA", color = OnInk,
+                        style = MaterialTheme.typography.bodyLarge)
                     Text("iOS unlock animation by Alireza", color = OnInk,
                         style = MaterialTheme.typography.bodyLarge)
                 }

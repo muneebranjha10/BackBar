@@ -89,15 +89,17 @@ internal fun PinDesignChooser(ios: Boolean, enabled: Boolean, select: (Boolean) 
                     canvas.drawCircle(r, r, r, paint)
                     paint.shader = null
                     paint.color = android.graphics.Color.WHITE
-                    paint.alpha = ((if (glass) 4f else 42f + 150f * pose.light) * pose.alpha).toInt()
-                    canvas.drawCircle(r, r, r, paint)
-                    paint.style = Paint.Style.STROKE
-                    paint.strokeWidth = r * .032f
-                    paint.shader = LinearGradient(r, 0f, r, 2f*r, 0xD9FFFFFF.toInt(),
-                        if (glass) 0x09FFFFFF else 0x77FFFFFF, Shader.TileMode.CLAMP)
-                    paint.alpha = (255f * pose.alpha).toInt()
-                    canvas.drawCircle(r, r, r, paint)
-                    paint.shader = null
+                    if (shader == null || !canvas.isHardwareAccelerated) {
+                        paint.alpha = ((if (glass) 4f else 42f + 150f * pose.light) * pose.alpha).toInt()
+                        canvas.drawCircle(r, r, r, paint)
+                        paint.style = Paint.Style.STROKE
+                        paint.strokeWidth = r * .032f
+                        paint.shader = LinearGradient(r, 0f, r, 2f*r, 0xD9FFFFFF.toInt(),
+                            if (glass) 0x09FFFFFF else 0x77FFFFFF, Shader.TileMode.CLAMP)
+                        paint.alpha = (255f * pose.alpha).toInt()
+                        canvas.drawCircle(r, r, r, paint)
+                        paint.shader = null
+                    }
                     paint.typeface = face
                     paint.style = Paint.Style.FILL
                     paint.textAlign = Paint.Align.CENTER

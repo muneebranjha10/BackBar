@@ -1,0 +1,12 @@
+Glasmio 0.1.7 | https://github.com/NEORUAA/Glasmio
+Copyright 2026 NEORUAA. Licensed under Apache License 2.0 (glasmio-apache.txt).
+Glasmio was extracted from the reusable UI implementation in MeiloX.
+
+LiquidBar adapts the Clear material in IosPinLens.kt from NavigationGlassGeometry,
+NavigationGlassFilter, NavigationMaterialRenderer, NativeGlassMipPyramid,
+NativeGlassCompletion, NativeGlassRefraction, NativeGlassEdges, HighlightStyle,
+NativeVibrantColorMatrix and PressHighlightRenderer. It uses a circular field, a
+single wallpaper sampling pass and a centered press effect for Android Canvas.
+
+Portions of Glasmio's rendering infrastructure are adapted from AndroidLiquidGlass
+2.0.1, Copyright 2025 Kyant and contributors, Apache License 2.0.

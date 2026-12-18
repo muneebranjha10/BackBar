@@ -177,7 +177,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                         viewModel.onLevelChange(GlassLevel.PIN_DESIGN, if (it) 1f else 0f)
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text(if (iosPin) "Refracted wallpaper, letter groups and a spring opening."
+                    Text(if (iosPin) "Glasmio Clear glass with wallpaper refraction and a spring opening."
                         else "DM Sans numbers, floating keys and falling dots.",
                         color = Silver, fontSize = 13.sp)
                 }

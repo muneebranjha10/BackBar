@@ -53,7 +53,7 @@ internal class LockGlass {
             // A single circular mask prevents the square lens corners and
             // an extra inner ring from showing through on high contrast photos.
             transmit(canvas, shape, frame, x, y, size, size,
-                if (ios) .96f else CrystalLight.KEY * (1f - .4f * light),
+                if (ios) 1f else CrystalLight.KEY * (1f - .4f * light),
                 if (ios) key.resources.displayMetrics.density else 0f, light)
         } catch (_: Throwable) {
             unavailable = true
