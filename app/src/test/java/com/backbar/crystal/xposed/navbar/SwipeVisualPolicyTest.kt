@@ -34,4 +34,7 @@ class SwipeVisualPolicyTest {
         assertTrue(SwipeVisualPolicy.acceptEvent(10L,"shade",10L,"panel",false))
         assertFalse(SwipeVisualPolicy.acceptEvent(10L,"shade",9L,"shade",false))
     }
+    @Test fun blurIsLighterThanClearGlass() {
+        assertTrue(SwipeVisualPolicy.pillTint(2,true) > SwipeVisualPolicy.pillTint(3,true))
+    }
 }

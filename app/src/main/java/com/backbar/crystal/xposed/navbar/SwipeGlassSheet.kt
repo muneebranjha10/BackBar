@@ -93,7 +93,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         prewarm(v)
         // Use the very same static frame and retry schedule as the keypad.
         // Each consumer maps the bitmap into its current root after rotation.
-        val next = IosNotificationCards.trackedFrame(v,user) ?: LockGlassAsset.frame(v,user)
+        val next = LockGlassAsset.resolve(v,user,IosNotificationCards.trackedFrame(v,user))
         if (next?.bitmap !== frame?.bitmap || next?.screenRect != frame?.screenRect) {
             frame = next
             onPillTextureChanged?.invoke()
@@ -367,7 +367,9 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 val lens = pillLens ?: BackdropV2Lens().also { pillLens = it }
                 lens.draw(canvas, pillPath, f, sampleX, sampleY, w, h, pillRadii,
                     h * .5f, minOf(h * .46f, 6f * density),
-                    fast = fast, opacity = opacity, dispersionOverride = .42f, pill = true)
+                    fast = fast, opacity = opacity, dispersionOverride = .42f, pill = true,
+                    liveBlur = com.backbar.crystal.xposed.prefs.ModulePrefs.float(
+                        com.backbar.crystal.data.source.PrefKeys.NAV_BAR_STYLE,0f).toInt() == 2)
             }.let { rendered ->
                 rendered || Guard.run("SwipeGlassSheet.pillCanvas", false) {
                     canvasLens.edge(canvas,f,pillPath,sampleX,sampleY,minOf(density,h/16f),opacity)

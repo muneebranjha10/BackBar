@@ -31,7 +31,7 @@ internal class BackdropV2Lens {
         width: Float, height: Float, radii: FloatArray, lensHeight: Float, amount: Float,
         continuousEdge: Boolean = false, fast: Boolean = false, opacity: Float = 1f,
         credentialCapsule: Boolean = false, dispersionOverride: Float? = null, clearCover: Boolean = false,
-        pill: Boolean = false): Boolean {
+        pill: Boolean = false, liveBlur: Boolean = false): Boolean {
         if (!canvas.isHardwareAccelerated || frame.bitmap.isRecycled || frame.screenRect.isEmpty ||
             width <= 0f || height <= 0f || lensHeight <= 0f || amount <= 0f || !opacity.isFinite()) return false
         if (opacity <= 0f) return true
@@ -57,7 +57,7 @@ internal class BackdropV2Lens {
         lens.setFloatUniform("refractionAmount", if (clearCover) -minOf(amount,lensHeight*.58f) else -amount)
         lens.setFloatUniform("depthEffect", 0f)
         lens.setFloatUniform("chromaticAberration", dispersionOverride?.coerceIn(0f,1f) ?: if (credentialCapsule) .62f else if (continuousEdge) .50f else .20f)
-        lens.setFloatUniform("credentialCapsule", if (pill) 2f else if (credentialCapsule) 1f else 0f)
+        lens.setFloatUniform("credentialCapsule", if (pill && liveBlur) 3f else if (pill) 2f else if (credentialCapsule) 1f else 0f)
         lens.setFloatUniform("continuousEdge", if (continuousEdge) 1f else 0f)
         lens.setFloatUniform("clearCover", if (clearCover) 1f else 0f)
         lens.setFloatUniform("fastMode", if (fast) 1f else 0f)
@@ -176,7 +176,14 @@ half4 main(float2 coord) {
         ((centeredCoord.x * centeredCoord.y) / (halfSize.x * halfSize.y));
     float2 dispersedCoord = d * grad * dispersionIntensity;
     half4 color = half4(0.0);
-    if (fastMode > 0.5) {
+    if (credentialCapsule > 2.5) {
+        float2 stepX = float2(size.y*.30,0.);
+        float2 stepY = stepX.yx;
+        float2 focus = mix(coord,refractedCoord,.42);
+        color = content.eval(focus)*half(.4) +
+            (content.eval(focus+stepX)+content.eval(focus-stepX)+
+             content.eval(focus+stepY)+content.eval(focus-stepY))*half(.15);
+    } else if (fastMode > 0.5) {
         // Preserve the center refraction and chromatic separation with
         // three texture reads instead of seven on high-refresh displays.
         half4 center = content.eval(refractedCoord);
@@ -224,7 +231,10 @@ half4 main(float2 coord) {
         else {
             float y = clamp(coord.y / size.y, 0.0, 1.0);
             float lip = exp(-pow(abs(y-.16)*11.0,2.0)) + .66*exp(-pow(abs(y-.91)*12.0,2.0));
-            color.rgb = mix(color.rgb * half(.84), half3(color.a), half(.07+.30*lip));
+            float value = dot(float3(color.rgb),float3(.2126,.7152,.0722));
+            float shadows = 1.-smoothstep(.02,.54,value);
+            float frost = credentialCapsule > 2.5 ? .19+.19*shadows : .035+.16*shadows;
+            color.rgb = mix(color.rgb, half3(color.a), half(frost+.28*lip));
         }
         coverage = 1.0;
     }

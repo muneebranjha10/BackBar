@@ -79,6 +79,17 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         dismissButton = { TextButton(onClick = { presetDialog = false }) { Text("Cancel") } }
     )
     var hasPinWallpaper by remember { mutableStateOf(PinWallpaperAsset.exists(context)) }
+    val chooseGlassPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                PinWallpaperAsset.importImage(context,uri).also { if (it) PinWallpaperAsset.changed(context) }
+            }
+            hasPinWallpaper = PinWallpaperAsset.exists(context)
+            Toast.makeText(context,if (ok) "Lock glass photo saved" else "Could not read the photo",Toast.LENGTH_SHORT).show()
+        }
+    }
     LifecycleResumeEffect(viewModel) {
         viewModel.onResume()
         onPauseOrDispose { }
@@ -200,6 +211,21 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 }
             }
         }
+        if (state.settings.isOn(GlassToggle.PIN_KEY_MOTION) || state.settings.isOn(GlassToggle.IOS_NAV_BAR))
+            item(key = "lock_glass_photo") {
+                RootedMenuRow(if (hasPinWallpaper) "Change lock glass photo" else "Choose lock glass photo",
+                    "Optional · System UI uses this local copy for lock glass until removed. Choose your current wallpaper.",
+                    R.drawable.ic_section_lockscreen,onOpen = { chooseGlassPhoto.launch("image/*") })
+            }
+        if (hasPinWallpaper) item(key = "pin_wallpaper_remove") {
+            RootedMenuRow("Remove lock glass photo", "Return to automatic wallpaper detection",
+                R.drawable.ic_section_lockscreen,onOpen = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { PinWallpaperAsset.remove(context); PinWallpaperAsset.changed(context) }
+                        hasPinWallpaper=PinWallpaperAsset.exists(context)
+                    }
+                })
+        }
         item(key = "home_cover_glass") {
             RootedMenuRow("Liquid Glass slide", "Home screen · Coming soon in the next update",
                 R.drawable.ic_section_navigation, enabled = false)
@@ -301,15 +327,6 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             RootedMenuRow("Single-tap activation", "Tap once to toggle; dragging still works",
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SWITCH_SINGLE_TAP),
                 onToggle = { viewModel.onToggle(GlassToggle.SWITCH_SINGLE_TAP, it) })
-        }
-        if (hasPinWallpaper) item(key = "pin_wallpaper_remove") {
-            RootedMenuRow("Remove selected wallpaper", "Delete the previously selected local image",
-                R.drawable.ic_section_lockscreen,onOpen = {
-                    scope.launch {
-                        withContext(Dispatchers.IO) { PinWallpaperAsset.remove(context) }
-                        hasPinWallpaper=PinWallpaperAsset.exists(context)
-                    }
-                })
         }
         item(key = "search_bars") {
             RootedMenuRow("Liquid Glass search bars", "Settings, Settings search and One UI Home",

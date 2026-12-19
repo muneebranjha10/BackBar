@@ -215,12 +215,19 @@ half4 main(float2 p) {
     float contact = smoothstep(0.0, 1.0, press);
     float edgeWeight = smoothstep(.40, 1.0, len / extent);
     float2 ray = p + normal * shift * (1.0 + .12 * contact)
-        - v * (.115 * contact * (1.0 - edgeWeight));
+        - v * ((.065 + .095 * contact) * (1.0 - edgeWeight));
     float opacity = nativeAtlasBlurOpacity(sd + shift, dp, float3(-extent / dp, 1.0, .5));
     // A soft edge during compression, with the digit drawn separately.
     opacity *= 1.0 + contact * (.20 + .58 * edgeWeight);
     float3 sampled = float3(glassBlur(ray, .75 * dp * opacity).rgb);
     float3 face = clearFace(sampled);
+    // Lift only the darkest photos. Keep midtones and detail under the digit.
+    float shadow = 1.0-smoothstep(.0,.24,dot(sampled,float3(.2126,.7152,.0722)));
+    face += shadow * float3(.108,.121,.142);
+    // A broad, asymmetric lower caustic travels with the press.
+    float depthBand = (len/extent-(.81-.055*contact))/.095;
+    float arc = exp(-depthBand*depthBand)*smoothstep(.18,.99,normal.y-.28*normal.x);
+    face = mix(face,float3(.87,.95,1.),arc*(.18+.14*contact));
     float4 completed = float4(face, 1.0);
     if (coverage < 1.0 || stroke > 0.0) {
         float3 original = float3(content.eval(p).rgb);

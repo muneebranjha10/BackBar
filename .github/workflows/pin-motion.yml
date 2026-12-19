@@ -165,6 +165,17 @@ jobs:
               pill = s.makeImageSnapshot().toarray()
               assert pill[0,0,3] == 0 and pill[12,140,3] > 220
               assert pill[12,20:260,1].std() > 5
+              def darkPill(style):
+                  dark = sample.replace('return half4(f*0.68, f*1.35, f*0.42, 1.0);','return half4(.03,.03,.03,1.);')
+                  effect = skia.RuntimeEffect.MakeForShader(dark)
+                  data = struct.pack('16f',280,24,0,0,12,12,12,12,12,-10,0,.42,0,fast,style,0)
+                  p.setShader(effect.makeShader(skia.Data.MakeWithCopy(data)))
+                  s.getCanvas().clear(0)
+                  s.getCanvas().drawPaint(p)
+                  return int(s.makeImageSnapshot().toarray()[12,140,1])
+              clear, blur = darkPill(2), darkPill(3)
+              print('Dark wallpaper pill',clear,blur)
+              assert 45 < clear < blur-25 and blur < 165
           print("Lock swipe and idle pill verified at both quality settings")
           src = pin.split('"""')[1].replace('uniform shader content;',texture).replace('content.eval(', 'testTexture(')
           optics = skia.RuntimeEffect.MakeForShader(src)
@@ -193,6 +204,10 @@ jobs:
           assert abs(neutral[100,100,1] - 255 * (.125 + .25 * .955)) < 2
           assert neutral[2:10,100,1].max() > neutral[100,100,1] + 8
           assert abs(neutral[100,5,1] - neutral[100,100,1]) < 3
+          night = skia.RuntimeEffect.MakeForShader(src.replace('return half4(f*0.68, f*1.35, f*0.42, 1.0);','return half4(.02,.02,.02,1.0);'))
+          dark = lens(0,effect=night)
+          print('Dark key center and lower arc',dark[100,100,1],dark[180,100,1])
+          assert dark[100,100,1] > 58 and dark[180,100,1] > dark[100,100,1]+12
           print('Glasmio Clear verified', idle[area,1].mean(), down[area,1].mean())
           # Export a small optical test sweep to inspect the compiled shader.
           # The test texture is procedural and contains no device pixels.
@@ -265,12 +280,12 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
           cp glasmio-check.npz bixby-check.npz orb-check.npz dist/
-          apk=LiquidBar-2.9.0-pin.30.apk
+          apk=LiquidBar-2.9.0-pin.31.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='101' versionName='2.9.0-pin.30'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='102' versionName='2.9.0-pin.31'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -292,6 +307,6 @@ jobs:
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.30
+          name: LiquidBar-2.9.0-pin.31
           path: dist/*
           if-no-files-found: error

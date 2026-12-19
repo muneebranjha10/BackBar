@@ -6,6 +6,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import com.backbar.crystal.data.source.PrefsContract
+import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Handler
@@ -41,6 +43,10 @@ internal object LockGlassAsset {
     private val retry = Runnable { if (allowed() && !loading && image == null) refreshMaterials() }
     private var listening = false
     private var image: Bitmap? = null
+    private var selected = false
+    private val photoObserver = object : android.database.ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) { clear() }
+    }
     private val location = IntArray(2)
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -73,6 +79,7 @@ internal object LockGlassAsset {
                 addAction("android.intent.action.USER_SWITCHED")
             }
             app.registerReceiver(receiver,actions,Context.RECEIVER_NOT_EXPORTED)
+            runCatching { app.contentResolver.registerContentObserver(PrefsContract.PIN_WALLPAPER_URI,false,photoObserver) }
             true
         }.getOrDefault(false)
     }
@@ -100,8 +107,14 @@ internal object LockGlassAsset {
         owner = -1
         loading = false
         retryAfter = 0L
+        selected = false
         image = null
         refreshMaterials()
+    }
+
+    fun resolve(root: View, user: Int, tracked: BackdropFrame?): BackdropFrame? {
+        val photo = frame(root,user)
+        return if (selected && photo != null) photo else tracked ?: photo
     }
 
     fun frame(root: View, user: Int): BackdropFrame? {
@@ -141,7 +154,13 @@ internal object LockGlassAsset {
         watch(app)
         if (!listening) { loading = false; return }
         worker.execute {
-            val result = runCatching {
+            val picked = runCatching {
+                if (!sameUser(user)) return@runCatching null
+                app.contentResolver.openFileDescriptor(PrefsContract.PIN_WALLPAPER_URI,"r")?.use {
+                    BitmapFactory.decodeFileDescriptor(it.fileDescriptor)
+                }
+            }.getOrNull()
+            val result = picked ?: runCatching {
                 if (sameUser(user)) readStatic(app) else null
             }.getOrNull()
             main.post {
@@ -161,6 +180,7 @@ internal object LockGlassAsset {
                 }
                 main.removeCallbacks(retry)
                 retryIndex = 0
+                selected = picked != null
                 image = result
                 refreshMaterials()
             }

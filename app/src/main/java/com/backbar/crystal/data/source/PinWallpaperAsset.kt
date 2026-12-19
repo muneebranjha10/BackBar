@@ -10,7 +10,7 @@ import java.io.File
 /** Explicitly selected wallpaper only; private, credential protected,
  * excluded from backup. No URI retained, no upload or display capture. */
 object PinWallpaperAsset {
-    private const val NAME="pin_glass_wallpaper.jpg"
+    private const val NAME="lock_glass_selected_v31.jpg"
     fun file(context:Context):File {
         // The application uses ordinary credential-protected storage (no
         // defaultToDeviceProtectedStorage in the manifest). Use public APIs
@@ -27,7 +27,7 @@ object PinWallpaperAsset {
             decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
             val w=info.size.width
             val h=info.size.height
-            val factor=minOf(1f,1080f/maxOf(w,h).coerceAtLeast(1))
+            val factor=minOf(1f,1920f/maxOf(w,h).coerceAtLeast(1))
             decoder.setTargetSize((w*factor).toInt().coerceAtLeast(1),(h*factor).toInt().coerceAtLeast(1))
         }
         try {
@@ -43,6 +43,10 @@ object PinWallpaperAsset {
             true
         } finally { image.recycle() }
     }.getOrDefault(false)
+
+    fun changed(context: Context) {
+        runCatching { context.contentResolver.notifyChange(PrefsContract.PIN_WALLPAPER_URI,null) }
+    }
 
     fun remove(context:Context) { runCatching { AtomicFile(file(context)).delete() } }
 }

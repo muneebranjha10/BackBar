@@ -519,7 +519,8 @@ internal object LockscreenHomeIndicator {
             val style = ModulePrefs.float(PrefKeys.NAV_BAR_STYLE,0f).toInt()
             paint.alpha = SwipeVisualPolicy.pillTint(style,glass)
             canvas.drawRoundRect(rect, radius, radius, paint)
-            rim.strokeWidth = maxOf(1f, rect.height() * .08f)
+            rim.color = if (glass && style in 2..3) 0x70FFFFFF else 0x66000000
+            rim.strokeWidth = maxOf(1f, rect.height() * .06f)
             canvas.drawRoundRect(rect, radius, radius, rim)
             if (!drawn) {
                 drawn = true

@@ -128,16 +128,20 @@ internal class PinGlassKey(
             val lens = optics.lensDrawn
             // The Clear shader already draws its face, shadow and rim.
             // Reserve the heavier painted layers for compatibility mode.
-            if (ios && lens && !darkInk) {
+            if (ios && lens) {
                 // Retain a visible curved reflection even when the static
                 // image contains very little local contrast at a given key.
                 sweep.setTranslate(glow*radius*.36f,glow*radius*.16f)
                 pool.shader?.setLocalMatrix(sweep)
-                pool.alpha = (opacity*(.36f+.13f*glow)).roundToInt()
+                if (darkInk) {
+                    contrast.alpha = (opacity*.76f).roundToInt()
+                    canvas.drawCircle(cx,cy,radius,contrast)
+                }
+                pool.alpha = (opacity*(.18f+.10f*glow)).roundToInt()
                 canvas.drawCircle(cx,cy,radius,pool)
-                edge.alpha = (opacity*.61f).roundToInt()
+                edge.alpha = (opacity*.32f).roundToInt()
                 canvas.drawCircle(cx,cy,radius,edge)
-                rim.alpha = (opacity * (.68f + .30f * glow)).roundToInt()
+                rim.alpha = (opacity * (.54f + .30f * glow)).roundToInt()
                 canvas.drawCircle(cx, cy, radius - rim.strokeWidth*.5f, rim)
                 reportDrawn()
                 return
@@ -158,7 +162,7 @@ internal class PinGlassKey(
             halo.shader?.setLocalMatrix(sweep)
             halo.alpha = (opacity*(if (lens) .38f else .88f)).roundToInt()
             canvas.drawCircle(cx,cy,radius,halo)
-            contrast.alpha = (opacity * (if (darkInk || !lens) 1f else .62f)).roundToInt()
+            contrast.alpha = (opacity * (if (ios && !darkInk) .26f else if (darkInk || !lens) 1f else .62f)).roundToInt()
             canvas.drawCircle(cx, cy, radius, contrast)
             edge.alpha = (opacity * (if (lens) .81f else 1f)).roundToInt()
             canvas.drawCircle(cx, cy, radius, edge)

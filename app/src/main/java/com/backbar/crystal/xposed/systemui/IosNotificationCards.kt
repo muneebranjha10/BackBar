@@ -393,7 +393,7 @@ internal object IosNotificationCards {
         cachedUser = user
         if (cachedRoot.get() !== root) cachedRoot = WeakReference(root)
         cachedFrame = null
-        val frame = trackedFrame(root, user) ?: LockGlassAsset.frame(root, user) ?: recentFrame(root)
+        val frame = LockGlassAsset.resolve(root,user,trackedFrame(root,user)) ?: recentFrame(root)
         if (frame == null) requestWallpaper(root,user)
         // A static file or newer engine frame always wins. Keep the lens
         // visible while a replacement surface request is in flight.

@@ -195,8 +195,14 @@ class PrefsProvider : ContentProvider() {
             throw FileNotFoundException("Unsupported path or mode")
         val ctx=context ?: throw FileNotFoundException("No context")
         val uid=Binder.getCallingUid()
-        // The native PIN key animation never needs wallpaper access.
-        if(uid!=Process.myUid()) throw SecurityException("PIN wallpaper is disabled in this beta")
+        val systemUi = "com.android.systemui"
+        if (UserHandle.getUserHandleForUid(uid) != Process.myUserHandle() ||
+            callingPackage != systemUi || ctx.packageManager.getPackagesForUid(uid)?.contains(systemUi) != true)
+            throw SecurityException("System UI only")
+        val prefs = PrefsStorage.of(ctx)
+        if (!PrefsStorage.isUnlocked(ctx) || !prefs.getBoolean(PrefKeys.ENABLED,false) ||
+            !(prefs.getBoolean(PrefKeys.PIN_KEY_MOTION,false) || prefs.getBoolean(PrefKeys.IOS_NAV_BAR,false)))
+            throw FileNotFoundException()
         return ParcelFileDescriptor.open(PinWallpaperAsset.file(ctx),ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
