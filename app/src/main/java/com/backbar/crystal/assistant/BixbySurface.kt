@@ -142,7 +142,7 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
                 root.overlay.add(view)
                 root.addOnLayoutChangeListener(resize)
                 view.postDelayed(view.closeDemo,2995L)
-                view.postDelayed(view.finishLater,3540L)
+                view.postDelayed(view.finishLater,2995L+BixbyMotion.MAX_CLOSE+60L)
                 true
             }.getOrElse { active?.finish?.run(); false }
         }

@@ -86,7 +86,6 @@ half4 main(float2 p) {
         }
         ModulePrefs.addListener {
             if (!enabled()) {
-                pending.clear()
                 active?.stop()
             }
         }
@@ -98,27 +97,42 @@ half4 main(float2 p) {
         if (active?.window === host) active?.stop(animate = !detached, detached = detached)
     }
     private fun request(window: ViewGroup, readState: Method) {
-        if (!enabled()) return
         if (active?.window === window) {
             if (active?.closing == true) active?.stop() else return
         }
+        if (pending.get() === window) return
         val token = WeakReference(window)
         pending = token
-        window.post {
-            if (pending !== token || token.get() == null || !enabled() || !window.isAttachedToWindow) return@post
-            pending.clear()
-            runCatching {
-                val model = window.call("getViewModel") ?: return@post
-                val dim = window.part("flexible_dim_background") as? FrameLayout ?: return@post
-                val area = dim.part("flexible_result_area") ?: return@post
-                val content = dim.part("flexible_content_area") as? ViewGroup ?: return@post
-                if (area.parent !== content || content.parent !== dim) return@post
-                active?.stop()
-                val session = Session(window,dim,content,area,model,readState)
-                active = session
-                session.run()
-            }.onFailure { report(it) }
-        }
+        window.post(object : Runnable {
+            private val start = SystemClock.uptimeMillis()
+            private fun later() {
+                if (GlassTiming.retryStartup(SystemClock.uptimeMillis()-start)) {
+                    window.postOnAnimationDelayed(this,48L)
+                } else {
+                    token.clear()
+                    if (enabled()) HookEnv.log("Compact glass timed out waiting for the Bixby layout")
+                }
+            }
+            override fun run() {
+                if (pending !== token || token.get() !== window) return
+                if (!window.isAttachedToWindow) { token.clear(); return }
+                runCatching {
+                    if (!enabled() || window.windowVisibility != View.VISIBLE) return later()
+                    val model = window.call("getViewModel") ?: return later()
+                    val dim = window.part("flexible_dim_background") as? FrameLayout ?: return later()
+                    if (!dim.isShown || dim.width <= 0 || dim.height <= 0) return later()
+                    val area = dim.part("flexible_result_area") ?: return later()
+                    val content = dim.part("flexible_content_area") as? ViewGroup ?: return later()
+                    if (area.parent !== content || content.parent !== dim ||
+                        readState.invoke(model) !is Enum<*>) return later()
+                    token.clear()
+                    active?.stop()
+                    val session = Session(window,dim,content,area,model,readState)
+                    active = session
+                    session.run()
+                }.onFailure { token.clear(); report(it) }
+            }
+        })
     }
 
     private fun report(t: Throwable) {
@@ -140,6 +154,7 @@ half4 main(float2 p) {
         private val power = window.context.getSystemService(PowerManager::class.java)
         private val keyguard = window.context.getSystemService(KeyguardManager::class.java)
         private val started = SystemClock.uptimeMillis()
+        private var firstFrame = -1L
         private var lastLease = -1L
         private var lastStage = Stage.CLOSED
         private var lastHeight = 0f
@@ -174,11 +189,14 @@ half4 main(float2 p) {
                     keyguard?.isKeyguardLocked != false || window.display?.displayId != 0 ||
                     !enabled()) return stop()
                 if (!dim.isShown || dim.width == 0 || window.windowVisibility != View.VISIBLE) {
-                    if (now-started < 400L) return schedule(24L)
+                    if (!attached && GlassTiming.retryStartup(now-started)) return schedule(32L)
                     return stop()
                 }
                 if (dim.height < 1 || dim.width < min(window.rootView.width,window.rootView.height)*.90f ||
-                    window.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) return stop()
+                    window.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) {
+                    if (!attached && GlassTiming.retryStartup(now-started)) return schedule(32L)
+                    return stop()
+                }
                 val unit = BixbyMotion.unit(dim.width,dim.height)
                 if (!attached) {
                     surface.failure = { stop() }
@@ -209,6 +227,7 @@ half4 main(float2 p) {
                 val height = if (answering) placement.height(dim) else .52f
                 val width = if (answering) BixbyMotion.panelWidth(dim.width,dim.height,area.width) else .94f
                 surface.answerTop = placement.cardTop
+                if (firstFrame < 0L) firstFrame = now
                 surface.show(stage,height,now,width)
                 if (answering && placement.probe.lines != null) {
                     val params = expand.layoutParams
@@ -227,11 +246,11 @@ half4 main(float2 p) {
                 // Insets can offset a landscape window on just one side.
                 // Send actual bounds so the launcher bends the same pixels.
                 val centerX = anchor[0]+dim.width/2
-                if (stage != lastStage || now-lastLease > 1200L || lastHeight != height ||
+                if (stage != lastStage || now-lastLease >= GlassTiming.leaseInterval(now-firstFrame) || lastHeight != height ||
                     lastWidth != width || lastTop != top || lastUnit != unit || lastAnchor != anchor[1] ||
                     lastCenter != centerX) {
                     HomeLens.send(window.context,stage,now,anchor[1].coerceIn(0,unit/4),height,top,width,
-                        centerX=centerX,unit=unit)
+                        centerX=centerX,unit=unit,openedAt=firstFrame)
                     lastCenter = centerX
                     lastLease = now
                     lastStage = stage

@@ -37,11 +37,11 @@ internal object HomeLens {
 
     fun send(context: Context, stage: Stage, now: Long, top: Int = 0,
              height: Float = .52f, cardTop: Int = 0, width: Float = .94f, detached: Boolean = false,
-             cancel: Boolean = false, centerX: Int = 0, unit: Int = 0) {
+             cancel: Boolean = false, centerX: Int = 0, unit: Int = 0, openedAt: Long = now) {
         runCatching {
             val intent = Intent(ACTION).setPackage(HOME)
                 .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY or Intent.FLAG_RECEIVER_FOREGROUND)
-                .putExtra("stage",stage.name).putExtra("at",now).putExtra("top",top)
+                .putExtra("openedAt",openedAt).putExtra("stage",stage.name).putExtra("at",now).putExtra("top",top)
                 .putExtra("centerX",centerX).putExtra("unit",unit)
                 .putExtra("width",width).putExtra("detached",detached).putExtra("cancel",cancel)
                 .putExtra("height",height).putExtra("cardTop",cardTop)
@@ -149,7 +149,8 @@ internal object HomeLens {
                 if (!BixbyGlass.enabled() || !eligible() || intent.getBooleanExtra("cancel",false)) return reset()
                 val stage = Stage.entries.firstOrNull { it.name == intent.getStringExtra("stage") } ?: return reset()
                 val on = stage != Stage.CLOSED
-                if (on && lens == null) {
+                val joining = on && lens == null
+                if (joining) {
                     val content = activity.findViewById<View>(android.R.id.content) ?: return
                     lens = BixbyRefraction(content).also { loadPhoto(it) }
                 }
@@ -164,7 +165,9 @@ internal object HomeLens {
                 val centerX = intent.getIntExtra("centerX",0)
                 val unit = intent.getIntExtra("unit",0)
                 if (on && (centerX !in 1 until decor.width || unit !in (short*2/3)..(short*11/10))) return reset()
-                lens?.show(stage,at,top,height,cardTop,width,intent.getBooleanExtra("detached",false),
+                val origin = intent.getLongExtra("openedAt",at)
+                val syncTime = if (joining && stage.isOrb && at-origin in 0L..EXPIRY) origin else at
+                lens?.show(stage,syncTime,top,height,cardTop,width,intent.getBooleanExtra("detached",false),
                     centerX,unit)
                 main.removeCallbacks(expire)
                 main.postDelayed(expire,if (on) EXPIRY else BixbyMotion.MAX_CLOSE+80L)

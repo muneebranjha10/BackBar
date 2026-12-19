@@ -5,6 +5,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GlassTimingTest {
+    @Test fun firstInvocationWaitsForViewsAndRefreshesTheHomeBinding() {
+        assertTrue(GlassTiming.retryStartup(0L))
+        assertTrue(GlassTiming.retryStartup(850L))
+        assertTrue(!GlassTiming.retryStartup(1600L))
+        assertEquals(110L,GlassTiming.leaseInterval(120L))
+        assertEquals(280L,GlassTiming.leaseInterval(500L))
+        assertEquals(1200L,GlassTiming.leaseInterval(800L))
+    }
     @Test fun framesFollowDisplayTimeInsteadOfFixedSixtyHzSteps() {
         assertEquals(120f,GlassTiming.TARGET_HZ,0f)
         val animation = BixbyMotion()
@@ -26,7 +34,7 @@ class GlassTimingTest {
             val m = BixbyMotion()
             m.show(Stage.LISTENING,0L)
             val u = BixbyMotion.unit(w,h)
-            for (step in 0..192) {
+            for (step in 0..224) {
                 val t = step*1000L/120L
                 if (step == 120) m.show(Stage.CLOSED,t)
                 val f = m.sample(t)

@@ -5,6 +5,13 @@ import kotlin.math.roundToInt
 
 internal object GlassTiming {
     const val TARGET_HZ = 120f
+    fun retryStartup(elapsed: Long) = elapsed in 0L until 1600L
+    fun leaseInterval(age: Long) = when {
+        age < 250L -> 110L
+        age < 700L -> 280L
+        else -> 1200L
+    }
+
     // drawingTime is the traversal's vsync timestamp. Both window layers
     // must sample the same phase regardless of which one draws first.
     fun frameTime(drawingTime: Long, now: Long) =

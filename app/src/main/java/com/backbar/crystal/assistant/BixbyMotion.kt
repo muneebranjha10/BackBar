@@ -48,10 +48,10 @@ internal class BixbyMotion {
         enabled = animate
         opening = next.isOrb && stage == Stage.CLOSED && from.opacity == 0f
         if (opening) born = now
-        else if (stage == Stage.CLOSED || next.isOrb) born = now - 800L
+        else if (stage == Stage.CLOSED || next.isOrb) born = now - 1280L
         gather = if (stage.isOrb && from.wave > .999f && from.h > .29f) 0L else 160L
         duration = if (!animate) 0L else when (next) {
-            Stage.LISTENING, Stage.THINKING -> if (opening) 720L else 300L
+            Stage.LISTENING, Stage.THINKING -> if (opening) 1152L else 300L
             Stage.ANSWER -> if (stage == next) 145L else 300L
             Stage.CLOSED -> gather + RELEASE
         }
@@ -59,9 +59,9 @@ internal class BixbyMotion {
         to = target
     }
     fun moving(now: Long) = now-start < duration
-    fun time(now: Long) = if (enabled) (now-born).coerceAtLeast(0L)/1000f else .85f
+    fun time(now: Long) = if (enabled) (now-born).coerceAtLeast(0L)/1600f else .85f
     fun closing(now: Long) = if (stage == Stage.CLOSED && enabled)
-        ((now-start-gather)/1000f).coerceAtLeast(-1f) else -1f
+        ((now-start-gather)/1400f).coerceAtLeast(-1f) else -1f
     private fun smooth(a: Float,b: Float,x: Float): Float {
         val u = ((x-a)/(b-a)).coerceIn(0f,1f)
         return u*u*(3f-2f*u)
@@ -97,7 +97,7 @@ internal class BixbyMotion {
         if (stage == Stage.CLOSED) {
             val c = closing(now)
             val u = if (gather == 0L) smooth(0f,.064f,c)
-                else smooth(-gather/1000f,0f,c)
+                else smooth(-gather/1400f,0f,c)
             return from.blend(orb(age,c),u)
         }
         val t = ((now-start).toFloat() / duration).coerceIn(0f,1f)
@@ -109,7 +109,7 @@ internal class BixbyMotion {
         return v.copy(h = v.h * (1f + kick))
     }
     companion object {
-        const val RELEASE = 475L
+        const val RELEASE = 665L
         const val MAX_CLOSE = RELEASE + 160L
         fun unit(width: Int,height: Int) = min(width,height).coerceAtLeast(1)
         fun panelWidth(width: Int,height: Int,area: Int): Float {

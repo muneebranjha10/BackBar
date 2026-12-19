@@ -104,11 +104,11 @@ half4 main(float2 p) {
     float dome = -.056-.26*pow(ax,10.)+.016*speed;
     float cap = 1.-smoothstep(dome-.034,dome+.075,v);
     float openT = smoothstep(.007,.87,depth);
-    float pass = openT*(1.-.80*cap)*(.44+.55*smoothstep(-.06,.46,v))*(1.-.96*cap);
+    float pass = openT*(1.-.80*cap)*(.55+.45*smoothstep(-.08,.30,v))*(1.-.96*cap);
     float3 col = (float3(.0025,.0032,.007)+float3(.016,.017,.024)*sq(bend))*(1.-pass);
-    float dim = 1.-.18*ga((len-.94)*26.)*lower;
-    float polish = (.039+.215*smoothstep(.50,1.,len)+.24*sq(bend))*lower*openT;
-    col = addlight(col*dim,float3(.82,.91,1.)*polish);
+    float dim = 1.-.08*ga((len-.94)*26.)*lower;
+    float polish = (.036+.092*smoothstep(.64,1.,len)+.13*sq(bend))*lower*openT;
+    col = addlight(col*dim,float3(.95,.985,1.)*polish);
     col += float3(.15,.16,.22)*(ga((v+.04)*4.2)*.41*openT);
     float closing = smoothstep(.055,.327,releaseT);
     float throat = ga((releaseT-.265)/.075);
@@ -186,6 +186,9 @@ half4 main(float2 p) {
     float3 hot=band*(wide*.92+.27*ga(j*4.4)*gate)+white*(ga(seam*22.)*gate*.69);
     float3 fire=mix(idle,hot+idle*.13,amp);
     col=mix(col,col*(1.-.91*amp*wide*gate)+fire*light,sat(1.-closing*1.5));
+    // Narrow white caustic floats just below the dark cap.
+    float horizon = ga((v-.16-.055*cos(4.*u-1.4*t))*27.)*ga(u*2.25);
+    col += white*horizon*beam*(.76-.50*amp);
     col+=float3(.138,.218,.36)*shine*ga((v-.18)*3.8)*gate*beam;
     float flash=ga((age-.19)*16.)+ga((releaseT-.274)*20.);
 
@@ -222,20 +225,10 @@ float3 nativeGlassStraightColor(half4 color) {
     return rgb / max(float(color.a), 0.000001);
 }
 half4 nativeGlassAberrate(float2 coordinate, float2 delta, float radius) {
-    float3 result = float3(0.0);
-    float alpha = 0.0;
-    for (int band = 0; band < 7; ++band) {
-        float offset = (3.0 - float(band)) * (1.0 / 3.0);
-        half4 sampleColor = nativeGlassSample(coordinate + delta * offset, radius);
-        float3 s = nativeGlassStraightColor(sampleColor);
-        float rw = max(1.0 - float(band) * (1.0 / 3.0), 0.0) * 0.5;
-        float gw = max(1.0 - abs(float(band) - 3.0) * (1.0 / 3.0), 0.0) * (1.0 / 3.0);
-        float bw = max(1.0 - float(6 - band) * (1.0 / 3.0), 0.0) * 0.5;
-        result += float3(s.r * rw, s.g * gw, s.b * bw);
-        alpha += float(sampleColor.a);
-    }
-    alpha /= 7.0;
-    return half4(result*alpha,alpha);
+    half4 base = content.eval(coordinate);
+    half4 red = content.eval(coordinate + delta*.67);
+    half4 blue = content.eval(coordinate - delta*.67);
+    return half4(min(red.r,base.a),base.g,min(blue.b,base.a),base.a);
 }
 
 half4 main(float2 p) {
@@ -271,6 +264,8 @@ half4 main(float2 p) {
     float2 foot = float2(-pos.x*.035,size.y*.10)*smoothstep(.20,1.,v) +
         n*min(size.y*.17,refraction*.43);
     float edge = smoothstep(0.,2.,sd);
+    // Bend the top row into the transparent belly of the lens.
+    offset.y += size.y*.18*pull*smoothstep(.02,.38,v)*(1.-smoothstep(.65,1.,len));
     float2 ray = p+edge*(wave*offset+card*foot);
     float split = wave*pull*(.24+2.7*fall)*unit;
     half4 c = split>.55*unit ? nativeGlassAberrate(ray,split*normal,0.) : content.eval(ray);
@@ -282,11 +277,11 @@ half4 main(float2 p) {
     // and horizon only. Keep the central scene in focus.
     float soft = wave*pull*(ga((v-.007)*4.95)+smoothstep(.81,1.008,len));
     float footBlur = card*smoothstep(.08,.49,v)*(1.-smoothstep(.50,.86,v));
-    if (soft+footBlur>.02) {
+    if (soft+footBlur>.12) {
         float2 delta = float2(unit*soft*3.1+size.x*.008*footBlur,0.);
         half4 blur = (content.eval(ray+delta)+content.eval(ray-delta)
             +content.eval(ray+delta.yx)+content.eval(ray-delta.yx))*.25;
-        c = mix(c,blur,half(min(.80,.75*(soft+footBlur))));
+        c = mix(c,blur,half(min(.68,.48*soft+.75*footBlur)));
     }
     return min(c,half4(c.a))*half(edge);
 }
