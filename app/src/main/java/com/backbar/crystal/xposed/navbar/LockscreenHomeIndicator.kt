@@ -46,7 +46,11 @@ internal object LockscreenHomeIndicator {
     private var pill: Indicator? = null
     private var sheet: SwipeGlassSheet? = null
     private var originalWillNotDraw: Boolean? = null
-    private val contentMotion = KeyguardContentMotion()
+    private var transitioningUntil = 0L
+    private val afterTransition = Runnable {
+        transitioningUntil = 0L
+        Guard.run(TAG, Unit) { update() }
+    }
     private var observer: ViewTreeObserver? = null
     private var lastReason = ""
     private var navigationMode = -1
@@ -197,6 +201,8 @@ internal object LockscreenHomeIndicator {
     }
 
     private fun detach() {
+        main.removeCallbacks(afterTransition)
+        transitioningUntil = 0L
         resetMotion()
         restoreRootDrawing()
         observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(preDraw)
@@ -244,7 +250,9 @@ internal object LockscreenHomeIndicator {
             keyguard.field("mKeyguardFadingAway") != false) {
             hide("Hidden: not on active keyguard (state=" + controller.field("mBarState") + ")"); return
         }
-        if (DozeTracker.isDozing || controller.field("mDozing") != false ||
+        if (android.os.SystemClock.uptimeMillis() < transitioningUntil ||
+            controller.field("mUpdateMonitor").field("mPrimaryBouncerIsOrWillBeShowing") == true ||
+            DozeTracker.isDozing || controller.field("mDozing") != false ||
             controller.field("mBouncerShowing") != false ||
             keyguard.field("mPrimaryBouncerShowing") != false || root.field("mBouncerShowing") == true) {
             hide("Hidden: AOD or authentication UI"); return
@@ -289,9 +297,9 @@ internal object LockscreenHomeIndicator {
                 originalWillNotDraw = root.willNotDraw()
                 if (root.willNotDraw()) root.setWillNotDraw(false)
             }
-            if (!finishing) contentMotion.move(offset.toFloat())
+            // The clock, widgets and shortcuts already move and fade under
+            // One UI. Only our own drawables should follow this finger.
         } else {
-            if (swipe == null) contentMotion.restore() else contentMotion.move(0f)
             restoreRootDrawing()
         }
         if (indicator.bounds.left != left || indicator.bounds.top != movingTop ||
@@ -312,13 +320,9 @@ internal object LockscreenHomeIndicator {
         if (Looper.myLooper() != Looper.getMainLooper()) return
         val root = rootRef?.get() ?: return
         val indicator = pill ?: return
+        if (event.actionMasked != MotionEvent.ACTION_DOWN && swipe == null) return
         if (!GlassConfig.enabled || !ModulePrefs.boolean(PrefKeys.IOS_NAV_BAR, false)) {
-            resetMotion()
-            return
-        }
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) update()
-        if (!indicator.isVisible) {
-            resetMotion()
+            if (swipe != null) resetMotion()
             return
         }
         val active = swipe
@@ -338,7 +342,7 @@ internal object LockscreenHomeIndicator {
             return
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                resetMotion()
+                if (swipe != null || settle != null || finishing) resetMotion()
                 update()
                 if (event.pointerCount != 1 || !indicator.isVisible) return
                 root.getLocationOnScreen(location)
@@ -348,11 +352,7 @@ internal object LockscreenHomeIndicator {
                     Log.i(TAG, "Swipe DOWN outside bottom zone: source=$source y=${event.rawY} bottom=$screenBottom")
                     return
                 }
-                sheet?.prepare(force = true)
                 rate.request(root,1500L)
-                // Prime the wallpaper-only texture before the finger moves.
-                com.backbar.crystal.xposed.systemui.WallpaperSurfaceSource.request(64L) { _ -> }
-                panelRef?.get()?.let { contentMotion.begin(it, root) }
                 moveLogged = false
                 startedFocused = root.hasWindowFocus()
                 Log.i(TAG, "Swipe DOWN accepted: source=$source y=${event.rawY} bottom=$screenBottom")
@@ -375,6 +375,7 @@ internal object LockscreenHomeIndicator {
                 travel = PillSwipeMotion.travel(dy, baseTop)
                 if (!moveLogged && travel > start.slop) {
                     moveLogged = true
+                    panelRef?.get()?.let { NativeFaceSwipe.onSwipe(it) }
                     Log.i(TAG, "Swipe MOVE: source=$source travel=$travel")
                 }
                 // Apply the newest touch position once at the next pre-draw;
@@ -403,11 +404,25 @@ internal object LockscreenHomeIndicator {
         }
     }
 
+    /** Immediately retire our edge on a confirmed native transition. A
+     * rejected swipe can still spring back. This timeout only restores the
+     * pill if One UI stays on the lock screen. It never schedules input. */
+    fun onNativeTransition(panel: Any) {
+        if (panelRef?.get() !== panel || pill?.isVisible != true) return
+        resetMotion()
+        pill?.setVisible(false, false)
+        main.removeCallbacks(afterTransition)
+        transitioningUntil = android.os.SystemClock.uptimeMillis() + 260L
+        main.postDelayed(afterTransition, 260L)
+        rootRef?.get()?.invalidate()
+    }
+
     private fun release(upward: Boolean) {
         main.removeCallbacks(finishCancelled)
         swipe = null
-        if (travel <= 0f) { resetMotion(); update(); return }
+        if (travel <= 0f) { NativeFaceSwipe.stop(); resetMotion(); update(); return }
         if (!upward) {
+            NativeFaceSwipe.stop()
             springHome()
             return
         }
@@ -427,7 +442,8 @@ internal object LockscreenHomeIndicator {
 
     private fun springHome() {
         finishing = false
-        animateTravel(0f, 310L, Interpolator { t ->
+        if (!ValueAnimator.areAnimatorsEnabled()) { resetMotion(); update(); return }
+        animateTravel(0f, 210L, Interpolator { t ->
             // Critically damped-looking settle with exact final position.
             if (t >= 1f) 1f else
                 (1.0 - (1.0 + 8.0 * t) * kotlin.math.exp(-8.0 * t)).toFloat().coerceIn(0f, 1f)
@@ -453,7 +469,6 @@ internal object LockscreenHomeIndicator {
                 settle = null
                 travel = target
                 if (target <= 0f) {
-                    contentMotion.restore()
                     sheet?.reset()
                     restoreRootDrawing()
                 }
@@ -486,7 +501,6 @@ internal object LockscreenHomeIndicator {
         old?.removeAllUpdateListeners()
         old?.cancel()
         travel = 0f
-        contentMotion.restore()
         sheet?.reset()
         restoreRootDrawing()
     }
@@ -503,10 +517,12 @@ internal object LockscreenHomeIndicator {
         private val glossMatrix = android.graphics.Matrix()
         override fun draw(canvas: Canvas) {
             if (!isVisible || bounds.isEmpty) { drawn = false; return }
+            val opacity = SwipeVisualPolicy.remaining(travel, rootRef?.get()?.height ?: 0)
+            if (opacity <= 0f) return
             rect.set(bounds)
             val radius = rect.height() / 2f
             val glass = Guard.run("LockscreenHomeIndicator.pill", false) {
-                sheet?.drawPill(canvas, rect) == true
+                sheet?.drawPill(canvas, rect, opacity) == true
             }
             if (glossHeight != rect.height()) {
                 glossHeight = rect.height()
@@ -517,9 +533,10 @@ internal object LockscreenHomeIndicator {
             glossMatrix.setTranslate(rect.left,rect.top)
             paint.shader?.setLocalMatrix(glossMatrix)
             val style = ModulePrefs.float(PrefKeys.NAV_BAR_STYLE,0f).toInt()
-            paint.alpha = SwipeVisualPolicy.pillTint(style,glass)
+            paint.alpha = (SwipeVisualPolicy.pillTint(style,glass)*opacity).toInt()
             canvas.drawRoundRect(rect, radius, radius, paint)
             rim.color = if (glass && style in 2..3) 0x70FFFFFF else 0x66000000
+            rim.alpha = (rim.alpha * opacity).toInt()
             rim.strokeWidth = maxOf(1f, rect.height() * .06f)
             canvas.drawRoundRect(rect, radius, radius, rim)
             if (!drawn) {
@@ -536,15 +553,11 @@ internal object LockscreenHomeIndicator {
         android.provider.Settings.Secure.getInt(root.context.contentResolver, "navigation_mode", -1)
     }.getOrDefault(-1)
 
-    fun transitionWallpaper(root: View): com.backbar.crystal.xposed.glass.BackdropFrame? =
-        if (rootRef?.get() === root) sheet?.transitionFrame() else null
-
     fun textureChanged() {
         main.post {
             val root = rootRef?.get() ?: return@post
             if (pill?.isVisible != true || !root.isAttachedToWindow || DozeTracker.isDozing) return@post
             Guard.run(TAG,Unit) {
-                sheet?.prepare(force = true)
                 pill?.invalidateSelf()
                 root.postInvalidateOnAnimation()
             }

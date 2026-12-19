@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StackSwipeTest {
+    @Test fun outsideCardSwipesRespectUnlockAreaAndGestureSwitch() {
+        assertTrue(StackSwipe.trackOutsideCard(1230f, 2340f, true))
+        assertFalse(StackSwipe.trackOutsideCard(1230f, 2340f, false))
+        for (y in listOf(0f, 1800f, 1890f, 2200f, Float.NaN))
+            assertFalse(StackSwipe.trackOutsideCard(y, 2340f, true))
+        assertFalse(StackSwipe.trackOutsideCard(0f, 0f, true))
+    }
+
+    @Test fun regroupingRequiresMatchingContainerAndBothRows() {
+        for (mask in 0..7) {
+            assertEquals(mask == 7, StackMaterial.linkedChild(
+                mask and 1 != 0, mask and 2 != 0, mask and 4 != 0))
+        }
+    }
+
     @Test fun unsafeDeckNeverCancelsNativeDownwardSwipe() {
         assertFalse(StackSwipe.canHandoff(false, 95f, { false }, { error("no native down fallback") }))
         assertTrue(StackSwipe.canHandoff(false, -95f, { false }, { true }))

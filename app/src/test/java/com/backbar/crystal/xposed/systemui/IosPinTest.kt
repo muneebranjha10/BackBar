@@ -56,11 +56,65 @@ class IosPinTest {
         listOf("0","1","","OK").forEach { assertEquals("", IosPin.legend(it)) }
     }
 
-    @Test fun fanSpringsOutAndZeroTrails() {
-        assertTrue(IosPin.entrance(0,0,0f).lateral > 0f)
-        assertTrue(IosPin.entrance(0,0,100f/710f).lateral < 0f)
-        assertTrue(IosPin.entrance(3,1,345f/710f).shift > .30f)
-        for (i in 0..3) assertEquals(PinKeyFrames.rest, IosPin.entrance(i,1,1f))
+    @Test fun entranceRemainsCenteredOnEveryRealTouchTarget() {
+        for (row in 0..3) for (col in 0..2) {
+            var peak = 0f
+            for (ms in 0L..IosPin.OPEN) {
+                val p = IosPin.entrance(row, col, ms.toFloat() / IosPin.OPEN)
+                assertEquals(0f, p.lateral, 0f)
+                assertEquals(0f, p.shift, 0f)
+                assertEquals(1f, p.alpha, 0f)
+                assertTrue(p.scale in .939f..1.036f)
+                peak = maxOf(peak, p.scale)
+            }
+            assertTrue(peak > 1f)
+            assertEquals(PinKeyFrames.rest, IosPin.entrance(row, col, 1f))
+        }
+    }
+
+    @Test fun compressedGridsKeepSpaceEvenWithTwoNeighboringPulses() {
+        for (width in listOf(720, 1080, 1440)) {
+            val height = width * 13 / 6
+            for (limit in listOf(1713, 1778, 1950, 2140)) {
+                val p = PinLayoutSpec.create(width, height, width/360f, limit*width/1080, true)!!
+                val growth = IosPin.growth(p.diameter, p.spacing)
+                assertTrue(growth > 0f && growth <= IosPin.GROWTH)
+                for (i in 0..240) {
+                    val t = i/240f
+                    val entry = IosPin.entrance(3, 1, t)
+                    val press = IosPin.contact(entry, true, t, growth)
+                    val released = IosPin.contact(press, false, t, growth)
+                    val maximum = maxOf(entry.scale, press.scale, released.scale)
+                    assertTrue(maximum * p.diameter + .03f*p.diameter < p.spacing)
+                }
+            }
+        }
+        assertEquals(0f, IosPin.growth(0, 0), 0f)
+        assertEquals(0f, IosPin.growth(180, 170), 0f)
+        val glow = IosPin.contact(PinKeyFrames.rest, false, .18f, 0f)
+        assertTrue(glow.light > 0f)
+        assertEquals(1f, glow.scale, 0f)
+    }
+
+    @Test fun removedFingerprintsLowerTheIosRowsWithoutChangingLabels() {
+        val removed = PinLegibility.fingerprintActive(true, false)
+        val disabled = PinLegibility.fingerprintActive(false, true)
+        val active = PinLegibility.fingerprintActive(true, true)
+        assertEquals(false, removed)
+        assertEquals(false, disabled)
+        assertEquals(true, active)
+        assertNull(PinLegibility.fingerprintActive(null, null))
+        assertTrue(PinLegibility.lowerRows(true, removed, null))
+        assertTrue(PinLegibility.lowerRows(false, null, null))
+        assertFalse(PinLegibility.lowerRows(true, null, null))
+        assertFalse(PinLegibility.lowerRows(true, removed, 1700))
+        assertFalse(PinLegibility.lowerRows(true, active, null))
+        val lower = PinLayoutSpec.create(1080, 2340, 3f, 2120, true, lowerRows = true)!!
+        val regular = PinLayoutSpec.create(1080, 2340, 3f, 2120, true)!!
+        assertEquals(listOf(1090, 1342, 1594, 1846), List(4) { lower.y(it) })
+        assertEquals(regular.fontPixels, lower.fontPixels, 0f)
+        assertEquals(regular.diameter, lower.diameter)
+        assertTrue(lower.bottom < lower.emergencyY)
     }
 
     @Test fun holdAndReleaseIncludingSubframeTap() {

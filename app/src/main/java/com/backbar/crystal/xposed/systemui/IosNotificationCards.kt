@@ -183,8 +183,16 @@ internal object IosNotificationCards {
         row.call("isHeadsUpAnimatingAway") == true || row.field("mExpandAnimationRunning") == true ||
         row.call("isGroupExpansionChanging") == true
 
-    private fun safeRow(row: View) = row.isAttachedToWindow && row.isShown && row.alpha > 0f &&
-        !isGroup(row) && !stockTransient(row)
+    private fun safeRow(row: View): Boolean {
+        if (!row.isAttachedToWindow || !row.isShown || row.alpha <= 0f ||
+            row.field("mShowNoBackground") == true || stockTransient(row)) return false
+        val owner = LockNotificationStack.stackOwner(row) ?: return false
+        if (owner === row) return row.call("isChildInGroup") != true &&
+            row.call("isGroupExpanded") != true
+        // Only decorate a real visible child. Leave group headers, animation,
+        // clipping, redaction and row interactions to Samsung.
+        return owner.isShown && owner.alpha > 0f && !stockTransient(owner)
+    }
 
     private fun drawableAlpha(v: View, stock: Drawable) =
         StackMaterial.alpha(stock.alpha, v.field("mDrawableAlpha") as? Int, 1f)
@@ -260,14 +268,24 @@ internal object IosNotificationCards {
         for (i in 0 until group.childCount) {
             val row = group.getChildAt(i)
             if (!rows.isInstance(row)) continue
-            if (row.visibility == View.VISIBLE && row.alpha > 0f) bindStack(row)
-            else clearStackRow(row)
+            val visible = row.visibility == View.VISIBLE && row.alpha > 0f
+            if (visible && safeRow(row)) bindStack(row) else clearStackRow(row)
+            val children = row.field("mChildrenContainer") as? ViewGroup ?: continue
+            if (children.parent !== row) continue
+            val showChildren = visible && children.isShown && children.alpha > 0f
+            for (j in 0 until children.childCount) {
+                val child = children.getChildAt(j)
+                if (!rows.isInstance(child)) continue
+                if (showChildren && safeRow(child)) bindStack(child) else clearStackRow(child)
+            }
         }
     }
 
     fun releaseStack(group: ViewGroup) {
-        for (row in stackRows.keys.toList()) if (row.parent === group || !row.isAttachedToWindow)
-            clearStackRow(row)
+        for (row in stackRows.keys.toList()) {
+            val owner = LockNotificationStack.stackOwner(row)
+            if (owner == null || owner.parent === group || !row.isAttachedToWindow) clearStackRow(row)
+        }
     }
 
     private fun draw(v: View, c: Canvas, row: View, stacked: Boolean) {

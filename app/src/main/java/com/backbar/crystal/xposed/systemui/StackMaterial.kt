@@ -7,6 +7,11 @@ import kotlin.math.roundToInt
 internal object StackMaterial {
     enum class Layer { NONE, MAIN, EFFECT }
 
+    // Three native references must agree. During a regroup, stale children
+    // fall back to their own Samsung rendering immediately.
+    fun linkedChild(containerOwner: Boolean, summaryContainer: Boolean, childOwner: Boolean) =
+        containerOwner && summaryContainer && childOwner
+
     const val STOCK_INK = 68
     const val COINCIDENT_INK = 20
     // Refraction is additive on the bevel only. The center always transmits

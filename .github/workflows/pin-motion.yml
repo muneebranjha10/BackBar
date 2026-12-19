@@ -250,6 +250,14 @@ jobs:
           print("Center alpha", frame[780,360], "corner alpha", frame[0,0])
           assert frame[780,360] > 210 and frame[0,0] < 8
           PY
+      - name: Keep the face effect independent of native unlock
+        run: |
+          file=app/src/main/java/com/backbar/crystal/xposed/navbar/NativeFaceSwipe.kt
+          grep -F 'hookAllAfter("onUnlockExecuted")' "$file"
+          if grep -E 'intercept|hookAllBefore|mHideExpandedRunnable|requestFaceAuth|chain[.]proceed' "$file"; then
+            echo "Swipe effects must leave the native callback and scan timing alone"
+            exit 1
+          fi
       - name: Run regression tests, Android lint and the test build
         id: gradle-checks
         run: bash gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleBeta --continue --stacktrace
@@ -268,7 +276,7 @@ jobs:
               print('Gradle did not reach the tests. See the build step for the failure.')
               raise SystemExit(0)
           assert any('PinKeyFramesTest' in s.get('name','') and int(s.get('tests','0')) >= 10 for s in suites), 'PIN regression XML missing'
-          for expected in ('BannerMotionTest', 'PinBetaFeaturesTest', 'PinKeyFramesTest', 'PinMeasureRetryTest', 'IosPinTest', 'PinReferenceTest', 'PinLayoutSpecTest', 'PinVisibilityTest', 'StackPlacementTest', 'CrystalStackTest', 'StackContinuityTest', 'SettingsPhotoTest', 'PhotoSectionTest', 'WindowPhotoLayoutTest', 'DashboardPhotoMarginsTest', 'ThermalWatchFallbackTest', 'EclipseMotionTest', 'AssistantMotionTest', 'BixbyMotionTest', 'GlassTimingTest', 'WallpaperPolicyTest', 'GlassRecoveryTest', 'StackPullTest', 'StackSwipeTest', 'NotificationStackPreviewTest', 'LockscreenGesturePolicyTest', 'CoverGestureGateTest', 'CoverSheetMotionTest', 'StackGeometryTest', 'IosNotificationGeometryTest', 'CoverNotificationPolicyTest'):
+          for expected in ('SwipeVisualPolicyTest', 'BannerMotionTest', 'PinBetaFeaturesTest', 'PinKeyFramesTest', 'PinMeasureRetryTest', 'IosPinTest', 'PinReferenceTest', 'PinLayoutSpecTest', 'PinVisibilityTest', 'StackPlacementTest', 'CrystalStackTest', 'StackContinuityTest', 'SettingsPhotoTest', 'PhotoSectionTest', 'WindowPhotoLayoutTest', 'DashboardPhotoMarginsTest', 'ThermalWatchFallbackTest', 'EclipseMotionTest', 'AssistantMotionTest', 'BixbyMotionTest', 'GlassTimingTest', 'WallpaperPolicyTest', 'GlassRecoveryTest', 'StackPullTest', 'StackSwipeTest', 'NotificationStackPreviewTest', 'LockscreenGesturePolicyTest', 'CoverGestureGateTest', 'CoverSheetMotionTest', 'StackGeometryTest', 'IosNotificationGeometryTest', 'CoverNotificationPolicyTest'):
               tested = next((s for s in suites if s.get('name', '').endswith('.'+expected)), None)
               assert tested is not None, 'Missing regression suite: ' + expected
               print(tested.attrib)
@@ -281,12 +289,12 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
           cp glasmio-check.npz bixby-check.npz orb-check.npz dist/
-          apk=LiquidBar-2.9.0-pin.32.apk
+          apk=LiquidBar-2.9.0-pin.33.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='103' versionName='2.9.0-pin.32'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='104' versionName='2.9.0-pin.33'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -308,6 +316,6 @@ jobs:
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.32
+          name: LiquidBar-2.9.0-pin.33
           path: dist/*
           if-no-files-found: error

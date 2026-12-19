@@ -7,7 +7,7 @@
 package com.backbar.crystal.xposed.systemui
 
 internal object IosPin {
-    const val OPEN = 710L
+    const val OPEN = 268L
     const val DOWN = 180L
     const val UP = 760L
     const val GROWTH = .20f
@@ -21,28 +21,23 @@ internal object IosPin {
     fun legend(staticLabel: CharSequence): String =
         staticLabel.singleOrNull()?.digitToIntOrNull()?.let { groups[it] }.orEmpty()
 
-    // Zero-slope interpolation through positions relative to the resting diameter.
-    private val time = floatArrayOf(0f, 50f, 100f, 175f, 255f, 345f, 430f, 535f, 630f, 710f)
-    private val spread = floatArrayOf(.56f, .92f, 1.13f, 1.06f, .973f, .987f, 1.01f, 1f, 1f, 1f)
-    private val size = floatArrayOf(.58f, .92f, 1.103f, 1.034f, .97f, .988f, 1.01f, 1f, 1f, 1f)
-    private val rows = arrayOf(
-        floatArrayOf(1.11f, .61f, .16f, .015f, .01f, 0f, 0f, 0f, 0f, 0f),
-        floatArrayOf(.45f, .36f, .30f, .17f, .06f, .006f, -.012f, 0f, 0f, 0f),
-        floatArrayOf(-.39f, .13f, .47f, .33f, .14f, -.015f, -.015f, 0f, 0f, 0f),
-        floatArrayOf(-1.22f, -.74f, -.18f, .13f, .32f, .34f, .26f, .09f, -.02f, 0f)
-    )
+    // Android legacy view animations move pixels but leave touch bounds in
+    // place. Keep each numeral centered over its real key throughout entry.
+    private val pop = PinKeyFrames.Track(floatArrayOf(0f, 90f, 164f, 246f),
+        .94f, 1.035f, .991f, 1f)
 
     fun entrance(row: Int, column: Int, progress: Float): PinPose {
         if (!progress.isFinite() || progress >= 1f) return PinKeyFrames.rest
-        val ms = progress.coerceAtLeast(0f) * OPEN
-        var i = 0
-        while (i < time.lastIndex - 1 && time[i+1] < ms) i++
-        val f = (ms - time[i]) / (time[i+1] - time[i])
-        fun at(track: FloatArray) = track[i] + (track[i+1] - track[i]) * f * f * (3f - 2f * f)
-        val a = ((ms - row * 5f) / 154f).coerceIn(0f, 1f)
-        return PinPose(at(size), at(rows[row]), a * a * (3f - 2f * a),
-            lateral = (column - 1) * 1.33f * (at(spread) - 1f))
+        val delay = row * 6f + kotlin.math.abs(column - 1) * 4f
+        val ms = progress.coerceAtLeast(0f) * OPEN - delay
+        return PinPose(scale = pop(ms))
     }
+
+    // Two adjacent keys may both be springing back during fast typing.
+    // Leave room between their rims on the compressed fingerprint grid.
+    fun growth(diameter: Int, spacing: Int): Float =
+        if (diameter <= 0 || spacing <= diameter) 0f
+        else (spacing.toFloat() / diameter - 1f - .035f).coerceIn(0f, GROWTH)
 
     // Radius of the unobscured rim relative to the resting diameter.
     // Time is in milliseconds. Expansion and exposure are independent.
@@ -63,7 +58,7 @@ internal object IosPin {
         if (t >= 1f) return if (pressed) PinPose(scale = peak, light = 1f) else PinKeyFrames.rest
         // Complete short taps from the current pose, even for a drawable pulse
         // that began and ended between frames. A held key can release directly.
-        val rise = if (pressed) DOWN.toFloat() else DOWN *
+        val rise = if (pressed || growth <= 0f) DOWN.toFloat() else DOWN *
             ((peak - from.scale) / growth).coerceIn(0f, 1f)
         val ms = t * (if (pressed) DOWN else UP)
         if (ms < rise) {

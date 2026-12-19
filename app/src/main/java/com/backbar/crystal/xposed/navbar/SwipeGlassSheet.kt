@@ -129,7 +129,8 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         width = w
         height = h
         if (bounds.width() != w || bounds.height() != h) setBounds(0, 0, w, h)
-        val visible = offset > 1f * density && bottom > 0f && w > 0 && h > 0
+        val visible = offset > density && bottom > 0f && w > 0 &&
+            SwipeVisualPolicy.remaining(offset, h) > 0f
         if (isVisible != visible) setVisible(visible, false)
         if (visible && frame == null && (lastLiveRequest == Long.MIN_VALUE || now - lastLiveRequest >= if (fast) 48L else 80L)) {
             lastLiveRequest = now
@@ -197,6 +198,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         outside.addPath(bodyContour)
         bodyPaint.style = Paint.Style.FILL
         bodyPaint.color = 0x0C000000
+        bodyPaint.alpha = (12f * SwipeVisualPolicy.remaining(travel, height)).toInt()
         canvas.drawPath(outside, bodyPaint)
     }
 
@@ -214,14 +216,15 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         try {
             canvas.translate(0f, shift)
             val f = currentFrame()
-            val appearance = SwipeVisualPolicy.appearance(travel, density)
+            val appearance = SwipeVisualPolicy.appearance(travel, density) *
+                SwipeVisualPolicy.remaining(travel, height)
             val opacity = appearance * textureOpacity(f)
             v.getLocationOnScreen(location)
             val refracted = drawOpticalEdge(canvas, f, location[0].toFloat(),
                 location[1] + shift, radius, density, appearance, opacity)
-            // Drive opacity/geometry on display vsync while the swipe is visible,
-            // not on the much slower wallpaper-copy cadence.
-            v.postInvalidateOnAnimation()
+            // MOVE and spring frames drive geometry. A stationary finger
+            // over a static wallpaper must not keep redrawing the whole shade.
+            if (f != null && f === liveFrame && frame == null) v.postInvalidateOnAnimation()
             recordCadence()
             val now = android.os.SystemClock.uptimeMillis()
             if (lastStatusFrame == 0L || now - lastStatusFrame >= 250L) {
@@ -328,7 +331,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
     }
 
     /** Use the same real backdrop shader on the indicator, not a solid-white fill. */
-    fun drawPill(canvas: Canvas, bounds: RectF): Boolean {
+    fun drawPill(canvas: Canvas, bounds: RectF, strength: Float = 1f): Boolean {
         val v = owner.get() ?: return false
         if (bounds.isEmpty || wallpaperUser < 0 ||
             ActivityManager::class.java.callStatic("getCurrentUser") != wallpaperUser) return false
@@ -339,7 +342,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                     android.os.SystemClock.uptimeMillis())
             } ?: return false
         return drawOpticalPill(canvas,bounds,f,location[0]+bounds.left,
-            location[1]+bounds.top,v.resources.displayMetrics.density,textureOpacity(f))
+            location[1]+bounds.top,v.resources.displayMetrics.density,textureOpacity(f)*strength)
     }
 
     fun drawCoverPill(canvas:Canvas,bounds:RectF,backdrop:BackdropFrame?,sampleY:Float):Boolean {
@@ -397,16 +400,6 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 if (pillLens == null) pillLens = BackdropV2Lens()
             }
         }
-    }
-
-    /** Handoff only a recent, same-user wallpaper texture to the visual prelude. */
-    fun transitionFrame(): BackdropFrame? {
-        val v = owner.get() ?: return null
-        val user = v.context.call("getUserId") as? Int ?: return null
-        if (user != wallpaperUser || ActivityManager::class.java.callStatic("getCurrentUser") != user)
-            return null
-        val candidate = currentFrame() ?: return null
-        return candidate.takeIf { !it.bitmap.isRecycled && textureOpacity(it) > 0f }
     }
 
     private fun currentFrame(): BackdropFrame? {

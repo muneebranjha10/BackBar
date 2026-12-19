@@ -14,6 +14,12 @@ internal object PinLegibility {
         screenHeight > 0 && iconHeight in 1..(screenHeight / 4) &&
             center > screenHeight * .55f && center <= screenHeight
 
+    fun fingerprintActive(option: Boolean?, enrolled: Boolean?): Boolean? =
+        if (option == false || enrolled == false) false else option ?: enrolled
+
+    fun lowerRows(hardware: Boolean, active: Boolean?, target: Int?): Boolean =
+        target == null && !(active ?: hardware)
+
     /** The Samsung unlock option, when available, takes precedence over
      * hardware presence. Never place a key over a real visible target. */
     fun keypadLimit(model: String, hardware: Boolean, option: Boolean?,

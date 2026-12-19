@@ -7,6 +7,10 @@ import kotlin.math.abs
 internal object StackSwipe {
     enum class Result { WAIT, PASS, TAKE }
 
+    fun trackOutsideCard(y: Float, height: Float, gestures: Boolean): Boolean =
+        gestures && y.isFinite() && height.isFinite() && height > 0f &&
+            y >= .27f * height && y < .76f * height
+
     fun decide(dx: Float, dy: Float, slop: Float, age: Long, timeout: Int, pointers: Int): Result {
         if (!dx.isFinite() || !dy.isFinite() || !slop.isFinite() || slop <= 0f ||
             pointers != 1 || age < 0 || age >= timeout) return Result.PASS

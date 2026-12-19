@@ -26,6 +26,7 @@ internal class PinGlassKey(
     private val pool = Paint(Paint.ANTI_ALIAS_FLAG)
     private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
     private val contrast = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val inkBed = Paint(Paint.ANTI_ALIAS_FLAG)
     // Keep dark OEM digits legible on a bright native theme. No label text is read.
     private val darkInk = nativePad && (owner as? android.view.ViewGroup)?.let { group ->
         (0 until group.childCount).mapNotNull { group.getChildAt(it) as? android.widget.TextView }
@@ -80,6 +81,11 @@ internal class PinGlassKey(
             else intArrayOf(0x5cffffff,0x15101a2a,0x36050b18,0x40f0e2ff),
             floatArrayOf(0f,.30f,.73f,1f), Shader.TileMode.CLAMP)
         if (ios) {
+            // Shade only the white numeral and legend area. Leave the
+            // refracted edge and specular highlight clear.
+            if (!darkInk) inkBed.shader = RadialGradient(x, y, radius,
+                intArrayOf(0x70081521, 0x62081521, 0x00081521),
+                floatArrayOf(0f, .53f, .94f), Shader.TileMode.CLAMP)
             reflection.shader = LinearGradient(x-radius,y-radius*.65f,x+radius,y+radius*.65f,
                 intArrayOf(0x00FFFFFF,0x04FFFFFF,0x61E5F8FF,0x0CFFFFFF,0x00122233,0x45CDEAFF),
                 floatArrayOf(0f,.19f,.32f,.41f,.68f,1f), Shader.TileMode.CLAMP)
@@ -141,6 +147,10 @@ internal class PinGlassKey(
                 canvas.drawCircle(cx,cy,radius,pool)
                 edge.alpha = (opacity*.32f).roundToInt()
                 canvas.drawCircle(cx,cy,radius,edge)
+                if (!darkInk) {
+                    inkBed.alpha = opacity
+                    canvas.drawCircle(cx, cy, radius, inkBed)
+                }
                 rim.alpha = (opacity * (.54f + .30f * glow)).roundToInt()
                 canvas.drawCircle(cx, cy, radius - rim.strokeWidth*.5f, rim)
                 reportDrawn()
@@ -177,6 +187,10 @@ internal class PinGlassKey(
         if (glow > 0f) {
             light.alpha = (opacity * glow * (if (deleting) .68f else if (optics.lensDrawn) .26f else .87f)).roundToInt()
             canvas.drawCircle(cx, cy, radius, light)
+        }
+        if (ios && !deleting && !darkInk) {
+            inkBed.alpha = opacity
+            canvas.drawCircle(cx, cy, radius, inkBed)
         }
         sweep.setTranslate(glow * radius * .34f, if (ios) glow * radius * .10f else 0f)
         rim.shader?.setLocalMatrix(sweep)

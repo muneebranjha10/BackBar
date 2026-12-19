@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SwipeVisualPolicyTest {
+    @Test fun edgeDisappearsBeforeItFloatsOverAnEmptyLockscreen() {
+        assertEquals(1f, SwipeVisualPolicy.remaining(0f, 2340), 0f)
+        assertEquals(0f, SwipeVisualPolicy.remaining(900f, 2340), 0f)
+        assertEquals(0f, SwipeVisualPolicy.remaining(1f, 0), 0f)
+        assertEquals(0f, SwipeVisualPolicy.remaining(Float.NaN, 2340), 0f)
+        for (h in listOf(1560, 2340, 3120)) {
+            var previous = 1f
+            for (y in 0..h) {
+                val alpha = SwipeVisualPolicy.remaining(y.toFloat(), h)
+                assertTrue(alpha >= 0f && alpha <= previous + .00001f)
+                previous = alpha
+            }
+        }
+    }
     @Test fun glassPillExposesTextureAndKeepsContrastWithoutIt() {
         for (style in 2..3) {
             val tint = SwipeVisualPolicy.pillTint(style,true)

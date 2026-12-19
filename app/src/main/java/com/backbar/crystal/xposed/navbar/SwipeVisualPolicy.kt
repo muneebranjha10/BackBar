@@ -11,6 +11,12 @@ internal object SwipeVisualPolicy {
         if (!distance.isFinite() || !density.isFinite() || density <= 0f) 0f
         else smooth(distance / (12f*density))
 
+    // Retire the floating edge with the disappearing keyguard content.
+    // A reverse drag follows the same curve without a separate animator.
+    fun remaining(distance: Float, height: Int): Float =
+        if (!distance.isFinite() || height <= 0) 0f
+        else 1f - smooth((distance / height - .10f) / .16f)
+
     // Retain contrast without painting over the refracted wallpaper.
     fun pillTint(style: Int, hasTexture: Boolean): Int = when {
         style !in 2..3 -> if (hasTexture) 147 else 255

@@ -288,12 +288,8 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                                 (child is android.widget.TextView || child is android.widget.ImageView)
                         }
                 })
-            if (ok && ios) {
-                // A stock Samsung row can clip the 20% spring expansion.
-                keys.mapNotNull { it.view.parent as? ViewGroup }.distinct()
-                    .filter { it !== root && it.parent is ViewGroup }
-                    .forEach(::allowOverflow)
-            }
+            // On unverified native spacing keep the glow inside each
+            // key and preserve the original clipping and touch geometry.
             if (!ok) {
                 keys.clear()
                 waitingForLayout = true
@@ -340,7 +336,10 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             if (button.javaClass.name != KG + "NumPadButton" || button.parent !== lines.last()) return false
             if (!fit.fit(root, grid, lines)) return false
             delete = Key(button, keys.last().top, optics, drop, ios, deleting = true)
+            val growth = fit.maxGrowth
+            delete?.growth = minOf(.085f, growth)
             for (key in keys) {
+                key.growth = growth
                 val row = lines.indexOfFirst { key.view.parent === it }
                 key.topRow = row == 0
                 key.row = row
@@ -456,7 +455,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                             fit.adjusted -> "adjusted"
                             else -> "reference"
                         })
-                        nativeArrival = (root.field("mAppearAnimator") as? ValueAnimator)?.isStarted == true
+                        nativeArrival = (root.field("mAppearAnimator") as? android.animation.Animator)?.isStarted == true
                     }
                 } else if (layoutChanged && !materialOnly && keys.isNotEmpty()) {
                     layoutChanged = false
@@ -490,6 +489,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         var row = 3
         var column = 1
         var topRow = false
+        var growth = 0f
         private var pose = PinKeyFrames.rest
         private var pressed = false
         private var material: PinGlassKey? = null
@@ -541,6 +541,9 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             if (phase == PinKeyFrames.Phase.PRESS || pulse) drop.stop()
             pressed = down
             val arriving = phase == PinKeyFrames.Phase.ARRIVE
+            // The Samsung panel already owns the entrance when its animator
+            // is running. Do not start a second set of ten animations.
+            if (ios && arriving && nativeArrival) return
             val from = pose
             val length = when {
                 ios && arriving -> IosPin.OPEN
@@ -552,7 +555,6 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 else -> PinKeyFrames.RELEASE_MS
             }
             if (ios) rate.request(view,length)
-            val growth = if (deleting) .085f else IosPin.GROWTH
             fun sample(t: Float) = if (ios && arriving) IosPin.entrance(row, column, t)
                 else if (ios) IosPin.contact(from, down, t, growth)
                 else if (arriving) PinKeyFrames.entrance(t, nativeArrival)
@@ -565,7 +567,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             val native = view.animation?.takeIf { it !== motion && !it.hasEnded() }
             // Drive iOS lens and diameter on the same display frame. An
             // OEM animation retains priority and still gets the optical pulse.
-            lightAnimation = if (ios && native == null) null else ValueAnimator.ofFloat(0f, 1f).apply {
+            lightAnimation = if (ios && !nativePad && native == null) null else ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = length
                 interpolator = LinearInterpolator()
                 addUpdateListener {
@@ -576,7 +578,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 }
                 start()
             }
-            if (native != null) return
+            if (native != null || nativePad) return
             val tween = object : Animation() {
                 override fun applyTransformation(time: Float, transform: Transformation) {
                     if (motion !== this) return

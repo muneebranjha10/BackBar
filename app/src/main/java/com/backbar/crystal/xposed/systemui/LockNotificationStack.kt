@@ -16,6 +16,8 @@ import android.view.ViewTreeObserver
 import android.view.accessibility.AccessibilityManager
 import android.view.animation.LinearInterpolator
 import androidx.core.view.isVisible
+import com.backbar.crystal.data.source.PrefKeys
+import com.backbar.crystal.xposed.prefs.ModulePrefs
 import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.call
@@ -95,9 +97,26 @@ internal object LockNotificationStack {
         }
     }
 
+    // A Samsung group has one direct list row plus native child backgrounds
+    // inside its NotificationChildrenContainer. Use the summary only for host
+    // checks. No child is ever promoted to a new independently moving card.
+    internal fun stackOwner(row: View): View? {
+        val container = row.parent as? ViewGroup ?: return null
+        if (parentType?.isInstance(container) == true) return row
+        if (container.javaClass.name !=
+            "com.android.systemui.statusbar.notification.stack.NotificationChildrenContainer") return null
+        val summary = container.parent as? View ?: return null
+        if (rowType?.isInstance(summary) != true || parentType?.isInstance(summary.parent) != true)
+            return null
+        return summary.takeIf { StackMaterial.linkedChild(
+            container.field("mContainingNotification") === summary,
+            summary.field("mChildrenContainer") === container,
+            row.field("mNotificationParent") === summary) }
+    }
+
     internal fun inKeyguardHost(row: View): Boolean {
-        val group = row.parent as? ViewGroup ?: return false
-        return parentType?.isInstance(group) == true && keyguardHost(group)
+        val group = stackOwner(row)?.parent as? ViewGroup ?: return false
+        return keyguardHost(group)
     }
 
     fun install(): Int {
@@ -219,7 +238,7 @@ internal object LockNotificationStack {
 
     fun observe(row: View) {
         if (!enabled()) return
-        val host = row.parent as? ViewGroup ?: return
+        val host = stackOwner(row)?.parent as? ViewGroup ?: return
         guarded(Unit) { watch(host) }
     }
 
@@ -321,7 +340,11 @@ internal object LockNotificationStack {
             tapOnCard = deck.onFrontCard(e.rawY)
             return Dispatch.CONSUME
         }
-        tracking = e.downTime
+        // Outside an actual card, stacking alone must not claim a native
+        // unlock gesture. A swipe near the fingerprint area always stays stock.
+        if (StackSwipe.trackOutsideCard(y, h,
+                ModulePrefs.boolean(PrefKeys.IOS_LOCKSCREEN_GESTURES, false)))
+            tracking = e.downTime
         return Dispatch.PLATFORM
     }
 
@@ -343,9 +366,12 @@ internal object LockNotificationStack {
 
     fun tilt(row: View): Float = session?.tilt(row) ?: 0f
 
-    fun materialAllowed(row: View): Boolean = enabled() &&
-        !PinKeyMotion.showingPanel() && inKeyguardHost(row) &&
-        (row.hasWindowFocus() || session?.kept(row) == true)
+    fun materialAllowed(row: View): Boolean {
+        if (!enabled() || PinKeyMotion.showingPanel()) return false
+        val owner = stackOwner(row) ?: return false
+        val group = owner.parent as? ViewGroup ?: return false
+        return keyguardHost(group) && (row.hasWindowFocus() || session?.kept(owner) == true)
+    }
 
     private class Row(val view: View) {
         private val revealClip = Rect()
@@ -498,7 +524,9 @@ internal object LockNotificationStack {
             // A card can finish measuring between DOWN and the first MOVE,
             // after the last pre-draw tried to fold it. Recheck once before
             // cancelling the platform gesture, not on every unowned MOVE.
-            if (!expanded && rows.isEmpty() && visibleRows(group) >= 2) fold(group)
+            val visible = visibleRows(group)
+            if (visible == 0) return false
+            if (!expanded && rows.isEmpty() && visible >= 2) fold(group)
             return StackSwipe.canHandoff(expanded, dy,
                 readyDeck = { dragReady(group) }, nativeList = { canOpenList(group) })
         }

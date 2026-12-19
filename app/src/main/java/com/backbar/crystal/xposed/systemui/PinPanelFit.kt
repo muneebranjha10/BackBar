@@ -38,6 +38,7 @@ internal class PinPanelFit(private val ios: Boolean = false) {
     private var messageStart = 0
     private var messageEnd = 0
     private var layout: PinLayoutSpec? = null
+    val maxGrowth: Float get() = layout?.let { IosPin.growth(it.diameter, it.spacing) } ?: 0f
     private var applied = false
     var invalidLabels = false
         private set
@@ -165,10 +166,11 @@ internal class PinPanelFit(private val ios: Boolean = false) {
             val delta = (h * (if (ios) 1399f / 1536f else .933f)).toInt() - (origin[1] + emergency.height / 2)
             minOf(originalFooter + delta, inputBottom - footer.height).coerceAtLeast(originalFooter)
         } else originalFooter
-        val option = LockClearance.fingerprintOption()
-        val limit = PinLegibility.keypadLimit(Build.MODEL, scanner, option, h, footerY,
-            LockClearance(panel).sensorTop(window, option))
-        val plan = PinLayoutSpec.create(w, h, panel.resources.displayMetrics.density, limit, ios) ?: return false
+        val option = LockClearance.keypadFingerprint()
+        val target = LockClearance(panel).sensorTop(window, option)
+        val limit = PinLegibility.keypadLimit(Build.MODEL, scanner, option, h, footerY, target)
+        val plan = PinLayoutSpec.create(w, h, panel.resources.displayMetrics.density, limit, ios,
+            lowerRows = PinLegibility.lowerRows(scanner, option, target)) ?: return false
         val d = plan.diameter
         val startY = plan.inputTop
         val area = inputBottom - startY

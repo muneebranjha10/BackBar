@@ -167,7 +167,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             }
         }
         item(key = "face_unlock_motion") {
-            RootedMenuRow("Face ID-style swipe animation", "Top Face ID glyph · native PIN fallback after up to 5 seconds",
+            RootedMenuRow("Face ID-style swipe animation", "Shows a glyph during a native face scan. PIN opens without an added wait.",
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FACE_UNLOCK_MOTION), enabled,
                 { viewModel.onToggle(GlassToggle.FACE_UNLOCK_MOTION, it) })
         }
@@ -268,12 +268,12 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 !active -> connection
                 status.stackHooks == 0 -> "Lock screen stack unavailable. See Diagnostics."
                 !state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS) ->
-                    "Glass cards on the lock screen. Swipe up or down from the middle to expand."
+                    "Glass cards on the lock screen. Drag a stack to expand it."
                 status.stackHooks == null -> "Waiting for the System UI report"
                 !status.stackEnabled -> "Waiting for System UI to apply the stack setting"
                 !status.stackDrawn ->
                     "Waiting for two visible cards. Choose detailed lock screen notifications in Samsung Settings."
-                else -> "Swipe up from the middle to open. Swipe down or tap × to fold."
+                else -> "Drag the stack to open. Swipe down or tap × to fold."
             }
             RootedMenuRow("Stack notifications", summary,
                 R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS), enabled,
@@ -291,7 +291,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         }
         item(key = "ios_lockscreen_gestures") {
             RootedMenuRow("iPhone-style lock screen gestures", if (state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS))
-                    "Stack notifications handles middle swipes. Swipe from the bottom to unlock."
+                    "Swipe in the middle for notifications. Swipe from the bottom to unlock."
                 else "Swipe up from the middle for notifications or from the bottom to unlock",
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.IOS_LOCKSCREEN_GESTURES), enabled,
                 { viewModel.onToggle(GlassToggle.IOS_LOCKSCREEN_GESTURES, it) })

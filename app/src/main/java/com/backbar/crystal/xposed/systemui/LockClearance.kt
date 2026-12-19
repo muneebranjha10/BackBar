@@ -35,11 +35,23 @@ internal class LockClearance(owner: View) {
     companion object {
         private var monitor = WeakReference<Any>(null)
 
-        // Reuse the shade's existing reference. Query the current user's
-        // layout option at fit time, never enrollments or biometric data.
+        // Reuse the shade's existing monitor. No stored biometric state.
         fun observe(panel: Any?) {
             val current = panel.field("mUpdateMonitor") ?: return
             if (monitor.get() !== current) monitor = WeakReference(current)
+        }
+
+        // Only at keypad fit time. One UI can retain the option after the
+        // last print was removed. Use the under-display status only on an
+        // under-display device. The measured target always has priority.
+        fun keypadFingerprint(): Boolean? {
+            val option = fingerprintOption()
+            val m = monitor.get() ?: return option
+            if (option == false) return false
+            return runCatching {
+                if (m.call("isUdfpsSupported") != true) option
+                else PinLegibility.fingerprintActive(option, m.call("isUdfpsEnrolled") as? Boolean)
+            }.getOrDefault(option)
         }
 
         fun fingerprintOption(): Boolean? = runCatching {
