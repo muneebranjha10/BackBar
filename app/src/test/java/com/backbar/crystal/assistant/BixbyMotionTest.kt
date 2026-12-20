@@ -171,6 +171,8 @@ class BixbyMotionTest {
         for (time in listOf(0L,1200L,4500L,9000L))
             assertEquals(Stage.LISTENING,r.update("IDLE","Empty",false,time))
         r.update("PROCESSING","Loading",false,9200)
+        assertEquals(Stage.THINKING,r.update("RESPONDING","Loading",true,9350))
+        assertEquals(Stage.THINKING,r.update("RESPONDING","Loading",true,9830))
         assertEquals(Stage.THINKING,r.update("RESPONDING","Streaming",true,9900))
         assertEquals(Stage.THINKING,r.update("RESPONDING","Loading",false,9940))
         assertEquals(Stage.THINKING,r.update("RESPONDING","Streaming",true,9990))

@@ -145,11 +145,12 @@ internal class BixbyStages {
     private var visibleSince = -1L
     fun update(state: String, phase: String, hasVisibleResult: Boolean, now: Long): Stage {
         val fresh = state == "LISTENING"
-        val response = hasVisibleResult && !fresh &&
+        val loading = phase == "Loading" || phase == "Reasoning"
+        val response = hasVisibleResult && !fresh && !loading &&
             (state == "RESPONDING" || phase == "Completed" || phase == "Streaming" ||
                 (current == Stage.ANSWER && state == "IDLE"))
         val waiting = !fresh && (state == "PROCESSING" || state == "RESPONDING" ||
-            phase == "Loading" || phase == "Reasoning")
+            loading)
         // One UI mounts a coloured placeholder before its live result.
         // Require a second sample even when recognition took a long time.
         if (!response) visibleSince = -1L

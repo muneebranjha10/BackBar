@@ -224,7 +224,9 @@ half4 main(float2 p) {
                 // Unknown Samsung state: never leave a real result hidden indefinitely.
                 if (result && !answering && state != "LISTENING") {
                     if (unmatchedSince < 0L) unmatchedSince = now
-                    if (now-unmatchedSince > 1200L) return stop()
+                    // Loading can outlast the usual fallback on slower phones.
+                    val timeout = if (phase == "Loading" || phase == "Reasoning") 8000L else 1200L
+                    if (now-unmatchedSince > timeout) return stop()
                 } else unmatchedSince = -1L
                 if (answering) placement.measure(now,phase == "Streaming")
                 else placement.probe.reset()
