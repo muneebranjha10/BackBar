@@ -1,140 +1,33 @@
-import com.android.build.api.variant.impl.VariantOutputImpl
-import java.io.FileInputStream
-import java.util.Properties
-
 plugins {
-    alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.kotlin.serialization)
+    id("com.android.application")
 }
 
 android {
-    namespace = "com.backbar.crystal"
-    compileSdk {
-        version = release(37)
-    }
-
+    namespace = "io.github.muneebranjha10.orbitunlock"
+    compileSdk { version = release(37) }
     defaultConfig {
-        applicationId = "com.backbar.crystal"
-        minSdk = 36
+        applicationId = "io.github.muneebranjha10.orbitunlock"
+        minSdk = 33
         targetSdk = 37
-        versionCode = 111
-        versionName = "2.9.0-pin.40"
-        // Disable the Home notification service and both hosts together.
-        // A restored preference must not reactivate the unfinished slide.
-        val homeSlideAvailable = false
-        buildConfigField("boolean", "HOME_SLIDE_AVAILABLE", homeSlideAvailable.toString())
-        manifestPlaceholders["homeSlideAvailable"] = homeSlideAvailable
-    }
-
-    val keystorePropertiesFile = rootProject.file("keystore.properties")
-    var releaseSigning = signingConfigs.getByName("debug")
-
-    try {
-        val keystoreProperties = Properties()
-        FileInputStream(keystorePropertiesFile).use { inputStream ->
-            keystoreProperties.load(inputStream)
-        }
-
-        releaseSigning = signingConfigs.create("release") {
-            keyAlias = keystoreProperties.getProperty("keyAlias")
-            keyPassword = keystoreProperties.getProperty("keyPassword")
-            storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
-            storePassword = keystoreProperties.getProperty("storePassword")
-        }
-    } catch (_: Exception) {
-    }
-
-    buildTypes {
-        debug {
-            signingConfig = releaseSigning
-        }
-        release {
-            optimization {
-                enable = true
-            }
-            signingConfig = releaseSigning
-        }
-        // Keep Xposed entry points and runtime reflection names intact. CI
-        // uses its temporary test certificate when no release key is present.
-        create("beta") {
-            isDebuggable = false
-            optimization { enable = false }
-            signingConfig = releaseSigning
-            matchingFallbacks += listOf("release")
-        }
-        create("dev") {
-            initWith(getByName("release"))
-            optimization {
-                enable = true
-            }
-            signingConfig = releaseSigning
-            matchingFallbacks += listOf("release")
-        }
-        create("review") {
-            initWith(getByName("release"))
-            optimization {
-                enable = true
-            }
-            signingConfig = signingConfigs.getByName("debug")
-            matchingFallbacks += listOf("release")
-        }
-    }
-    androidResources {
-        // Keep the historical renders out of every installable variant.
-        ignoreAssetsPatterns.addAll(listOf("eclipse.mp4", "LiquidBar-Eclipse.mp4"))
-        noCompress.add("m4a")
-    }
-    lint {
-        checkReleaseBuilds = false
+        versionCode = 1
+        versionName = "1.0.0-test.1"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-    buildFeatures {
-        compose = true
-        buildConfig = true
-    }
-}
-
-androidComponents {
-    onVariants { variant ->
-        variant.outputs.forEach { output ->
-            if (output is VariantOutputImpl) {
-                output.outputFileName = "LiquidBar ${android.defaultConfig.versionName}.apk"
-            }
+    buildTypes {
+        create("preview") {
+            isDebuggable = false
+            optimization { enable = false }
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
         }
     }
 }
 
-tasks.register("printVersionName") {
-    val versionName = android.defaultConfig.versionName
-    doLast {
-        println(versionName)
-    }
-}
-
 dependencies {
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.compose.foundation)
-    implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.navigation3.runtime)
-    implementation(libs.androidx.navigation3.ui)
-    implementation(libs.androidx.lifecycle.viewmodel.navigation3)
-    implementation(libs.kotlinx.serialization.core)
-    implementation(libs.kyant.backdrop)
-    implementation(libs.kyant.shapes)
-    implementation(libs.libxposed.service)
-    compileOnly(libs.libxposed.api)
-    debugImplementation(libs.androidx.compose.ui.tooling)
+    compileOnly("io.github.libxposed:api:102.0.0")
+    implementation("io.github.libxposed:service:102.0.0")
     testImplementation("junit:junit:4.13.2")
 }

@@ -1,5 +1,3 @@
 plugins {
-    alias(libs.plugins.android.application) apply false
-    alias(libs.plugins.kotlin.compose) apply false
-    alias(libs.plugins.kotlin.serialization) apply false
+    id("com.android.application") version "9.5.0" apply false
 }

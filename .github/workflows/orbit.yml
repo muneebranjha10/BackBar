@@ -1,0 +1,61 @@
+name: Orbit Unlock APK
+on:
+  push:
+    branches: [standalone/orbit-unlock]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - name: Test trajectories, check Android resources and build
+        run: bash gradlew :app:testDebugUnitTest :app:lintDebug :app:assemblePreview --continue --stacktrace
+      - name: Verify animation tests
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob,xml.etree.ElementTree as ET
+          suites=[ET.parse(f).getroot() for f in glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml')]
+          for suite in suites: print(suite.attrib)
+          assert any(s.get('name','').endswith('UnlockFlightTest') and int(s.get('tests'))>=5 for s in suites)
+          assert all(all(int(s.get(k))==0 for k in ('skipped','failures','errors')) for s in suites)
+          PY
+      - name: Check standalone package, scope and signature
+        run: |
+          set -euo pipefail
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          mkdir -p dist
+          cp app/build/outputs/apk/preview/*.apk dist/OrbitUnlock-1.0.0-test.1.apk
+          cd dist
+          apk=OrbitUnlock-1.0.0-test.1.apk
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/aapt" dump badging "$apk" > ../badging.txt
+          grep -F "package: name='io.github.muneebranjha10.orbitunlock' versionCode='1' versionName='1.0.0-test.1'" ../badging.txt
+          grep -F "application-label:'Orbit Unlock'" ../badging.txt
+          if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
+          unzip -tq "$apk"
+          test "$(unzip -p "$apk" META-INF/xposed/scope.list)" = 'com.sec.android.app.launcher'
+          test "$(unzip -p "$apk" META-INF/xposed/java_init.list)" = 'io.github.muneebranjha10.orbitunlock.OrbitModule'
+          python3 - <<'PY'
+          import zipfile,glob
+          with zipfile.ZipFile(glob.glob('*.apk')[0]) as z:
+              code=b''.join(z.read(f) for f in z.namelist() if f.endswith('.dex'))
+              assert all(x in code for x in (b'UnlockTracks;',b'UnlockFlight$Pose;',b'UnlockWorkspace;',b'OrbitPreview;',b'duration_ms'))
+              assert not any(x in code.lower() for x in (b'com/backbar/',b'com.backbar.',b'liquidbar'))
+          PY
+          sha256sum "$apk" | tee "$apk.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OrbitUnlock-1.0.0-test.1
+          path: dist/*
+          if-no-files-found: error
