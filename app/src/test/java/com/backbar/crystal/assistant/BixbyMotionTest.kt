@@ -171,6 +171,16 @@ class BixbyMotionTest {
         assertFalse(m.moving(200))
         assertEquals(1.12f,m.sample(200).h,0f)
     }
+    @Test fun emptyResponseCannotRevealTheNativeLoadingPlate() {
+        val route = BixbyStages()
+        route.update("PROCESSING","Loading",true,0L)
+        assertEquals(Stage.THINKING,route.update("RESPONDING","Empty",true,620L))
+        assertEquals(Stage.THINKING,route.update("RESPONDING","Empty",true,960L))
+        assertEquals(Stage.THINKING,route.update("STREAMING","Streaming",false,1000L))
+        assertEquals(Stage.THINKING,route.update("STREAMING","Streaming",true,1020L))
+        assertEquals(Stage.ANSWER,route.update("STREAMING","Streaming",true,1100L))
+        assertEquals(Stage.ANSWER,route.update("IDLE","Completed",true,1120L))
+    }
     @Test fun followsAssistantAndWaitsForRealAnswer() {
         val r = BixbyStages()
         assertEquals(Stage.LISTENING,r.update("LISTENING","Completed",true,0))

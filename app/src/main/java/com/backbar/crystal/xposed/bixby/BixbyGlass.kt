@@ -52,7 +52,10 @@ half4 main(float2 p) {
     if (compact) {
         // Keep native shaping, line breaks and streaming updates, with white ink.
         float coverage = clamp((min(c.r,c.g)-.08)/.84,0.,1.);
-        return half4(half(coverage*reveal*(1.-plate))*s.a);
+        // Reveal from the first line down without extracting or reflowing the text.
+        float row = smoothstep(lines.x,lines.y,at.y);
+        float inkProgress = smoothstep(.36*row,.72+.28*row,reveal);
+        return half4(half(coverage*inkProgress*(1.-plate))*s.a);
     }
     float navy = smoothstep(.045,.15,c.b-max(c.r,c.g))
         * (1.0-smoothstep(.43,.64,c.b));
@@ -381,6 +384,14 @@ half4 main(float2 p) {
                 applied = null
             }
         }
+        // In FlexibleWindow 4.1.30.2 these are separate siblings of the
+        // renderer. Move only the decorative backing, leaving all actions live.
+        private val backing = if (area.part("flexible_renderer_view") != null)
+            listOf("flexible_blur_background","flexible_blur_dim_background")
+                .mapNotNull { area.part(it) }
+                .filter { it.parent === area && !it.isClickable && !it.isFocusable }
+                .map { Shift(it,true) }
+            else emptyList()
         private val vertical = Shift(content,false)
         private val horizontal = Shift(content,true)
         private val hidden = mutableMapOf<View,Shift>()
@@ -401,6 +412,7 @@ half4 main(float2 p) {
             // Let a clipped native renderer paint at its real horizontal
             // position before choosing the first target height.
             hidden.remove(area)?.reset()
+            backing.forEach { it.to(-2*area.width) }
             probe.measure(now,streaming)
         }
         var cardTop = 0f
@@ -454,6 +466,7 @@ half4 main(float2 p) {
                 hidden.getOrPut(child) { Shift(child,true) }.to(-2*dim.width-child.width)
             }
             if (!answering) {
+                backing.forEach { it.reset() }
                 trimParent(null)
                 vertical.reset()
                 horizontal.reset()
@@ -462,6 +475,7 @@ half4 main(float2 p) {
                 return true
             }
             dim.getLocationOnScreen(xy)
+            backing.forEach { it.to(-2*area.width) }
             val origin = xy[1]
             val center = xy[0]+dim.width/2
             val unit = BixbyMotion.unit(dim.width,dim.height)
@@ -527,6 +541,7 @@ half4 main(float2 p) {
             horizontal.reset()
             hidden.values.forEach { it.reset() }
             hidden.clear()
+            backing.forEach { it.reset() }
         }
     }
 }

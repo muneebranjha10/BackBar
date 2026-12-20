@@ -184,6 +184,9 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
                 val view = BixbySurface(root.context)
                 active = view
                 view.demo = root
+                view.light.typeface = runCatching {
+                    Typeface.createFromAsset(root.context.assets,"eclipse/inter.ttf")
+                }.getOrNull()
                 view.failure = { view.finish.run() }
                 view.optical = runCatching {
                     root.findViewById<View>(android.R.id.content)?.let { BixbyRefraction(it) }

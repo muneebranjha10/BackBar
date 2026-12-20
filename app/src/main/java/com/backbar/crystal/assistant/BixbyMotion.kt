@@ -157,7 +157,9 @@ internal class BixbyStages {
 
     fun update(state: String, phase: String, hasVisibleResult: Boolean, now: Long): Stage {
         val fresh = state == "LISTENING"
-        val loading = phase == "Loading" || phase == "Reasoning"
+        // Bixby 4.1.30.2 can enter RESPONDING before the renderer leaves Empty.
+        val loading = phase == "Loading" || phase == "Reasoning" ||
+            (phase == "Empty" && state == "RESPONDING")
         if (!hasVisibleResult || fresh) fallbackSince = -1L
         else if (fallbackSince < 0L || loading != wasLoading) fallbackSince = now
         wasLoading = loading
@@ -173,6 +175,7 @@ internal class BixbyStages {
             (state == "RESPONDING" || phase == "Completed" || phase == "Streaming" ||
                 (current == Stage.ANSWER && state == "IDLE"))
         val waiting = !fresh && (state == "PROCESSING" || state == "RESPONDING" ||
+            phase == "Streaming" ||
             loading)
         // One UI mounts a coloured placeholder before its live result.
         // Require a second sample even when recognition took a long time.

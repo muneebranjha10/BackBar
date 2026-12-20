@@ -2,6 +2,8 @@ package com.backbar.crystal.xposed.apps
 
 import android.app.Activity
 import android.animation.ValueAnimator
+import android.graphics.Typeface
+import com.backbar.crystal.xposed.systemui.PinTypography
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.LinearGradient
@@ -233,7 +235,17 @@ internal object SearchBarGlass {
             // A nested verified SearchView/FinderContainer owns its own effect.
             return null
         }
-        if (launcher && name.endsWith(".FinderSearchView") && fits(host)) return host
+        if (launcher && name.endsWith(".FinderSearchView")) {
+            // One UI Home 18 nests an AppCompat search plate over the outer
+            // SearchView. Paint on the plate so its background cannot cover us.
+            for (id in listOf("search_plate","search_plate_frame")) {
+                val key = host.resources.getIdentifier(id,"id",host.context.packageName)
+                val plate = if (key == 0) null else host.findViewById<View>(key) as? ViewGroup
+                if (plate != null && fits(plate) && plate.width >= host.width*.74f &&
+                    plate.background != null) return plate
+            }
+            if (fits(host)) return host
+        }
         val fields = when {
             name == "com.samsung.android.settings.homepage.SearchView" -> listOf("searchPlate")
             name.endsWith(".EffectSearchView") -> listOf("searchPlate", "searchPlateFrame", "searchBar", "mSearchPlate")
@@ -338,6 +350,19 @@ internal object SearchBarGlass {
 
     private class Surface(private val target: ViewGroup, val owner: ViewGroup) {
         private val finder = owner.javaClass.name.endsWith(".FinderSearchView") || isFinderPill(owner)
+        private val field = if (owner.javaClass.name.endsWith(".FinderSearchView")) {
+            val key = owner.resources.getIdentifier("search_src_text","id",owner.context.packageName)
+            if (key == 0) null else owner.findViewById<View>(key) as? EditText
+        } else null
+        private val originalFace = field?.typeface
+        private val appliedFace = field?.let { input ->
+            PinTypography.load(input.context,ios = true)?.let {
+                Typeface.create(it,originalFace?.style ?: Typeface.NORMAL)
+            }
+        }
+        init {
+            if (appliedFace != null) field?.typeface = appliedFace
+        }
         private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private var tintHeight = 0f
         private var darkMode = false
@@ -574,6 +599,7 @@ internal object SearchBarGlass {
         }
 
         fun release() {
+            if (appliedFace != null && field?.typeface === appliedFace) field?.typeface = originalFace
             ready = false
             renderer?.release()
             renderer = null
