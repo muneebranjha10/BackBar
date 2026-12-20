@@ -307,7 +307,8 @@ internal object LockscreenHomeIndicator {
         if (box == null) { hide("Hidden: window geometry unavailable"); return }
         val width = (box.right - box.left).toInt()
         val height = (box.bottom - box.top).toInt()
-        val margin = (availableBottom - box.bottom).toInt()
+        val margin = SwipeVisualPolicy.margin(navigationMode,
+            (availableBottom - box.bottom).toInt(),root.resources.displayMetrics.density)
         val center = displaySize.x / 2 - location[0]
         val left = (center - width / 2).coerceIn(0, (root.width - width).coerceAtLeast(0))
         val bottom = availableBottom - margin

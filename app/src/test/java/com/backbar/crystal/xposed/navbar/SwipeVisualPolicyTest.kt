@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SwipeVisualPolicyTest {
+    @Test fun lowReaderRemainsClearWithButtonNavigationAndAResizedShade() {
+        val density = 450f/160f
+        for (windowGap in listOf(0,60,135)) {
+            val bottom = 2340-windowGap-SwipeVisualPolicy.reserve(0,135,windowGap,density)
+            val box = PillGeometry.calculateKeyguard(1080,1080,bottom)!!
+            val margin = (bottom-box.bottom).toInt()
+            val top = bottom - SwipeVisualPolicy.margin(0,margin,density) - (box.bottom-box.top)
+            assertTrue(top > 2172f+3f*density)
+            assertEquals(2205,bottom)
+            assertTrue(top+(box.bottom-box.top) < bottom)
+            assertEquals(margin,SwipeVisualPolicy.margin(2,margin,density))
+        }
+    }
+
     @Test fun missingDuplicateSignalsDoNotHideAConfirmedLockScreen() {
         fun show(panel: Boolean?, keyguard: Boolean?, bar: Int? = 1, locked: Boolean? = true,
                  occluded: Boolean? = false, fading: Boolean = false, doze: Boolean? = false,

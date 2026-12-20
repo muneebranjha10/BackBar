@@ -56,4 +56,10 @@ internal object SwipeVisualPolicy {
         val buttons = navInset.takeIf { it > 0 } ?: (48f * density + .5f).toInt()
         return (minOf(buttons,(96f * density).toInt()) - windowGap.coerceAtLeast(0)).coerceAtLeast(0)
     }
+
+    // The full-screen gesture margin is too large above a button strip
+    // next to a low optical reader. Keep a small gap on the button side.
+    fun margin(mode: Int, standard: Int, density: Float): Int =
+        if (mode == 0 && density.isFinite() && density > 0f)
+            minOf(standard, (3f*density + .5f).toInt().coerceAtLeast(1)) else standard
 }

@@ -95,7 +95,7 @@ internal object SamsungWallpaperProvider {
     })
 
     private fun available(e: WallpaperService.Engine) = runCatching {
-        val display = e.displayContext.display
+        val display = e.displayContext?.display
         LockFrost.eligible(e.wallpaperFlags and WallpaperManager.FLAG_LOCK != 0,
             e.isPreview,e.isVisible,display?.displayId == 0,display?.state == Display.STATE_ON)
     }.getOrDefault(false)
