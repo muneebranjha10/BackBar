@@ -5,6 +5,10 @@ import kotlin.math.roundToInt
 
 internal object GlassTiming {
     const val TARGET_HZ = 120f
+    fun economical(lowRam: Boolean, cores: Int, totalBytes: Long, saving: Boolean) =
+        lowRam || saving || cores in 1..4 || totalBytes in 1L..(4L shl 30)
+
+    fun frameRate(light: Boolean) = if (light) 30f else TARGET_HZ
     fun retryStartup(elapsed: Long) = elapsed in 0L until 1600L
     fun leaseInterval(age: Long) = when {
         age < 250L -> 110L

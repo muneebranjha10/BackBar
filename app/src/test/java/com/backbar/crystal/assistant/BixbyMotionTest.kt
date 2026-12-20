@@ -162,9 +162,19 @@ class BixbyMotionTest {
         assertEquals(Stage.THINKING,r.update("RESPONDING","Streaming",true,1900))
         assertEquals(Stage.THINKING,r.update("RESPONDING","Completed",false,2200))
         assertEquals(Stage.THINKING,r.update("RESPONDING","Completed",true,2300))
-        assertEquals(Stage.ANSWER,r.update("RESPONDING","Completed",true,2310))
+        assertEquals(Stage.ANSWER,r.update("RESPONDING","Completed",true,2380))
         assertEquals(Stage.ANSWER,r.update("IDLE","Completed",true,2450))
         assertEquals(Stage.LISTENING,r.update("LISTENING","Completed",true,2750))
+    }
+    @Test fun silenceAndShortLoadingFramesNeverOpenAReply() {
+        val r = BixbyStages()
+        for (time in listOf(0L,1200L,4500L,9000L))
+            assertEquals(Stage.LISTENING,r.update("IDLE","Empty",false,time))
+        r.update("PROCESSING","Loading",false,9200)
+        assertEquals(Stage.THINKING,r.update("RESPONDING","Streaming",true,9900))
+        assertEquals(Stage.THINKING,r.update("RESPONDING","Loading",false,9940))
+        assertEquals(Stage.THINKING,r.update("RESPONDING","Streaming",true,9990))
+        assertEquals(Stage.ANSWER,r.update("RESPONDING","Streaming",true,10080))
     }
     @Test fun materialRequiresCompleteNativePhonePad() {
         for (n in 0..12) for (panel in listOf(true,false))

@@ -66,13 +66,14 @@ jobs:
           pin = Path('app/src/main/java/com/backbar/crystal/xposed/systemui/IosPinLens.kt').read_text()
           skia.RuntimeEffect.MakeForShader(pin.split('"""')[1])
           bixby = Path('app/src/main/java/com/backbar/crystal/assistant/BixbyShader.kt').read_text()
-          profile, shellText, lensText = bixby.split('"""')[1::2]
+          profile, shellText, lightText, lensText = bixby.split('"""')[1::2]
           shell, refract = [skia.RuntimeEffect.MakeForShader(profile+s) for s in (shellText,lensText)]
           reply = Path('app/src/main/java/com/backbar/crystal/xposed/bixby/BixbyGlass.kt').read_text().split('"""')[1]
           skia.RuntimeEffect.MakeForShader(reply)
           # Exercise the actual mask against a synthetic One UI card and action icons.
           sample = """half4 sampleReply(float2 pos) {
               if (pos.y < 4.) return half4(.25,.29,.43,1.);
+              if (pos.x < 20. && pos.y > 35.) return half4(.34,.78,1.,1.);
               if (pos.x < 32.) return half4(.0,.07,.31,1.);
               if (pos.x < 64.) return half4(.91,.93,.97,1.);
               return half4(.75,.79,.87,1.);
@@ -85,6 +86,8 @@ jobs:
               brush.setShader(mask.makeShader(skia.Data.MakeWithCopy(struct.pack('7f',100,alpha,60,first,end,.89,100))))
               surface.getCanvas().drawPaint(brush)
               return surface.makeImageSnapshot().toarray()
+          assert renderReply(.65)[42,12,3] == 0
+          assert renderReply(1.)[42,12,3] == 255
           shown = renderReply(1.)
           assert shown[20,10,3] == 0 and shown[2,50,3] == 0
           assert shown[20,50,3] == 255 and shown[20,80,3] == 255
@@ -107,11 +110,11 @@ jobs:
           wait = bubble(384,86,43,0,0,2.)
           reply = bubble(432,239,55,0,1,2.)
           print('orb',calm[40,224],calm[207,224],live[132,224],np.abs(live[82:174].astype(float)-calm[82:174]).mean())
-          assert calm[40,224,3] > 248 and 8 < calm[207,224,3] < 145
+          assert 170 < calm[40,224,3] < 200 and 8 < calm[207,224,3] < 145
           assert live[0,0,3] == 0 and live[132,224,3] > 45
           assert np.abs(live[82:174].astype(float)-calm[82:174]).mean() > 5
           # Both faces of the spectral fold and the white seam must survive
-          # actual premultiplication, with black above and clear glass below.
+          # actual premultiplication, with tinted glass above and clear glass below.
           strip = live[100:188,110:338,:3].astype(float)
           print('seam',strip.min(axis=2).max())
           assert (strip[:,:,0]-strip[:,:,2]).max() > 80
@@ -126,7 +129,7 @@ jobs:
           assert calm[207,224,3] < 35 and calm[218,224,3] < 45
           assert wait[132,224,3] > 249 and wait[60,224,3] == 0
           assert reply[225,224,3] < reply[110,224,3]
-          assert reply[110,224,3] >= 249 and reply[231,224,3] < 66
+          assert 188 <= reply[110,224,3] <= 209 and reply[231,224,3] < 66
           print('Bixby shell, motion and transmission verified')
           np.savez_compressed('bixby-check.npz',frames=np.stack([calm,live,wait,reply,drop]))
           # Exercise the actual optics against a generated texture, including
@@ -158,6 +161,11 @@ jobs:
           assert np.abs(orb[roi][:,:,1]-flat[roi]).mean()>5
           assert np.abs(base[200:244,70:378]-answer[200:244,70:378]).mean() > 3
           assert np.abs(homeFrame(1,0)[160:235]-answer[160:235]).mean() > 2
+          skia.RuntimeEffect.MakeForShader(profile+lightText)
+          lite = (profile+lightText).replace('uniform shader content;',texture).replace('content.eval(', 'testTexture(')
+          lensEffect = skia.RuntimeEffect.MakeForShader(lite)
+          assert np.abs(homeFrame(1,0)[roi][:,:,1]-flat[roi]).mean()>5
+          assert not homeFrame(0,0).any()
           np.savez_compressed('orb-check.npz',frames=np.stack([bubble(324,248,124,1,0,t/10.) for t in range(0,56,2)]))
           print('Home refraction verified for listening and answering')
           # Compile the exact swipe edge and run its high- and low-refresh paths
@@ -351,12 +359,12 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
           cp glasmio-check.npz bixby-check.npz orb-check.npz dist/
-          apk=LiquidBar-2.9.0-pin.36.apk
+          apk=LiquidBar-2.9.0-pin.37.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='107' versionName='2.9.0-pin.36'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='108' versionName='2.9.0-pin.37'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -378,6 +386,6 @@ jobs:
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.36
+          name: LiquidBar-2.9.0-pin.37
           path: dist/*
           if-no-files-found: error

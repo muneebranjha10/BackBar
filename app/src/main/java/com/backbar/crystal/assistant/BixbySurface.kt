@@ -8,6 +8,14 @@ import android.view.View
 import android.view.ViewGroup
 import kotlin.math.*
 
+internal fun Context.useLightGlass(): Boolean = runCatching {
+    val manager = getSystemService(android.app.ActivityManager::class.java)
+    val info = android.app.ActivityManager.MemoryInfo()
+    manager?.getMemoryInfo(info)
+    GlassTiming.economical(manager?.isLowRamDevice == true, Runtime.getRuntime().availableProcessors(),
+        info.totalMem, getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true)
+}.getOrDefault(true)
+
 /** Shared binding for the surface and the launcher. Geometry is in screen
  * pixels until the final translation into each local coordinate system. */
 internal fun RuntimeShader.bindGlass(
@@ -30,6 +38,7 @@ internal fun RuntimeShader.bindGlass(
 
 /** Touch-through. Speech, transcripts and answers stay in Bixby's own UI. */
 internal class BixbySurface @JvmOverloads constructor(context: Context, private val motion: BixbyMotion = BixbyMotion()) : View(context) {
+    internal val economical = context.useLightGlass()
     private val shader = RuntimeShader(BixbyShader.SHELL)
     private val shell = Paint(Paint.ANTI_ALIAS_FLAG).also { it.shader = shader }
     private val light = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -49,7 +58,7 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
         isFocusable = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         setWillNotDraw(false)
-        if (animate) requestedFrameRate = GlassTiming.TARGET_HZ
+        if (animate) requestedFrameRate = GlassTiming.frameRate(economical)
     }
 
     fun show(stage: Stage, answerHeight: Float = .52f, now: Long = SystemClock.uptimeMillis(),
@@ -84,7 +93,7 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
                 canvas.drawRoundRect(cx-.069f*w,y,cx+.069f*w,y+.009f*w,.005f*w,.005f*w,light)
             }
             if (motion.moving(now) || (animate && motion.stage.isOrb)) {
-                postInvalidateOnAnimation()
+                if (economical) postInvalidateDelayed(30L) else postInvalidateOnAnimation()
             }
         } catch (_: Throwable) {
             failed = true

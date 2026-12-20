@@ -5,6 +5,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GlassTimingTest {
+    @Test fun constrainedPhonesKeepRefractionAtReducedCadence() {
+        val high = 8L shl 30
+        assertTrue(GlassTiming.economical(false,8,4L shl 30,false))
+        assertTrue(GlassTiming.economical(false,8,high,true))
+        assertTrue(GlassTiming.economical(true,8,high,false))
+        assertTrue(GlassTiming.economical(false,4,high,false))
+        assertTrue(!GlassTiming.economical(false,8,high,false))
+        assertEquals(30f,GlassTiming.frameRate(true),0f)
+    }
+
     @Test fun firstInvocationWaitsForViewsAndRefreshesTheHomeBinding() {
         assertTrue(GlassTiming.retryStartup(0L))
         assertTrue(GlassTiming.retryStartup(850L))

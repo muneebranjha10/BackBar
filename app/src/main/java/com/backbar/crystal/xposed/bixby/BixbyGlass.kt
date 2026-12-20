@@ -46,16 +46,20 @@ half4 main(float2 p) {
     half4 s = resultLayer.eval(at);
     if (s.a < .001) return half4(0.);
     float3 c = float3(s.rgb) / float(s.a);
+    // Suppress the pale blue loading plate during reveal. Retain colour
+    // on native actions once the full result is presented.
+    float plate = smoothstep(.12,.28,c.b-c.r)*smoothstep(.32,.62,c.g);
     if (compact) {
         // Keep native shaping, line breaks and streaming updates, with white ink.
         float coverage = clamp((min(c.r,c.g)-.045)/.88,0.,1.);
-        return half4(half(coverage*reveal)*s.a);
+        return half4(half(coverage*reveal*(1.-plate*(1.-smoothstep(.76,1.,reveal))))*s.a);
     }
     float navy = smoothstep(.045,.15,c.b-max(c.r,c.g))
         * (1.0-smoothstep(.43,.64,c.b));
     float paper = (1.0-smoothstep(.095,.29,max(c.r,c.g))) * navy;
     float trim = smoothstep(.12,.34,max(c.r,c.g));
-    return s * half(reveal * (1.0-paper) * trim);
+    float fade = 1.-plate*(1.-smoothstep(.76,1.,reveal));
+    return s * half(reveal * (1.0-paper) * trim * fade);
 }
 """
     private const val WINDOW = "com.samsung.android.bixby.agent.mainui.main.flexible.view.FlexibleWindow"
@@ -169,7 +173,7 @@ half4 main(float2 p) {
         private var lastAnchor = -1
         private var lastCenter = -1
         private var lastTop = -1
-        private val placement = Placement(content,area)
+        private val placement = Placement(content,area,surface.economical)
         private val expand = View(window.context).apply {
             visibility = View.INVISIBLE
             contentDescription = "Show Bixby actions"
@@ -184,7 +188,6 @@ half4 main(float2 p) {
             private set
         private var answering = false
         private var unmatchedSince = -1L
-        private var idleSince = -1L
         private val reveal = Runnable { stop() }
 
         override fun run() {
@@ -215,10 +218,7 @@ half4 main(float2 p) {
                 val state = (readState.invoke(model) as? Enum<*>)?.name ?: return stop()
                 val phase = model.field("D0")?.javaClass?.simpleName.orEmpty()
                 val result = area.isShown && area.alpha > .04f && area.width>0 && area.height>0
-                if (!result && (state == "NONE" || state == "IDLE")) {
-                    if (idleSince < 0L) idleSince = now
-                    if (now-idleSince > 1180L) return stop(true)
-                } else idleSince = -1L
+                // Silence isn't a dismissal. Only the window owns that lifecycle.
                 val stage = route.update(state,phase,result,now)
                 answering = stage == Stage.ANSWER
                 // Unknown Samsung state: never leave a real result hidden indefinitely.
@@ -275,7 +275,15 @@ half4 main(float2 p) {
         }
         override fun onPreDraw(): Boolean {
             if (active === this && !closing) {
-                val ok = runCatching { placement.applyFrame(dim,answering) }
+                // A streaming layout can disappear briefly during a relayout.
+                // Keep it offscreen until the next state sample, never flash stock UI.
+                val visible = answering && area.isShown && area.alpha > .04f &&
+                    area.width > 0 && area.height > 0
+                if (answering && !visible) {
+                    expand.visibility = View.INVISIBLE
+                    schedule(0L)
+                }
+                val ok = runCatching { placement.applyFrame(dim,visible) }
                     .onFailure { report(it) }.getOrDefault(false)
                 if (!ok) {
                     placement.restore()
@@ -324,7 +332,7 @@ half4 main(float2 p) {
     }
 
     /** Keep the native card and its real hit targets together. Never reparent the WebView. */
-    private class Placement(val content: ViewGroup, val area: View) {
+    private class Placement(val content: ViewGroup, val area: View, val economical: Boolean) {
         // Offset real bounds so touch dispatch follows the card. Samsung can
         // lay children out again between frames, so never accumulate deltas.
         private class Shift(val view: View, val horizontal: Boolean) {
@@ -462,7 +470,7 @@ half4 main(float2 p) {
             ink.setFloatUniform("reveal",opacity)
             val effect = RenderEffect.createRuntimeShaderEffect(ink,"resultLayer")
             val r = unit*.011f*(1f-opacity)
-            area.setRenderEffect(if (opacity > 0f && r > .5f)
+            area.setRenderEffect(if (!economical && opacity > 0f && r > .5f)
                 RenderEffect.createBlurEffect(r,r,effect,Shader.TileMode.CLAMP) else effect)
             effectApplied = true
             effectWidth = area.width

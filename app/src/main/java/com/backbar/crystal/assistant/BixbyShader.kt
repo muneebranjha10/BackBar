@@ -59,11 +59,12 @@ float4 panel(float d, float y) {
     float folded = .14+.26*smoothstep(.48,1.,y);
     float3 ink = float3(.019,.019,.027)*(1.-.8*card)+float3(.05,.04,.09)*folded;
     float transmit = smoothstep(.07,.96,y);
-    float a = .995-card*.91*transmit;
+    // A translucent neutral bed behind the text, clearing towards the foot.
+    float a = .995-card*(.225+.685*transmit);
     ink += card*float3(.056,.057,.095)*transmit;
     float halo = exp(-max(0.,d)*10./size.y);
     float rim = 1.-smoothstep(.4,max(1.7,size.y*.023),d);
-    float shine = rim*clamp(.43+.55*y,.03,1.)*.52 + (.043-.030*card)*halo;
+    float shine = rim*clamp(.58+.38*y,.24,1.)*.73 + (.043+.026*card)*halo;
     shine += card*.11*exp(-max(0.,d)*19./size.y)*smoothstep(.35,1.,y);
     ink = mix(ink,mix(float3(.8,.87,1.),float3(1.),rim),shine);
     return float4(ink,a+(1.-a)*shine);
@@ -104,7 +105,7 @@ half4 main(float2 p) {
     float dome = -.056-.26*pow(ax,10.)+.016*speed;
     float cap = 1.-smoothstep(dome-.034,dome+.075,v);
     float openT = smoothstep(.007,.87,depth);
-    float pass = openT*(1.-.80*cap)*(.55+.45*smoothstep(-.08,.30,v))*(1.-.96*cap);
+    float pass = openT*mix(.70+.30*smoothstep(-.08,.30,v),.30,cap);
     float3 col = (float3(.0025,.0032,.007)+float3(.016,.017,.024)*sq(bend))*(1.-pass);
     float dim = 1.-.08*ga((len-.94)*26.)*lower;
     float polish = (.036+.092*smoothstep(.64,1.,len)+.13*sq(bend))*lower*openT;
@@ -139,7 +140,9 @@ half4 main(float2 p) {
     float turn=pi*(1.-smoothstep(.020,.58,age))+pi*.43;
     float edgeRun=ga((sin(.5*(theta-turn)))*7.0)*smoothstep(0.,.1,age)*(1.-smoothstep(.42,.71,age));
     float slash=ga((theta-pi*.49+1.12*cos(10.*releaseT))/.20)*smoothstep(.01,.15,releaseT);
-    float spec=(.026+.39*ramp+.235*under*face+.22*blink)*line;
+    float spec=(.17+.39*ramp+.235*under*face+.22*blink)*line;
+    // Soft reflected strip follows the curvature even outside One UI Home.
+    spec+=.19*ga((len-.86)*14.)*ga((u+.42)*2.9)*cap*openT;
     spec+=inner*(.10*under+.22*blink)+bevel*smoothstep(-1.,.16,v);
     spec+=(edgeRun+slash)*(line+.60*ga(sd*.15)+.095*ga(sd*.038));
     col=addlight(col,float3(.95,.985,1.)*sat(spec));
@@ -207,6 +210,20 @@ half4 main(float2 p) {
 }
 """
     // Bound exclusively to the launcher's own content, never a screen capture.
+    // Keep displacement on small GPUs, skip colour splitting and multi-tap blur.
+    const val LIGHT_LENS = PROFILE + """
+uniform shader content;
+half4 main(float2 p) {
+    float2 pos = p-center;
+    if (abs(pos.x)>size.x*1.14 || abs(pos.y)>size.y || card+wave<.001) return half4(0.);
+    float4 surface = profile(pos);
+    if (surface.x<=0.) return half4(0.);
+    float edge = smoothstep(0.,2.,surface.x);
+    float lip = 1.-smoothstep(0.,size.y*.26,surface.x);
+    float2 delta = -pos*(.15*wave+.034*card)+surface.yz*(lip*size.y*.16);
+    return content.eval(p+edge*delta)*half(edge);
+}
+"""
     const val LENS = PROFILE + """
 uniform shader content;
 
@@ -234,9 +251,9 @@ half4 nativeGlassAberrate(float2 coordinate, float2 delta, float radius) {
 half4 main(float2 p) {
     float2 pos = p-center;
     // The original content is already on screen behind this local layer.
-    // Avoid re-painting it outside the lens or under the opaque upper cap.
+    // Avoid re-painting it outside the lens or beyond the animated edges.
     if (p.y<originY-80.*unit || abs(pos.x)>size.x*1.14 || abs(pos.y)>size.y ||
-        (wave>.999 && pos.y<-.42*size.y) || card+wave<.001) return half4(0.);
+        card+wave<.001) return half4(0.);
     float4 surface = profile(pos);
     float sd = surface.x;
     if (sd<=0.) return half4(0.);

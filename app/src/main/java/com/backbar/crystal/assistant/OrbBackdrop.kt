@@ -24,7 +24,8 @@ internal class OrbBackdrop(
     private val motion: BixbyMotion,
     private val finished: () -> Unit
 ) : View(host.context), ViewTreeObserver.OnGlobalLayoutListener, ViewTreeObserver.OnScrollChangedListener {
-    private val shader = RuntimeShader(BixbyShader.LENS)
+    private val economical = host.context.useLightGlass()
+    private val shader = RuntimeShader(if (economical) BixbyShader.LIGHT_LENS else BixbyShader.LENS)
     private val node = RenderNode("LiquidBar lens")
     private val hostXY = IntArray(2)
     private val rootXY = IntArray(2)
@@ -53,7 +54,7 @@ internal class OrbBackdrop(
         isClickable = false
         isFocusable = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        if (animate) requestedFrameRate = GlassTiming.TARGET_HZ
+        if (animate) requestedFrameRate = GlassTiming.frameRate(economical)
         setWillNotDraw(false)
     }
 
@@ -168,7 +169,9 @@ internal class OrbBackdrop(
                     android.util.Log.i("LiquidBarLens","Local refraction active " + regionW + "x" + regionH)
                 }
             }
-            if (moving || (animate && motion.stage.isOrb)) postInvalidateOnAnimation()
+            if (moving || (animate && motion.stage.isOrb)) {
+                if (economical) postInvalidateDelayed(30L) else postInvalidateOnAnimation()
+            }
         } catch (failure: Throwable) {
             android.util.Log.w("LiquidBarLens","Local optics unavailable: "+failure.javaClass.simpleName)
             post(end)
