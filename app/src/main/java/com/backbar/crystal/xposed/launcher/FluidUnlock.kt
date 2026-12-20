@@ -35,6 +35,7 @@ internal object FluidUnlock {
     private val hooked = ConcurrentHashMap.newKeySet<Method>()
     private val items = ArrayList<Item>()
     private var animator: ValueAnimator? = null
+    private var workspace: UnlockWorkspace? = null
     private var lastStart = 0L
     private var runningRoot: WeakReference<View>? = null
     private val matrix = Matrix()
@@ -104,10 +105,20 @@ internal object FluidUnlock {
 
     private fun schedule(root: View, delay: Long) {
         val now = SystemClock.uptimeMillis()
-        if (coverReveal || (now-lastStart < 300L && runningRoot?.get() === root)) return
-        if (!enabled() || !prepare(root,false)) return
+        if (coverReveal || (runningRoot?.get() === root && (animator != null || now-lastStart < 300L))) return
+        if (!enabled() || !ValueAnimator.areAnimatorsEnabled() || !root.isAttachedToWindow ||
+            root.display?.displayId != 0) return
+        finish()
+        val grid = UnlockWorkspace(root, HookEnv.findClass(CELL))
+        if (!grid.prepare()) {
+            HookEnv.log("$TAG: no visible home tiles, keeping stock animation")
+            return
+        }
+        workspace = grid
+        runningRoot = WeakReference(root)
+        root.addOnAttachStateChangeListener(detachListener)
         lastStart = now
-        animateFrom(0L,delay)
+        animateFrom(0L, delay)
     }
 
     /** This entry is only for a real, unlocked launcher-owned cover.
@@ -215,8 +226,10 @@ internal object FluidUnlock {
 
     private fun animateFrom(from: Long, delay: Long) {
         val root = runningRoot?.get() ?: return finish()
-        val duration = FluidUnlockMotion.FLY_MS + FluidUnlockMotion.SETTLE_MS +
-            (items.maxOfOrNull { it.delay } ?: 0L)
+        val grid = workspace
+        val duration = if (grid == null) coverDuration() else UnlockFlight.duration(
+            ModulePrefs.float(PrefKeys.FLUID_UNLOCK_DURATION, PrefKeys.DEFAULT_FLUID_UNLOCK_DURATION)
+        )
         val start = from.coerceIn(0L,duration)
         val a = ValueAnimator.ofFloat(start.toFloat(),duration.toFloat()).apply {
             this.duration = (duration-start).coerceAtLeast(1L)
@@ -225,14 +238,19 @@ internal object FluidUnlock {
         }
         animator = a
         try {
-            frame(start)
+            if (grid != null) grid.start() else frame(start)
             a.addUpdateListener {
                 if (animator !== a) return@addUpdateListener
                 if (!sessionEnabled() || !root.isAttachedToWindow || (coverReveal && !root.hasWindowFocus())) {
                     finish()
                     return@addUpdateListener
                 }
-                Guard.run("$TAG.frame",Unit) { frame((it.animatedValue as Float).toLong()) }
+                val ok = Guard.run("$TAG.frame", false) {
+                    if (grid != null) grid.frame(it.animatedFraction)
+                    else frame((it.animatedValue as Float).toLong())
+                    true
+                }
+                if (!ok) finish()
             }
             a.addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
@@ -240,7 +258,7 @@ internal object FluidUnlock {
                 }
             })
             a.start()
-            HookEnv.log("$TAG: ${if (coverReveal) "clock cover" else "native unlock"} fly-in started, icons=${items.size}, dock=${items.count { it.dock }}")
+            HookEnv.log("$TAG: ${if (coverReveal) "clock cover" else "native unlock"} fly-in, ${duration}ms")
         } catch (t: Throwable) {
             finish()
             HookEnv.log("$TAG: animation failed; restored stock views",t)
@@ -322,6 +340,8 @@ internal object FluidUnlock {
         a?.cancel()
         runningRoot?.get()?.removeOnAttachStateChangeListener(detachListener)
         runningRoot = null
+        workspace?.restore()
+        workspace = null
         for (item in items) {
             val view = item.view.get() ?: continue
             runCatching {

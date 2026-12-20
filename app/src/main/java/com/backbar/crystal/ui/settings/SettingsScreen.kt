@@ -9,6 +9,8 @@ import androidx.compose.material3.TextButton
 import android.widget.Toast
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import kotlin.math.roundToInt
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -287,9 +289,39 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             }
         }
         item(key = "fluid_unlock") {
-            RootedMenuRow("Fluid unlock animation", "Home icon fly-in after native unlock · One UI Home scope required",
+            RootedMenuRow("Fluid unlock animation",
+                if (status.launcherScoped) "Dock first, then apps and widgets. Uses your current wallpaper."
+                else "Select One UI Home in LSPosed and restart the launcher.",
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FLUID_UNLOCK), enabled,
                 { viewModel.onToggle(GlassToggle.FLUID_UNLOCK, it) })
+        }
+        if (enabled && state.settings.isOn(GlassToggle.FLUID_UNLOCK)) item(key = "unlock_speed") {
+            val level = GlassLevel.FLUID_UNLOCK_DURATION
+            val saved = state.settings.level(level).coerceIn(level.min, level.max)
+            var draft by remember(saved) { mutableStateOf(saved) }
+            GlassContainer(Panel, Modifier.fillMaxWidth(), exportForControls = false) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(levelLabel(level)), color = Color.White, fontSize = 16.sp,
+                            modifier = Modifier.weight(1f))
+                        Text("${draft.roundToInt()} ms", color = Silver, fontWeight = FontWeight.Medium)
+                    }
+                    androidx.compose.material3.Slider(
+                        value = draft, valueRange = level.min..level.max, steps = 12,
+                        onValueChange = { draft = (it / 50f).roundToInt() * 50f },
+                        onValueChangeFinished = { viewModel.onLevelChange(level, draft) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Faster", color = Muted, fontSize = 13.sp)
+                        TextButton(onClick = { viewModel.onLevelReset(level) }) {
+                            Text("Reset to 650 ms", color = Silver)
+                        }
+                        Text("Slower", color = Muted, fontSize = 13.sp)
+                    }
+                }
+            }
         }
         item(key = "ios_lockscreen_gestures") {
             RootedMenuRow("iPhone-style lock screen gestures", if (state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS))

@@ -231,6 +231,7 @@
     <string name="option_charging_ripple">Eclipse charging</string>
     <string name="option_charging_ripple_summary">Eclipse animation with sound on the lock screen</string>
     <string name="section_animation">Animation</string>
+    <string name="level_unlock_speed">Unlock animation speed</string>
     <string name="level_ripple_duration">Duration</string>
     <string name="level_ripple_strength">Refraction</string>
     <string name="level_ripple_speed">Wave speed</string>

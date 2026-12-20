@@ -65,6 +65,8 @@ object PrefKeys {
     const val CRYSTAL_LOCKSCREEN_CARDS = "crystal_lockscreen_cards"
     const val IOS_LOCKSCREEN_GESTURES = "ios_lockscreen_gestures"
     const val IOS_NAV_BAR = "ios_nav_bar"
+    const val FLUID_UNLOCK_DURATION = "fluid_unlock_duration_ms"
+    const val DEFAULT_FLUID_UNLOCK_DURATION = 650f
     const val FLUID_UNLOCK = "fluid_unlock"
     const val FACE_UNLOCK_MOTION = "face_unlock_motion"
     const val HOME_COVER_GLASS = "home_cover_glass"
