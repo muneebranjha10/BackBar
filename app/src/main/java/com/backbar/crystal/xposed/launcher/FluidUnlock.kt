@@ -35,7 +35,7 @@ internal object FluidUnlock {
     private val hooked = ConcurrentHashMap.newKeySet<Method>()
     private val items = ArrayList<Item>()
     private var animator: ValueAnimator? = null
-    private var workspace: UnlockWorkspace? = null
+    private var workspace: WeakReference<UnlockWorkspace>? = null
     private var lastStart = 0L
     private var runningRoot: WeakReference<View>? = null
     private val matrix = Matrix()
@@ -50,8 +50,9 @@ internal object FluidUnlock {
         ModulePrefs.boolean(PrefKeys.FLUID_UNLOCK, false)
 
     fun install() {
+        ModulePrefs.addListener { main.post { if (!sessionEnabled()) finish() } }
         val stub = HookEnv.findClass(STUB) ?: run {
-            HookEnv.log("$TAG: launcher unlock binder stub not found; native animation retained")
+            HookEnv.log("$TAG: no controller stub, waiting for unlocked Home")
             return
         }
         var count = 0
@@ -63,7 +64,6 @@ internal object FluidUnlock {
                 result
             } != null) count++
         }
-        ModulePrefs.addListener { main.post { if (!sessionEnabled()) finish() } }
         HookEnv.log("$TAG: installed $count native unlock-controller constructor hooks")
     }
 
@@ -103,6 +103,14 @@ internal object FluidUnlock {
         }
     }
 
+    /** Some One UI versions have no matching controller method. This event
+     * comes from the already-unlocked, focused launcher. Never play twice. */
+    fun onHomeUnlocked(root: View) {
+        if (!enabled() || !root.hasWindowFocus() || !root.isShown ||
+            animator != null || SystemClock.uptimeMillis() - lastStart < 1500L) return
+        Guard.run("$TAG.home", Unit) { schedule(root, 0L) }
+    }
+
     private fun schedule(root: View, delay: Long) {
         val now = SystemClock.uptimeMillis()
         if (coverReveal || (runningRoot?.get() === root && (animator != null || now-lastStart < 300L))) return
@@ -110,15 +118,16 @@ internal object FluidUnlock {
             root.display?.displayId != 0) return
         finish()
         val grid = UnlockWorkspace(root, HookEnv.findClass(CELL))
-        if (!grid.prepare()) {
+        if (!runCatching { grid.prepare() }.getOrDefault(false)) {
+            grid.restore()
             HookEnv.log("$TAG: no visible home tiles, keeping stock animation")
             return
         }
-        workspace = grid
+        workspace = WeakReference(grid)
         runningRoot = WeakReference(root)
         root.addOnAttachStateChangeListener(detachListener)
         lastStart = now
-        animateFrom(0L, delay)
+        animateFrom(0L, delay, grid)
     }
 
     /** This entry is only for a real, unlocked launcher-owned cover.
@@ -224,9 +233,8 @@ internal object FluidUnlock {
         return true
     }
 
-    private fun animateFrom(from: Long, delay: Long) {
+    private fun animateFrom(from: Long, delay: Long, grid: UnlockWorkspace? = null) {
         val root = runningRoot?.get() ?: return finish()
-        val grid = workspace
         val duration = if (grid == null) coverDuration() else UnlockFlight.duration(
             ModulePrefs.float(PrefKeys.FLUID_UNLOCK_DURATION, PrefKeys.DEFAULT_FLUID_UNLOCK_DURATION)
         )
@@ -333,6 +341,9 @@ internal object FluidUnlock {
     }
 
     private fun finish() {
+        // Keep the session alive locally until restoring the overlay. The
+        // update listener owns the grid strongly only while it is running.
+        val grid = workspace?.get()
         val a = animator
         animator = null
         a?.removeAllUpdateListeners()
@@ -340,7 +351,7 @@ internal object FluidUnlock {
         a?.cancel()
         runningRoot?.get()?.removeOnAttachStateChangeListener(detachListener)
         runningRoot = null
-        workspace?.restore()
+        grid?.restore()
         workspace = null
         for (item in items) {
             val view = item.view.get() ?: continue

@@ -2,13 +2,12 @@ package com.backbar.crystal.xposed.launcher
 
 import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.domain.model.GlassLevel
-import kotlin.math.pow
+import com.backbar.crystal.xposed.launcher.UnlockTracks.LAST
+import com.backbar.crystal.xposed.launcher.UnlockTracks.STRIDE
 import kotlin.math.roundToInt
-import kotlin.math.sin
+import kotlin.math.sqrt
 
-/** Normalized to the 360 x 792 preview. Destination coordinates come from Home.
- * Each view owns a reusable pose so the animation loop creates no per-icon objects.
- */
+/** One linear clock for the entire unlock, independent of display refresh rate. */
 internal object UnlockFlight {
     enum class Kind { DOCK, ICON, WIDGET, INDICATOR }
 
@@ -18,33 +17,57 @@ internal object UnlockFlight {
             .coerceIn(level.min, level.max).roundToInt().toLong()
     }
 
-    private val offsets = floatArrayOf(.14f, .6f, 0f, 1.1f)
-    private val bend = floatArrayOf(0f, -9f, -25f, -17f)
-    private val lift = floatArrayOf(8f, 12f, 4f, 13f)
-
     private fun smooth(x: Float): Float {
-        val u = x.coerceIn(0f, 1f)
-        return u * u * (3f - 2f * u)
+        val t = x.coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
     }
 
-    class Pose(kind: Kind, x: Float, y: Float, rowFromBottom: Int, rows: Int, hasDock: Boolean) {
+    /** Select the reference slot by position, never by app name. Interpolate
+     * between neighboring trajectories on different grids. The landing offset
+     * ramps in as the tile grows so that every tile ends at its live location.
+     */
+    class Pose(private val kind: Kind, private val x: Float, private val y: Float,
+               rowFromBottom: Int, rows: Int) {
         private val widget = kind == Kind.WIDGET
-        private val indicator = kind == Kind.INDICATOR
-        private val column = (x * 4).toInt().coerceIn(0, 3)
-        private val originX = (if (widget) .5f else 184f / 360f) - x
-        private val originY = (if (widget) 226f else 221f + column * 12f) / 792f - y
-        // Preserve dock-first timing on denser and sparser grids.
-        private val stage = when {
-            kind != Kind.ICON -> 0f
-            hasDock -> 1f + 3f * rowFromBottom / (rows - 1).coerceAtLeast(1)
-            else -> 4f * rowFromBottom / (rows - 1).coerceAtLeast(1)
+        private val points: FloatArray
+        private val end = LAST * STRIDE
+        private val offsetX: Float
+        private val offsetY: Float
+        private val widthRange: Float
+
+        init {
+            val col = when {
+                widget -> ((x * 360f - 98f) / 165f).coerceIn(0f, 1f)
+                x * 360f < 139f -> ((x * 360f - 55f) / 84f).coerceAtLeast(0f)
+                x * 360f < 224f -> 1f + (x * 360f - 139f) / 85f
+                else -> (2f + (x * 360f - 224f) / 85f).coerceAtMost(3f)
+            }
+            val row = when (kind) {
+                Kind.WIDGET -> 5f
+                Kind.ICON -> 1f + 3f * (rowFromBottom.toFloat() / (rows - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
+                else -> 0f
+            }
+            val start = row.toInt() * 4 + col.toInt()
+            val right = if (col > col.toInt()) 1 else 0
+            val up = if (row > row.toInt()) 4 else 0
+            val a = UnlockTracks.tracks[start]
+            points = if (right == 0 && up == 0) a else {
+                val b = UnlockTracks.tracks[start + right]
+                val c = UnlockTracks.tracks[start + up]
+                val d = UnlockTracks.tracks[start + up + right]
+                val fx = col - col.toInt()
+                val fy = row - row.toInt()
+                FloatArray(a.size) { i ->
+                    val bottom = a[i] + (b[i] - a[i]) * fx
+                    val top = c[i] + (d[i] - c[i]) * fx
+                    bottom + (top - bottom) * fy
+                }
+            }
+            offsetX = x - points[end] / 360f
+            offsetY = y - points[end + 1] / 792f
+            widthRange = (points[end + 2] - points[2]).coerceAtLeast(1f)
         }
-        private val start = when {
-            indicator -> .2f
-            widget -> 15.2f + if (x > .5f) .54f else 0f
-            else -> .4f + 3.02f * stage + offsets[column]
-        }
-        private val span = if (widget) 7f else if (indicator) 1f else 8.2f
+
         var dx = 0f
             private set
         var dy = 0f
@@ -53,27 +76,53 @@ internal object UnlockFlight {
             private set
         var alpha = 0f
             private set
+        var labelAlpha = 0f
+            private set
+        var trailX = 0f
+            private set
+        var trailY = 0f
+            private set
+        var exposure = 0f
+            private set
+
+        private fun value(key: Float, channel: Int): Float {
+            val index = key.toInt()
+            val pos = index * STRIDE + channel
+            if (index == LAST) return points[pos]
+            return points[pos] + (points[pos + STRIDE] - points[pos]) * (key - index)
+        }
+
+        private fun landing(w: Float) = smooth((w - points[2]) / widthRange)
 
         fun sample(fraction: Float) {
-            val q = ((24f * fraction - start) / span).coerceIn(0f, 1f)
-            val p = smooth(q)
-            if (indicator || q >= 1f) {
+            val u = fraction.coerceIn(0f, 1f)
+            if (kind == Kind.INDICATOR) {
+                alpha = smooth((u * 160f - 1f) / 8f)
+                return
+            }
+            val key = u * LAST
+            val w = value(key, 2)
+            val mix = landing(w)
+            dx = value(key, 0) / 360f - x + offsetX * mix
+            dy = value(key, 1) / 792f - y + offsetY * mix
+            scale = w / points[end + 2]
+            alpha = value(key, 3)
+            labelAlpha = value(key, 4)
+            if (u >= 1f) {
                 dx = 0f
                 dy = 0f
                 scale = 1f
-                alpha = p
-            } else if (widget) {
-                dx = originX * (1f - p)
-                dy = originY * (1f - p)
-                scale = .14f + .86f * p
-                alpha = smooth(p * 4f)
-            } else {
-                val angle = q * Math.PI.toFloat()
-                dx = originX * (1f - p).pow(1.25f) + bend[column] / 360f * sin(angle)
-                dy = originY * (1f - p) - lift[column] / 792f * sin(2f * angle)
-                scale = .14f + .86f * smooth(q * 1.12f)
-                alpha = smooth(q * 6f)
             }
+            exposure = 0f
+            if (widget || alpha <= 0f || u >= 1f) return
+            // The HTML preview samples 0.85 source frames before the main pose.
+            val previous = (key - .425f).coerceAtLeast(0f)
+            val early = landing(value(previous, 2))
+            trailX = value(previous, 0) / 360f - x + offsetX * early - dx
+            trailY = value(previous, 1) / 792f - y + offsetY * early - dy
+            val vx = trailX * 360f
+            val vy = trailY * 792f
+            exposure = ((sqrt(vx * vx + vy * vy) - 2f) / 8f).coerceIn(0f, 1f)
         }
     }
 }

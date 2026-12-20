@@ -21,6 +21,7 @@ import com.backbar.crystal.assistant.Stage
 import com.backbar.crystal.data.source.ReportContract
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.hookAllAfter
+import com.backbar.crystal.xposed.launcher.FluidUnlock
 import com.backbar.crystal.xposed.prefs.ModulePrefs
 
 /** Short, sender-verified optical leases. Only send the public shell geometry. */
@@ -129,12 +130,20 @@ internal object HomeLens {
         }
         fun register() {
             activity.registerReceiver(this,IntentFilter(ACTION).apply {
+                addAction(Intent.ACTION_USER_PRESENT)
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_WALLPAPER_CHANGED)
             },Context.RECEIVER_EXPORTED)
         }
         override fun onReceive(context: Context, intent: Intent) {
             if (this !== current) return
+            if (intent.action == Intent.ACTION_USER_PRESENT) {
+                val root = activity.window.decorView
+                root.postOnAnimation {
+                    if (current === this && eligible()) FluidUnlock.onHomeUnlocked(root)
+                }
+                return
+            }
             if (intent.action == Intent.ACTION_SCREEN_OFF || intent.action == Intent.ACTION_WALLPAPER_CHANGED) {
                 reset()
                 return
