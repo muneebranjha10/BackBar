@@ -98,7 +98,7 @@ internal class LockGlass {
             // an extra inner ring from showing through on high contrast photos.
             transmit(canvas, shape, frame, x, y, size, size,
                 if (ios) .98f else .72f,
-                key.resources.displayMetrics.density, if (ios) light else light*.72f)
+                key.resources.displayMetrics.density, if (ios) light else light*.72f, frost = ios)
         } catch (_: Throwable) {
             release()
             textureRetryAt = android.os.SystemClock.uptimeMillis() + 750L
@@ -109,7 +109,7 @@ internal class LockGlass {
 
     fun transmit(canvas: Canvas, path: Path, frame: BackdropFrame, x: Float, y: Float,
              width: Float, height: Float, opacity: Float,
-             density: Float = 0f, press: Float = 0f) {
+             density: Float = 0f, press: Float = 0f, frost: Boolean = false) {
         val now = android.os.SystemClock.uptimeMillis()
         if (now < textureRetryAt || !inside(frame, x, y, width, height)) return
         try {
@@ -136,6 +136,7 @@ internal class LockGlass {
                     shader.setFloatUniform("radius", width * .5f)
                     shader.setFloatUniform("density", density)
                     shader.setFloatUniform("press", press)
+                    shader.setFloatUniform("frost", if (frost) 1f else 0f)
                     surface.shader = shader
                     surface.alpha = (opacity * 255f).toInt().coerceIn(0, 255)
                     canvas.drawPath(path, surface)

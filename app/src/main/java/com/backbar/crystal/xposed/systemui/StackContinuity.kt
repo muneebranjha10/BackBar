@@ -24,3 +24,11 @@ internal object StackContinuity {
     fun animate(previous: Int, current: Int, retained: Boolean, idle: Boolean) =
         idle && current >= 2 && (previous == 0 || (retained && current != previous))
 }
+
+/** Layout intent is separate from the presence of notification glass. */
+internal object StackPresentation {
+    const val OPEN_ON_WAKE = true
+    fun fraction(expanded: Boolean) = if (expanded) 1f else 0f
+    fun independent(child: Boolean, summary: Boolean, expandedGroup: Boolean) =
+        !child && !summary && !expandedGroup
+}

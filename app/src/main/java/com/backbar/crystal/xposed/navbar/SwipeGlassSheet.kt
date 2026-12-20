@@ -91,9 +91,12 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         if (user == null || current == null || user != current) { clearWallpaper(); return }
         if (wallpaperUser != user) { clearWallpaper(); wallpaperUser = user }
         prewarm(v)
-        // Use the very same static frame and retry schedule as the keypad.
-        // Each consumer maps the bitmap into its current root after rotation.
-        val next = LockGlassAsset.resolve(v,user,IosNotificationCards.trackedFrame(v,user))
+        val animated = WallpaperSurfaceSource.animatedLock()
+        val latest = if (animated) WallpaperSurfaceSource.recentBitmap()?.let {
+            v.getLocationOnScreen(location)
+            BackdropFrame.cover(it,location[0],location[1],v.width,v.height,now)
+        } else null
+        val next = LockGlassAsset.resolve(v,user,IosNotificationCards.trackedFrame(v,user),latest,animated)
         if (next?.bitmap !== frame?.bitmap || next?.screenRect != frame?.screenRect) {
             frame = next
             onPillTextureChanged?.invoke()
@@ -132,7 +135,8 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         val visible = offset > density && bottom > 0f && w > 0 &&
             SwipeVisualPolicy.remaining(offset, h) > 0f
         if (isVisible != visible) setVisible(visible, false)
-        if (visible && frame == null && (lastLiveRequest == Long.MIN_VALUE || now - lastLiveRequest >= if (fast) 48L else 80L)) {
+        if (visible && !LockGlassAsset.picked(wallpaperUser) &&
+            (frame == null || WallpaperSurfaceSource.animatedLock()) && (lastLiveRequest == Long.MIN_VALUE || now - lastLiveRequest >= if (fast) 48L else 80L)) {
             lastLiveRequest = now
             val epoch = liveEpoch
             WallpaperSurfaceSource.request(if (fast) 48L else 80L) { bitmap ->
@@ -406,6 +410,9 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         val still = frame?.takeUnless { it.bitmap.isRecycled }
         val moving = liveFrame?.takeUnless { it.bitmap.isRecycled } ?: return still
         val age = android.os.SystemClock.uptimeMillis() - moving.capturedAt
+        if (LockGlassAsset.picked(wallpaperUser)) return still
+        if (WallpaperSurfaceSource.animatedLock() && age in 0L..1000L &&
+            moving.capturedAt >= (still?.capturedAt ?: 0L)) return moving
         return if (GlassFallback.useLive(age,still != null)) moving else still
     }
 

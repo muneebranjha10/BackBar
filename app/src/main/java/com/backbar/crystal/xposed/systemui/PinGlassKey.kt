@@ -27,6 +27,8 @@ internal class PinGlassKey(
     private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
     private val contrast = Paint(Paint.ANTI_ALIAS_FLAG)
     private val inkBed = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var tinted = false
     // Keep dark OEM digits legible on a bright native theme. No label text is read.
     private val darkInk = nativePad && (owner as? android.view.ViewGroup)?.let { group ->
         (0 until group.childCount).mapNotNull { group.getChildAt(it) as? android.widget.TextView }
@@ -84,8 +86,8 @@ internal class PinGlassKey(
             // Shade only the white numeral and legend area. Leave the
             // refracted edge and specular highlight clear.
             if (!darkInk) inkBed.shader = RadialGradient(x, y, radius,
-                intArrayOf(0x70081521, 0x62081521, 0x00081521),
-                floatArrayOf(0f, .53f, .94f), Shader.TileMode.CLAMP)
+                intArrayOf(0xA2081521.toInt(), 0x9E081521.toInt(), 0x00081521),
+                floatArrayOf(0f, .64f, .96f), Shader.TileMode.CLAMP)
             reflection.shader = LinearGradient(x-radius,y-radius*.65f,x+radius,y+radius*.65f,
                 intArrayOf(0x00FFFFFF,0x04FFFFFF,0x61E5F8FF,0x0CFFFFFF,0x00122233,0x45CDEAFF),
                 floatArrayOf(0f,.19f,.32f,.41f,.68f,1f), Shader.TileMode.CLAMP)
@@ -132,6 +134,13 @@ internal class PinGlassKey(
         if (!deleting) {
             optics.key(canvas, owner, cx, cy, radius, glow, ios)
             val lens = optics.lensDrawn
+            val color = if (!lens) IosNotificationCards.colorFor(owner) else null
+            tinted = color != null
+            if (color != null) {
+                tint.color = color
+                tint.alpha = (opacity * .50f).roundToInt()
+                canvas.drawCircle(cx, cy, radius, tint)
+            }
             // The Clear shader already draws its face, shadow and rim.
             // Reserve the heavier painted layers for compatibility mode.
             if (ios && lens) {
@@ -147,7 +156,9 @@ internal class PinGlassKey(
                 canvas.drawCircle(cx,cy,radius,pool)
                 edge.alpha = (opacity*.32f).roundToInt()
                 canvas.drawCircle(cx,cy,radius,edge)
-                if (!darkInk) {
+                // The shader limits glare itself. Only the Canvas fallback
+                // needs the stronger contrast gradient behind white labels.
+                if (!darkInk && optics.material != "glasmio") {
                     inkBed.alpha = opacity
                     canvas.drawCircle(cx, cy, radius, inkBed)
                 }
@@ -200,8 +211,9 @@ internal class PinGlassKey(
     }
 
     private fun reportDrawn() {
-        if (!deleting && reported != optics.material) {
-            reported = optics.material
+        val mode = if (tinted) "tinted" else optics.material
+        if (!deleting && reported != mode) {
+            reported = mode
             HookReporter.pinSurfaceDrawn(reported)
         }
     }

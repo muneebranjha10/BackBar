@@ -50,3 +50,33 @@ internal object WallpaperPolicy {
         return elapsedMs >= if (hasPreview) 10_000L else 1_000L
     }
 }
+
+/** Lock wallpaper textures are shared by all keys and notification backgrounds.
+ * Only charge for a continuous copy on a confirmed local animation engine. */
+internal object LiveGlassPolicy {
+    const val PERIOD = 96L
+    const val RETRY = 600L
+    // Names from One UI's ImageWallpaper.IntegratedEngine.mSubEngine.
+    fun animated(renderer: String?) = when (renderer) {
+        "com.android.systemui.wallpaper.engines.video.VideoEngine",
+        "com.android.systemui.wallpaper.engines.gif.GifEngine",
+        "com.android.systemui.wallpaper.engines.theme.AnimatedEngine",
+        "com.android.systemui.wallpaper.engines.theme.MotionEngine",
+        "com.android.systemui.wallpaper.engines.multipack.TransitionEngine" -> true
+        else -> false
+    }
+
+    fun <T> choose(photo: T?, picked: Boolean, tracked: T?, surface: T?, moving: Boolean): T? {
+        if (picked && photo != null) return photo
+        if (moving && surface != null) return surface
+        return tracked ?: photo ?: surface
+    }
+
+    fun refresh(picked: Boolean, moving: Boolean, missing: Boolean, visible: Boolean) =
+        visible && !picked && (moving || missing)
+
+    fun active(screenOn: Boolean, doze: Boolean, enabled: Boolean, visible: Boolean,
+               age: Long, user: Int, current: Int?) =
+        screenOn && !doze && enabled && visible && age in 0L..1500L &&
+            user >= 0 && current == user
+}

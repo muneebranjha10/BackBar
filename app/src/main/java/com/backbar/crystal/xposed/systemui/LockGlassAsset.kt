@@ -44,6 +44,32 @@ internal object LockGlassAsset {
     private var listening = false
     private var image: Bitmap? = null
     private var selected = false
+    private var primary: Int? = null
+    private val updateColors = Runnable {
+        if (!selected && image == null && owner >= 0 && !loading && allowed()) {
+            retryAfter = 0L
+            refreshMaterials()
+        }
+    }
+
+    private val colors = WallpaperManager.OnColorsChangedListener { _, which ->
+        if ((which and WallpaperManager.FLAG_LOCK) != 0 && !selected && image == null &&
+            owner >= 0 && !loading && allowed()) {
+            main.removeCallbacks(updateColors)
+            main.postDelayed(updateColors, 350L)
+        }
+    }
+
+    fun picked(user: Int) = owner == user && selected && image?.isRecycled == false
+
+    // A service outside SystemUI may publish colors without sharing pixels.
+    // The fallback is a tint, never counted as a real wallpaper frame.
+    fun lockColor(host: View): Int? {
+        val color = primary ?: return null
+        if (host.display?.displayId != 0 || !allowed() || host.context.call("getUserId") != owner ||
+            !sameUser(owner)) return null
+        return color
+    }
     private val photoObserver = object : android.database.ContentObserver(main) {
         override fun onChange(selfChange: Boolean) { clear() }
     }
@@ -79,6 +105,7 @@ internal object LockGlassAsset {
                 addAction("android.intent.action.USER_SWITCHED")
             }
             app.registerReceiver(receiver,actions,Context.RECEIVER_NOT_EXPORTED)
+            runCatching { WallpaperManager.getInstance(app).addOnColorsChangedListener(colors,main) }
             runCatching { app.contentResolver.registerContentObserver(PrefsContract.PIN_WALLPAPER_URI,false,photoObserver) }
             true
         }.getOrDefault(false)
@@ -108,13 +135,16 @@ internal object LockGlassAsset {
         loading = false
         retryAfter = 0L
         selected = false
+        primary = null
+        main.removeCallbacks(updateColors)
         image = null
         refreshMaterials()
     }
 
-    fun resolve(root: View, user: Int, tracked: BackdropFrame?): BackdropFrame? {
+    fun resolve(root: View, user: Int, tracked: BackdropFrame?,
+                surface: BackdropFrame?, moving: Boolean): BackdropFrame? {
         val photo = frame(root,user)
-        return if (selected && photo != null) photo else tracked ?: photo
+        return LiveGlassPolicy.choose(photo, picked(user), tracked, surface, moving)
     }
 
     fun frame(root: View, user: Int): BackdropFrame? {
@@ -163,6 +193,10 @@ internal object LockGlassAsset {
             val result = picked ?: runCatching {
                 if (sameUser(user)) readStatic(app) else null
             }.getOrNull()
+            val tint = if (result == null && sameUser(user)) runCatching {
+                WallpaperManager.getInstance(app).getWallpaperColors(WallpaperManager.FLAG_LOCK)
+                    ?.primaryColor?.toArgb()
+            }.getOrNull() else null
             main.post {
                 if (epoch != request) return@post
                 loading = false
@@ -170,7 +204,10 @@ internal object LockGlassAsset {
                     retryAfter = 0L
                     return@post
                 }
+                val tintChanged = primary != tint
+                primary = tint
                 if (result == null) {
+                    if (tintChanged) refreshMaterials()
                     val delay = WallpaperPolicy.retryDelay(retryIndex) ?: return@post
                     retryIndex++
                     retryAfter = SystemClock.uptimeMillis() + delay

@@ -16,6 +16,7 @@ uniform shader content;
 uniform float radius;
 uniform float density;
 uniform float press;
+uniform float frost;
 
 // Glasmio render/optics/NativeGlassRefraction.kt
 float nativeGlassDisplacement(float signedDistance, float inverseHeight, float signedAmount) {
@@ -209,7 +210,9 @@ half4 main(float2 p) {
     if (coverage <= 0.0 && stroke <= 0.0) return half4(0.0);
 
     // NavigationGlassGeometry.Clear, in points converted to device pixels.
-    float shift = nativeGlassDisplacement(sd, 1.0 / (18.0 * dp), -32.5 * dp);
+    float lip = mix(18.0 * dp, min(16.0 * dp, .46 * extent), frost);
+    float bend = mix(32.5 * dp, min(22.0 * dp, .67 * extent), frost);
+    float shift = nativeGlassDisplacement(sd, 1.0 / lip, -bend);
     // Expand the optical footprint along with the spring. Keep the
     // center aligned and pull detail inward most strongly at the rim.
     float contact = smoothstep(0.0, 1.0, press);
@@ -219,9 +222,13 @@ half4 main(float2 p) {
     float opacity = nativeAtlasBlurOpacity(sd + shift, dp, float3(-extent / dp, 1.0, .5));
     // A soft edge during compression, with the digit drawn separately.
     opacity *= 1.0 + contact * (.20 + .58 * edgeWeight);
-    float3 sampled = float3(glassBlur(ray, .75 * dp * opacity).rgb);
+    // Frost the broad center and preserve tighter detail only in the lip.
+    // The footprint scales down on the shorter fingerprint layout.
+    float softRadius = min(3.25 * dp, .10 * extent) * (1.0 + .16 * contact);
+    float blur = mix(.75 * dp * opacity, mix(softRadius, .84 * dp, edgeWeight), frost);
+    float3 sampled = float3(glassBlur(ray, blur).rgb);
     float3 face = clearFace(sampled);
-    // Lift only the darkest photos. Keep midtones and detail under the digit.
+    // Lift the darkest photos before applying the press and contrast curve.
     float shadow = 1.0-smoothstep(.0,.24,dot(sampled,float3(.2126,.7152,.0722)));
     face += shadow * float3(.108,.121,.142);
     // A broad, asymmetric lower caustic travels with the press.
@@ -248,6 +255,25 @@ half4 main(float2 p) {
         // Keep texture contrast even when the press matrix saturates.
         float3 lit = float3(nativeApplyPressGlow(half4(color, 1.0), press, press * glow, 1.0 / .3).rgb);
         color = mix(color, clamp(lit, 0.0, 1.0), .62);
+    }
+    if (frost > .5) {
+        float t = len / extent;
+        float lipWeight = smoothstep(.66, .98, t);
+        // Retain hue, compress glare in the label area even during a press.
+        // Leave the curved perimeter bright so the key reads on white.
+        float3 rgb = clamp(color, 0.0, 1.0);
+        float lum = dot(rgb, float3(.2126, .7152, .0722));
+        float knee = .31 + .028 * contact;
+        float tone = min(lum, knee) + .075 * (1.0 - exp(-max(lum - knee, 0.0) * 12.0));
+        float3 base = rgb * (tone / max(.001, lum));
+        base = mix(base, float3(tone), .14);
+        float sky = smoothstep(.06, .96, dot(normal, float2(-.42, -.9075)));
+        float spot = (t - (.835 - .045 * contact)) / .116;
+        float caustic = exp(-spot * spot) * sky;
+        float3 bevel = mix(base, rgb, lipWeight * .80);
+        bevel = mix(bevel, float3(.89, .96, 1.0), caustic * (.22 + .18 * contact));
+        float rim = smoothstep(.76, .93, t) * (1.0 - smoothstep(.93, 1.0, t));
+        color = bevel * (1.0 - .18 * rim * (1.0 - sky));
     }
     return half4(clamp(color, 0.0, 1.0) * alpha, alpha);
 }

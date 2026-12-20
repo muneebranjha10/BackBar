@@ -8,7 +8,10 @@ internal object StackGeometry {
     const val GAP_DP = 8f
 
     fun depth(index: Int) = index.coerceIn(0, REAR_LAYERS)
-    fun scale(index: Int, open: Float) = 1f - .054f * depth(index) * (1f - unit(open))
+    // Also used by the in-app preview. Depth changes the exposed height,
+    // never the density, width or text size of an older notification.
+    @Suppress("UNUSED_PARAMETER")
+    fun scale(index: Int, open: Float) = 1f
 
     fun top(index: Int, firstHeight: Float, height: Float, anchor: Float,
             nativeTop: Float, density: Float, open: Float): Float {
@@ -16,6 +19,7 @@ internal object StackGeometry {
         if (!anchor.isFinite() || !density.isFinite() || density <= 0f ||
             !height.isFinite() || height <= 0f || !firstHeight.isFinite() || firstHeight <= 0f)
             return nativeTop
+        if (unit(open) >= 1f) return nativeTop
         val folded = anchor + firstHeight - height + depth(index) * STEP_DP * density
         return folded + (nativeTop - folded) * unit(open)
     }

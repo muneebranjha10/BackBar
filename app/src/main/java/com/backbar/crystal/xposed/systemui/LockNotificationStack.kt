@@ -379,7 +379,6 @@ internal object LockNotificationStack {
         private var lastCut = 0
         private var sampleTop = Float.NaN
         private var sampleOpen = -1f
-        private var sampleScale = Float.NaN
         private var lastTop = Float.NaN
         private var lastIndex = -1
         private var painted = false
@@ -400,11 +399,9 @@ internal object LockNotificationStack {
             it.top <= 0 && it.bottom >= height && it.left < it.right && it.left < width && it.right > 0
         } ?: true
         var y = baseY
-        var scale = view.scaleX
         var clip: Rect? = baseClip
 
         private var startTop = top
-        private var startScale = scale
 
         // Track the native destination without unfolding the stack when
         // Samsung updates translation, height or insets during an arrival.
@@ -422,40 +419,36 @@ internal object LockNotificationStack {
             return changed
         }
 
-        fun safeTransform() = view.translationY.isFinite() && StackSwipe.known(view.scaleX, scale, 1f) &&
+        fun safeTransform() = view.translationY.isFinite() && view.scaleX == 1f &&
             height > 0 && width > 0 && hasFullHeight()
         fun unchanged() = StackSwipe.known(view.translationY, y, baseY) && safeTransform() &&
             currentClip().let { it == clip || it == baseClip } && view.top + baseY == top &&
             view.width == width && actualHeight() == height
-        fun needsReapply() = view.translationY != y || view.scaleX != scale || currentClip() != clip
+        fun needsReapply() = view.translationY != y || currentClip() != clip
 
         fun capture() {
             startTop = if (painted) lastTop else top
-            startScale = if (painted) scale else 1f
         }
 
         fun apply(index: Int, target: Float, open: Float, previousBottom: Float, arrival: Float, moving: Boolean): Float {
             val next = StackArrival.mix(startTop, target, arrival)
-            y = next - view.top
-            scale = StackArrival.mix(startScale, StackGeometry.scale(index, open), arrival)
-            val cut = StackGeometry.reveal(index, next, previousBottom, height)
+            y = if (open >= 1f && arrival >= 1f) baseY else next - view.top
+            val cut = if (open >= 1f && arrival >= 1f) 0 else StackGeometry.reveal(index, next, previousBottom, height)
             // Preserve Samsung's own lateral insets throughout the reveal.
             clip = if (cut == 0) baseClip else revealClip.apply {
                 set(maxOf(0, baseClip?.left ?: 0), cut,
                     minOf(this@Row.width, baseClip?.right ?: this@Row.width), this@Row.height)
             }
             if (view.translationY != y) view.translationY = y
-            if (view.scaleX != scale) view.scaleX = scale
             if (currentClip() != clip) view.clipBounds = clip
             // Keep the same glass display list throughout motion. Its
             // clear center uses real wallpaper; only the edge texture is
             // resampled once the geometry settles, not at movement start.
             if (StackMaterial.refresh(cut < height, !painted || cut < height && lastCut >= height ||
                     lastIndex != index, moving,
-                    sampleTop != next || sampleOpen != open || sampleScale != scale)) {
+                    sampleTop != next || sampleOpen != open)) {
                 sampleTop = next
                 sampleOpen = open
-                sampleScale = scale
                 invalidateMaterial()
             }
             lastCut = cut
@@ -469,7 +462,6 @@ internal object LockNotificationStack {
             if (!painted) return
             painted = false
             if (view.translationY == y && y != baseY) view.translationY = baseY
-            if (view.scaleX == scale && scale != 1f) view.scaleX = 1f
             if (currentClip() == clip && clip != baseClip) view.clipBounds = baseClip
             invalidateMaterial()
         }
@@ -499,7 +491,6 @@ internal object LockNotificationStack {
         private var visibleCount = 0
         private var arrival = 1f
         private var arriving: ValueAnimator? = null
-        private var openOffset = 0f
         private var foldedBottom = 0f
         private var anchorHostY = 0
         private var anchorScreenHeight = 0
@@ -530,11 +521,13 @@ internal object LockNotificationStack {
             return StackSwipe.canHandoff(expanded, dy,
                 readyDeck = { dragReady(group) }, nativeList = { canOpenList(group) })
         }
-        private var expanded = false
+        // A newly visible host has no user fold intent. Wake, rebind, PIN
+        // dismissal and arrivals must keep the original Samsung list open.
+        private var expanded = StackPresentation.OPEN_ON_WAKE
         private var revealUntil = 0L
         private var pendingPull: StackPull? = null
         private val untouched = ArrayList<Row>()
-        private var progress = 0f
+        private var progress = StackPresentation.fraction(expanded)
         private var animation: ValueAnimator? = null
         private var pull: StackPull? = null
         private var anchor = 0f
@@ -599,18 +592,20 @@ internal object LockNotificationStack {
             v.field("mDrawingAppearAnimation") != true && v.field("mExpandAnimationRunning") != true &&
             v.field("mShowNoBackground") != true && v.call("isPinned") != true &&
             !IosNotificationCards.headsUp(v) && v.call("isHeadsUpAnimatingAway") != true &&
-            v.call("isChildInGroup") != true && v.call("isGroupExpanded") != true &&
+            StackPresentation.independent(v.call("isChildInGroup") == true,
+                (v.field("mIsSummaryWithChildren") ?: v.call("isSummaryWithChildren")) == true,
+                v.call("isGroupExpanded") == true) &&
             v.call("isGroupExpansionChanging") != true &&
             ((v.field("mClipTopAmount") as? Number)?.toInt() ?: 0) == 0 &&
             ((v.field("mClipBottomAmount") as? Number)?.toInt() ?: 0) == 0
 
         private fun foldable(row: Row, group: ViewGroup) =
             row.height > 0 && row.top >= 0f && row.bottom <= group.height &&
-                row.safeTransform() && (row in rows || row.view.scaleX == 1f) && eligible(row.view)
+                row.safeTransform() && eligible(row.view)
 
         private fun fold(group: ViewGroup) {
             if (rows.isNotEmpty()) return
-            build(group, if (expanded) 1f else 0f)
+            build(group, StackPresentation.fraction(expanded))
             if (rows.isNotEmpty() && revealUntil > SystemClock.uptimeMillis()) {
                 revealUntil = 0L
                 settleTo(true)
@@ -773,7 +768,6 @@ internal object LockNotificationStack {
             anchor = p.front
             foldedBottom = p.bottom
             anchorWindowBottom = foldedBottom + anchorHostY
-            openOffset = p.offset
         }
 
         private var lastLayoutProgress = Float.NaN
@@ -790,14 +784,19 @@ internal object LockNotificationStack {
             var previousBottom = 0f
             for ((i, row) in rows.withIndex()) {
                 val y = StackGeometry.top(i, rows.first().height.toFloat(), row.height.toFloat(),
-                    anchor, row.top + openOffset, d, progress)
+                    anchor, row.top, d, progress)
                 previousBottom = row.apply(i, y, progress, previousBottom, arrival, moving)
             }
-            followShelf(previousBottom, d)
+            if (progress >= 1f) {
+                shelf?.let { if (it.translationY == assignedShelfY) it.translationY = nativeShelfY }
+                assignedShelfY = Float.NaN
+            } else followShelf(previousBottom, d)
             hit.set(rows.minOf { it.view.left }, (rows.first().view.top + rows.first().y).toInt(),
                 rows.maxOf { it.view.right }, (rows.last().view.top + rows.last().y + rows.last().height).toInt())
-            header.update(group, hit, progress)
-            if (progress < 1f) HookReporter.stackSurfaceDrawn()
+            // The header must never cover an unrelated native notification.
+            if (untouched.any { it.bottom > hit.top - 52f*d && it.top < hit.top })
+                header.reset(group)
+            else header.update(group, hit, progress)
         }
 
         fun contains(x: Float, y: Float): Boolean {
@@ -870,7 +869,7 @@ internal object LockNotificationStack {
             // gesture controls the open fraction.
             val d = group.resources.displayMetrics.density
             pendingPull = null
-            pull = StackPull(progress, d, slop, anchor - rows.first().top - openOffset, downTime, openDownward = true)
+            pull = StackPull(progress, d, slop, anchor - rows.first().top, downTime, openDownward = true)
             return true
         }
 
@@ -1003,7 +1002,7 @@ internal object LockNotificationStack {
                     pendingPull = null
                     if (rows.isNotEmpty()) restore()
                     IosNotificationCards.releaseStack(group)
-                    expanded = false
+                    expanded = StackPresentation.OPEN_ON_WAKE
                     return@guarded
                 }
                 if (!group.hasWindowFocus()) {
@@ -1012,10 +1011,7 @@ internal object LockNotificationStack {
                     clearGesture()
                     pendingPull = null
                     revealUntil = 0L
-                    if (pull != null) {
-                        pull = null
-                        settleTo(false)
-                    }
+                    if (pull != null) finishPull(true, false)
                 }
                 if (keyguardHost(group)) IosNotificationCards.prepareStack(group)
                 else IosNotificationCards.releaseStack(group)
@@ -1023,7 +1019,7 @@ internal object LockNotificationStack {
                 val count = visibleRows(group)
                 visibleCount = count
                 if (rows.isEmpty()) {
-                    if (expanded && count < 2) expanded = false
+                    if (count < 2) expanded = StackPresentation.OPEN_ON_WAKE
                     // Retry unsettled layouts on the scheduled pass, not
                     // on every draw while the native list is being laid out.
                     if (count >= 2 && (before != count || !scheduled ||
@@ -1097,7 +1093,7 @@ internal object LockNotificationStack {
                     if (!build(group, progress, previousFront)) {
                         if (retainFold(group,folded)) return@guarded
                         restore()
-                        if (count < 2) expanded = false
+                        if (count < 2) expanded = StackPresentation.OPEN_ON_WAKE
                         schedule(group)
                     }
                     return@guarded

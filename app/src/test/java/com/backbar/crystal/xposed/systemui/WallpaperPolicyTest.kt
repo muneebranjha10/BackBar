@@ -6,6 +6,51 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WallpaperPolicyTest {
+    @Test fun activeSamsungEnginesAreIdentifiedWithoutTreatingEveryPhotoAsLive() {
+        val path = "com.android.systemui.wallpaper.engines."
+        for (engine in listOf("video.VideoEngine", "gif.GifEngine", "theme.MotionEngine",
+                "theme.AnimatedEngine", "multipack.TransitionEngine"))
+            assertTrue(LiveGlassPolicy.animated(path + engine))
+        assertFalse(LiveGlassPolicy.animated(path + "image.ImageEngine"))
+        assertFalse(LiveGlassPolicy.animated("outside.video.VideoEngine"))
+        assertFalse(LiveGlassPolicy.animated(null))
+    }
+
+    @Test fun motionBeatsStaticPreviewButNeverOverridesAPickedPhoto() {
+        fun choose(pick: Boolean, animated: Boolean, frame: String?) =
+            LiveGlassPolicy.choose("photo", pick, "tracker", frame, animated)
+        assertEquals("photo", choose(true,true,"video"))
+        assertEquals("tracker", choose(false,false,"snapshot"))
+        assertEquals("tracker", choose(false,true,null))
+        repeat(30) { assertEquals("v$it", choose(false,true,"v$it")) }
+        assertEquals("snapshot", LiveGlassPolicy.choose(null,false,null,"snapshot",false))
+        assertEquals("photo", LiveGlassPolicy.choose("photo",false,null,null,true))
+        assertTrue(LiveGlassPolicy.choose<String>(null,false,null,null,true) == null)
+    }
+
+    @Test fun samplerRequiresDemandAndStopsOnSleepOrUserSwitch() {
+        assertTrue(LiveGlassPolicy.refresh(false,true,false,true))
+        assertTrue(LiveGlassPolicy.refresh(false,false,true,true))
+        assertFalse(LiveGlassPolicy.refresh(true,true,false,true))
+        assertFalse(LiveGlassPolicy.refresh(false,false,false,true))
+        assertFalse(LiveGlassPolicy.refresh(false,true,true,false))
+        fun allow(age: Long, user: Int? = 0, on: Boolean = true, doze: Boolean = false,
+                  visible: Boolean = true, enabled: Boolean = true) =
+            LiveGlassPolicy.active(on,doze,enabled,visible,age,0,user)
+        assertTrue(allow(0))
+        assertTrue(allow(1200))
+        assertFalse(allow(-1))
+        assertFalse(allow(1501))
+        assertFalse(allow(10,10))
+        assertFalse(allow(10,null))
+        assertFalse(allow(10, on = false))
+        assertFalse(allow(10, doze = true))
+        assertFalse(allow(10, visible = false))
+        assertFalse(allow(10, enabled = false))
+        assertTrue(LiveGlassPolicy.PERIOD >= 80L)
+        assertTrue(LiveGlassPolicy.RETRY >= 500L)
+    }
+
     @Test fun staticCopiesRestUntilRefreshOrRelock() {
         assertFalse(WallpaperPolicy.refreshDue(false, 59_999, true, false, true))
         assertTrue(WallpaperPolicy.refreshDue(false, 60_000, true, false, true))

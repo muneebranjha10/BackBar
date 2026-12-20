@@ -206,6 +206,12 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
 
     fun onBackdropChanged() = safe { session?.refreshGlass() }
 
+    // Rebind the texture on the next draw. Keep the RuntimeShader, key
+    // geometry, labels and spring state alive between video frames.
+    fun onLiveTexture() = safe {
+        session?.takeIf { enabled() && visible(it.root) }?.refreshGlass(release = false)
+    }
+
     private fun stop() {
         val previous = session
         session = null
@@ -224,9 +230,9 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         private val deleteId = PinPanelFit.systemId(root, "delete_button")
         private var generation = LockWallpaperTracker.generation
 
-        fun refreshGlass() {
+        fun refreshGlass(release: Boolean = true) {
             generation = LockWallpaperTracker.generation
-            optics.release()
+            if (release) optics.release()
             keys.forEach { it.view.invalidate() }
         }
 

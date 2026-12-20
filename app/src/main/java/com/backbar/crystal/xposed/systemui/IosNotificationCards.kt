@@ -45,10 +45,10 @@ internal object IosNotificationCards {
     private val xy = IntArray(2)
     private var sharedLens: BackdropV2Lens? = null
     private var lensRetryAt = 0L
-    private var nextWallpaperRequest = 0L
     private var firstMaterial = true
     private var firstLens = true
     private val glass = LockGlass()
+    private val fallbackTint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
 
     private fun active() = GlassConfig.enabled && !DozeTracker.isDozing &&
         (GlassConfig.iosNotificationCenter || GlassConfig.stackNotifications)
@@ -337,6 +337,7 @@ internal object IosNotificationCards {
             if (stacked) {
                 c.clipPath(card.path)
                 card.crystal(c, alpha, LockNotificationStack.tilt(row))
+                com.backbar.crystal.xposed.report.HookReporter.stackSurfaceDrawn()
                 if (firstShell) {
                     firstShell = false
                     HookEnv.log("$TAG: continuous stack glass shell rendered")
@@ -356,15 +357,25 @@ internal object IosNotificationCards {
     private fun drawOptics(c: Canvas, v: View, card: GlassNotificationCard, locked: Boolean,
                            stacked: Boolean, alpha: Int, d: Float) {
         try {
-            val frame = (if (locked) lockFrame(v) else AppShadeCover.visibleWallpaperFrame(v)) ?: return
+            val frame = if (locked) lockFrame(v) else AppShadeCover.visibleWallpaperFrame(v)
+            if (frame == null) {
+                if (locked) colorFor(v)?.let { color ->
+                    fallbackTint.color = color
+                    fallbackTint.alpha = alpha * 23 / 100
+                    c.drawPath(card.path, fallbackTint)
+                }
+                return
+            }
             val b = card.bounds
             v.getLocationOnScreen(xy)
             val x = xy[0] + b.left
             val y = xy[1] + b.top
             if (x < frame.screenRect.left || y < frame.screenRect.top ||
                 x + b.width() > frame.screenRect.right || y + b.height() > frame.screenRect.bottom) return
-            if (locked && !stacked)
-                glass.transmit(c, card.path, frame, x, y, b.width(), b.height(), .45f * alpha / 255f)
+            // The old stacked path sampled only a thin perimeter. Give the
+            // entire clipped card some of the real lock wallpaper color.
+            if (locked) glass.transmit(c, card.path, frame, x, y, b.width(), b.height(),
+                (if (stacked) .22f else .45f) * alpha / 255f)
             if (!c.isHardwareAccelerated || android.os.SystemClock.uptimeMillis() < lensRetryAt) return
             val lens = sharedLens ?: BackdropV2Lens().also { sharedLens = it }
             // The shader masks the bevel itself. No per-row layer, path clip or second row draw.
@@ -390,17 +401,42 @@ internal object IosNotificationCards {
     private var cachedUser = -1
     private var cachedRoot = WeakReference<View>(null)
     private var cachedFrame: BackdropFrame? = null
+    private var cachedTint: Int? = null
+    private var samplePending = false
+    private var sampleEpoch = 0L
+    private var lastDemand = -1L
+    private var nextSample = 0L
+    private var sampleRoot = WeakReference<View>(null)
+    private var sampleUser = -1
+    private var continuous = false
+
+    fun colorFor(view: View): Int? =
+        if (cachedRoot.get() === view.rootView && lockFrameTime == view.drawingTime &&
+            cachedUser == view.context.call("getUserId") && !DozeTracker.isDozing) cachedTint else null
+
+    private fun stopSampling() {
+        cancelSample()
+        sampleRoot.clear()
+        sampleUser = -1
+        sampleEpoch++
+        nextSample = 0L
+        lastDemand = -1L
+    }
+
     fun forgetWallpaper() {
         cachedFrame = null
         cachedRoot.clear()
         lockFrameTime = -1L
-        nextWallpaperRequest = 0L
+        cachedTint = null
+        stopSampling()
     }
 
     fun lockFrame(v: View): BackdropFrame? {
         LockGlassAsset.watch(v.context)
         val root = v.rootView
-        if (root.width <= 0 || root.height <= root.width) return null
+        if (root.width <= 0 || root.height <= root.width || DozeTracker.isDozing ||
+            !GlassConfig.enabled || !root.isAttachedToWindow || !root.isShown ||
+            root.display?.displayId != 0 || root.display?.state != android.view.Display.STATE_ON) return null
         val user = v.context.call("getUserId") as? Int ?: return null
         if (user < 0) return null
         val time = v.drawingTime
@@ -411,31 +447,87 @@ internal object IosNotificationCards {
         cachedUser = user
         if (cachedRoot.get() !== root) cachedRoot = WeakReference(root)
         cachedFrame = null
-        val frame = LockGlassAsset.resolve(root,user,trackedFrame(root,user)) ?: recentFrame(root)
-        if (frame == null) requestWallpaper(root,user)
-        // A static file or newer engine frame always wins. Keep the lens
-        // visible while a replacement surface request is in flight.
-        cachedFrame = frame ?: recentFrame(root, idleLens = true)
+        cachedTint = null
+        val moving = WallpaperSurfaceSource.animatedLock()
+        val tracked = trackedFrame(root,user)
+        val recent = if (moving || tracked == null) recentFrame(root) else null
+        val frame = LockGlassAsset.resolve(root,user,tracked,recent,moving)
+        if (LiveGlassPolicy.refresh(LockGlassAsset.picked(user),moving,frame == null,v.isShown)) {
+            demand(root,user,moving)
+        } else if (samplePending) stopSampling()
+        // Never keep a stale video frame when its source has gone away.
+        cachedFrame = frame ?: if (!moving) recentFrame(root, idleLens = true) else null
+        if (cachedFrame == null) cachedTint = LockGlassAsset.lockColor(root)
         return cachedFrame
     }
 
-    // Opening the PIN directly may bypass the swipe entirely. Prime one eligible
-    // wallpaper surface on demand. Never request the keyguard window itself.
-    private fun requestWallpaper(root: View, user: Int) {
-        val now = android.os.SystemClock.uptimeMillis()
-        if (now < nextWallpaperRequest || !GlassConfig.enabled || DozeTracker.isDozing ||
-            !root.isAttachedToWindow || root.display?.displayId != 0) return
-        nextWallpaperRequest = now + 800L
-        val owner = WeakReference(root)
-        runCatching {
-            WallpaperSurfaceSource.request(110L) {
-                val window = owner.get() ?: return@request
-                if (!window.isAttachedToWindow || !window.isShown || DozeTracker.isDozing ||
-                    ActivityManager::class.java.callStatic("getCurrentUser") != user) return@request
-                lockFrameTime = -1L
-                cachedFrame = null
-                PinKeyMotion.onBackdropChanged()
-                if (active()) cards.keys.toList().forEach { if (it.rootView === window) it.invalidate() }
+    // Only actual draws create demand. Multiple keys and rows share a single
+    // request. Stop even on an attached root if drawing has ceased.
+    private fun demand(root: View, user: Int, moving: Boolean) {
+        if (sampleRoot.get() !== root || user != sampleUser) {
+            stopSampling()
+            sampleRoot = WeakReference(root)
+            sampleUser = user
+        }
+        continuous = moving
+        lastDemand = android.os.SystemClock.uptimeMillis()
+        if (!samplePending) scheduleSample(maxOf(nextSample,lastDemand))
+    }
+
+    private fun cancelSample() {
+        main.removeCallbacks(sample)
+        samplePending = false
+    }
+
+    private fun scheduleSample(at: Long) {
+        samplePending = true
+        main.postAtTime(sample,at)
+    }
+
+    private fun validSample(root: View, user: Int) =
+        LiveGlassPolicy.active(root.display?.state == android.view.Display.STATE_ON,
+            DozeTracker.isDozing,GlassConfig.enabled && (active() || GlassConfig.pinKeyMotion),
+            root.display?.displayId == 0 && root.isAttachedToWindow && root.isShown &&
+                root.windowVisibility == View.VISIBLE && !LockGlassAsset.picked(user),
+            android.os.SystemClock.uptimeMillis() - lastDemand, user,
+            ActivityManager::class.java.callStatic("getCurrentUser") as? Int)
+
+    private val sample = Runnable {
+        samplePending = false
+        Guard.run("$TAG.wallpaper",Unit) {
+            val root = sampleRoot.get() ?: return@run
+            val user = sampleUser
+            if (!validSample(root,user)) { stopSampling(); return@run }
+            val request = sampleEpoch
+            val now = android.os.SystemClock.uptimeMillis()
+            // If the source is missing, busy or denied, make a bounded retry
+            // without having to spin the main thread or invalidate a window.
+            nextSample = now + LiveGlassPolicy.RETRY
+            scheduleSample(nextSample)
+            WallpaperSurfaceSource.request(LiveGlassPolicy.PERIOD) {
+                if (sampleEpoch != request || !validSample(root,user)) return@request
+                cancelSample()
+                nextSample = now + if (continuous) LiveGlassPolicy.PERIOD else LiveGlassPolicy.RETRY
+                wallpaperReady()
+            }
+        }
+    }
+
+    fun wallpaperReady() {
+        lockFrameTime = -1L
+        cachedFrame = null
+        cachedTint = null
+        if (DozeTracker.isDozing || !GlassConfig.enabled) return
+        Guard.run("$TAG.frame", Unit) {
+            PinKeyMotion.onLiveTexture()
+            if (active() && !PinKeyMotion.showingPanel()) {
+                val kind = rowKind ?: return@run
+                for (v in cards.keys.toList()) {
+                    if (v.isAttachedToWindow && v.isShown && v.alpha > 0f &&
+                        v.windowVisibility == View.VISIBLE && v.display?.displayId == 0 &&
+                        findRow(v,kind)?.let(::onLockScreen) == true)
+                        v.postInvalidateOnAnimation()
+                }
             }
         }
     }
@@ -482,6 +574,7 @@ internal object IosNotificationCards {
     private val redraw = Runnable {
         Guard.run("$TAG.refresh", Unit) {
             LockNotificationStack.refresh()
+            if (DozeTracker.isDozing || !GlassConfig.enabled) stopSampling()
             glass.release()
             cachedFrame = null
             cachedRoot.clear()

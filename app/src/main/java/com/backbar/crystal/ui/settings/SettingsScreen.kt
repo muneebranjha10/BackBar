@@ -180,7 +180,8 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 status.pinHooks == null -> "Waiting for the keypad report"
                 !state.settings.isOn(GlassToggle.PIN_KEY_MOTION) -> "Choose ColorOS or iOS Liquid Glass for your portrait PIN screen."
                 !status.pinMotionEnabled -> "Waiting for System UI to apply the setting. Check Diagnostics if it stays here."
-                status.pinMaterial == "highlights" -> "Glass highlights active · Waiting for a usable lock wallpaper"
+                status.pinMaterial == "tinted" -> "Frosted glass · Using lock wallpaper colors only"
+                status.pinMaterial == "highlights" -> "Frosted highlights · Lock wallpaper texture unavailable"
                 status.pinMaterial == "canvas" -> "Wallpaper refraction active · Compatibility mode"
                 status.pinLayout == "native_glass" && status.pinKeypadDrawn -> "Liquid Glass · Original key spacing and labels"
                 status.pinLayout == "label_fallback" -> "Samsung keypad restored because a number could not be drawn."
@@ -205,7 +206,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                         viewModel.onLevelChange(GlassLevel.PIN_DESIGN, if (it) 1f else 0f)
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text(if (iosPin) "Glasmio Clear glass with wallpaper refraction and a spring opening."
+                    Text(if (iosPin) "Frosted glass, a refracted rim and a soft glow on press."
                         else "DM Sans numbers, floating keys and falling dots.",
                         color = Silver, fontSize = 13.sp)
                 }
@@ -268,12 +269,12 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 !active -> connection
                 status.stackHooks == 0 -> "Lock screen stack unavailable. See Diagnostics."
                 !state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS) ->
-                    "Glass cards on the lock screen. Drag a stack to expand it."
+                    "Show full-size glass cards on the lock screen."
                 status.stackHooks == null -> "Waiting for the System UI report"
                 !status.stackEnabled -> "Waiting for System UI to apply the stack setting"
                 !status.stackDrawn ->
-                    "Waiting for two visible cards. Choose detailed lock screen notifications in Samsung Settings."
-                else -> "Drag the stack to open. Swipe down or tap × to fold."
+                    "Cards open at full size. Samsung manages grouped notifications."
+                else -> "Tap × to fold separate cards. Tap the stack to reopen."
             }
             RootedMenuRow("Stack notifications", summary,
                 R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS), enabled,

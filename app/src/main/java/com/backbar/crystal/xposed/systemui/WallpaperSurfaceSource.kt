@@ -13,6 +13,7 @@ import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.callStatic
+import com.backbar.crystal.xposed.hook.field
 import com.backbar.crystal.xposed.hook.hookAllAfter
 import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
@@ -57,23 +58,59 @@ internal object WallpaperSurfaceSource {
         var count = 0
         for (name in listOf("IntegratedEngine", "CanvasEngine")) {
             val type = HookEnv.findClass("com.android.systemui.wallpapers.ImageWallpaper\$" + name)
-            for (method in listOf("onSurfaceCreated", "onSurfaceChanged", "onCreate", "onVisibilityChanged")) {
+            for (method in listOf("onSurfaceCreated", "onSurfaceChanged", "onCreate",
+                    "onVisibilityChanged", "onSurfaceRedrawNeeded", "onWallpaperFlagsChanged")) {
                 count += type.hookAllAfter(method) { chain, _ ->
                     val candidate = chain.thisObject ?: return@hookAllAfter
-                    if (eligible(candidate)) engine = WeakReference(candidate)
-                    if (eligibleHome(candidate)) homeEngine = WeakReference(candidate)
+                    main.post {
+                        Guard.run("$TAG.surface", Unit) {
+                            if (eligible(candidate)) {
+                                val changed = engine?.get() !== candidate
+                                if (changed || method == "onWallpaperFlagsChanged") {
+                                    forgetLockFrame()
+                                    engine = WeakReference(candidate)
+                                }
+                                if (changed || method == "onWallpaperFlagsChanged" || method == "onSurfaceCreated" ||
+                                    method == "onVisibilityChanged" && candidate.call("isVisible") == true)
+                                    IosNotificationCards.wallpaperReady()
+                            } else if (engine?.get() === candidate) {
+                                engine = null
+                                forgetLockFrame()
+                                IosNotificationCards.wallpaperReady()
+                            }
+                            if (eligibleHome(candidate)) homeEngine = WeakReference(candidate)
+                        }
+                    }
                 }
             }
-            count += type.hookAllAfter("onDestroy") { chain, _ ->
-                if (engine?.get() === chain.thisObject) { engine = null; recent = null; recentEngine = null }
-                if (homeEngine?.get() === chain.thisObject) {
-                    homeEngine = null; recentHome = null; recentHomeEngine = null
+            for (method in listOf("onDestroy", "onSurfaceDestroyed")) {
+                count += type.hookAllAfter(method) { chain, _ ->
+                    val old = chain.thisObject ?: return@hookAllAfter
+                    main.post {
+                        if (engine?.get() === old) {
+                            engine = null
+                            forgetLockFrame()
+                            IosNotificationCards.wallpaperReady()
+                        }
+                        if (homeEngine?.get() === old) {
+                            homeEngine = null; recentHome = null; recentHomeEngine = null
+                        }
+                    }
                 }
             }
         }
         Log.i(TAG, "Wallpaper-only source hooks=$count")
         return count
     }
+    fun animatedLock(): Boolean {
+        val current = engine?.get() ?: return false
+        val sub = current.field("mSubEngine") ?: return false
+        if (LiveGlassPolicy.animated(sub.javaClass.name)) return true
+        if (sub.javaClass.name != "com.android.systemui.wallpaper.engines.multipack.MultipackEngine")
+            return false
+        return LiveGlassPolicy.animated(sub.field("mSubEngine")?.javaClass?.name)
+    }
+
     private fun eligible(e: Any) = matches(e,WallpaperManager.FLAG_LOCK)
     private fun eligibleHome(e: Any) = matches(e,WallpaperManager.FLAG_SYSTEM)
 
