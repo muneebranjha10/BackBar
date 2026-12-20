@@ -11,11 +11,11 @@ internal object SwipeVisualPolicy {
         if (!distance.isFinite() || !density.isFinite() || density <= 0f) 0f
         else smooth(distance / (12f*density))
 
-    // Retire the floating edge with the disappearing keyguard content.
-    // A reverse drag follows the same curve without a separate animator.
+    // The finger can travel the entire screen. The native keyguard lifecycle
+    // owns dismissal, including the handoff to the PIN screen. Distance alone
+    // must never hide either the pill or its glass edge while still on screen.
     fun remaining(distance: Float, height: Int): Float =
-        if (!distance.isFinite() || height <= 0) 0f
-        else 1f - smooth((distance / height - .10f) / .16f)
+        if (distance.isFinite() && distance >= 0f && distance < height) 1f else 0f
 
     // Retain contrast without painting over the refracted wallpaper.
     fun pillTint(style: Int, hasTexture: Boolean): Int = when {

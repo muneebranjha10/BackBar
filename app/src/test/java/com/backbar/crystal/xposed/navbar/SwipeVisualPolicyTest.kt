@@ -48,19 +48,38 @@ class SwipeVisualPolicyTest {
         }
     }
 
-    @Test fun edgeDisappearsBeforeItFloatsOverAnEmptyLockscreen() {
-        assertEquals(1f, SwipeVisualPolicy.remaining(0f, 2340), 0f)
-        assertEquals(0f, SwipeVisualPolicy.remaining(900f, 2340), 0f)
-        assertEquals(0f, SwipeVisualPolicy.remaining(1f, 0), 0f)
-        assertEquals(0f, SwipeVisualPolicy.remaining(Float.NaN, 2340), 0f)
+    @Test fun glassAndIndicatorStayVisibleForFullDragAndReturn() {
         for (h in listOf(1560, 2340, 3120)) {
-            var previous = 1f
-            for (y in 0..h) {
-                val alpha = SwipeVisualPolicy.remaining(y.toFloat(), h)
-                assertTrue(alpha >= 0f && alpha <= previous + .00001f)
-                previous = alpha
+            for (y in 0 until h) {
+                assertEquals(1f, SwipeVisualPolicy.remaining(y.toFloat(), h), 0f)
+                assertEquals(1f, SwipeVisualPolicy.remaining((h-1-y).toFloat(), h), 0f)
+            }
+            assertEquals(0f, SwipeVisualPolicy.remaining(h.toFloat(), h), 0f)
+        }
+    }
+
+    @Test fun fullS23SwipeStaysVisibleWithBothNavigationModes() {
+        val density = 2.8125f
+        for (mode in listOf(0, 2)) for (gap in listOf(0, 60, 135)) {
+            val h = 2340-gap
+            val bottom = h-SwipeVisualPolicy.reserve(mode,135,gap,density)
+            val box = PillGeometry.calculateKeyguard(1080,1080,bottom)!!
+            val margin = SwipeVisualPolicy.margin(mode,(bottom-box.bottom).toInt(),density)
+            val limit = bottom-margin-(box.bottom-box.top).toInt()
+            for (dy in listOf(610f,900f,1170f,1755f,2106f,2340f,1170f,610f)) {
+                val travel = PillSwipeMotion.travel(-dy,limit.toFloat())
+                assertEquals(minOf(dy,limit.toFloat()),travel,0f)
+                assertEquals(1f,SwipeVisualPolicy.appearance(travel,density) *
+                    SwipeVisualPolicy.remaining(travel,h),0f)
+                assertTrue(SwipeSheetGeometry.bottom(bottom-margin-travel,h.toFloat(),density)>0f)
             }
         }
+    }
+
+    @Test fun invalidSwipeGeometryCannotDraw() {
+        assertEquals(0f, SwipeVisualPolicy.remaining(1f, 0), 0f)
+        for (y in listOf(-1f, Float.NaN, Float.POSITIVE_INFINITY, 2450f))
+            assertEquals(0f, SwipeVisualPolicy.remaining(y, 2340), 0f)
     }
     @Test fun glassPillExposesTextureAndKeepsContrastWithoutIt() {
         for (style in 2..3) {
