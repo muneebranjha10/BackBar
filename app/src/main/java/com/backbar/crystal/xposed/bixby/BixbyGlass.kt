@@ -128,6 +128,11 @@ half4 main(float2 p) {
                 if (!window.isAttachedToWindow) { token.clear(); return }
                 runCatching {
                     if (!enabled() || window.windowVisibility != View.VISIBLE) return later()
+                    // On first launch the display can still be waking up.
+                    // Retry before touching any native views, never over keyguard.
+                    if (window.context.getSystemService(PowerManager::class.java)?.isInteractive != true ||
+                        window.context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false)
+                        return later()
                     val model = window.call("getViewModel") ?: return later()
                     val dim = window.part("flexible_dim_background") as? FrameLayout ?: return later()
                     if (!dim.isShown || dim.width <= 0 || dim.height <= 0) return later()
@@ -187,7 +192,7 @@ half4 main(float2 p) {
         var closing = false
             private set
         private var answering = false
-        private var unmatchedSince = -1L
+        private var holding = false
         private val reveal = Runnable { stop() }
 
         override fun run() {
@@ -221,13 +226,13 @@ half4 main(float2 p) {
                 // Silence isn't a dismissal. Only the window owns that lifecycle.
                 val stage = route.update(state,phase,result,now)
                 answering = stage == Stage.ANSWER
-                // Unknown Samsung state: never leave a real result hidden indefinitely.
-                if (result && !answering && state != "LISTENING") {
-                    if (unmatchedSince < 0L) unmatchedSince = now
-                    // Loading can outlast the usual fallback on slower phones.
-                    val timeout = if (phase == "Loading" || phase == "Reasoning") 8000L else 1200L
-                    if (now-unmatchedSince > timeout) return stop()
-                } else unmatchedSince = -1L
+                holding = answering && !result
+                if (holding) {
+                    expand.visibility = View.INVISIBLE
+                    if (!placement.applyFrame(dim,false,preserveReveal = true)) return stop()
+                    return schedule(32L)
+                }
+                if (route.timedOut(now)) return stop()
                 if (answering) placement.measure(now,phase == "Streaming")
                 else placement.probe.reset()
                 if (!placement.applyFrame(dim,answering)) return stop()
@@ -279,13 +284,13 @@ half4 main(float2 p) {
             if (active === this && !closing) {
                 // A streaming layout can disappear briefly during a relayout.
                 // Keep it offscreen until the next state sample, never flash stock UI.
-                val visible = answering && area.isShown && area.alpha > .04f &&
+                val visible = answering && !holding && area.isShown && area.alpha > .04f &&
                     area.width > 0 && area.height > 0
-                if (answering && !visible) {
+                if (answering && !holding && !visible) {
                     expand.visibility = View.INVISIBLE
                     schedule(0L)
                 }
-                val ok = runCatching { placement.applyFrame(dim,visible) }
+                val ok = runCatching { placement.applyFrame(dim,visible,preserveReveal = answering) }
                     .onFailure { report(it) }.getOrDefault(false)
                 if (!ok) {
                     placement.restore()
@@ -368,7 +373,7 @@ half4 main(float2 p) {
         private var effectHeight = 0
         private var effectUnit = 0
         private var effectLines: ReplyProbe.Lines? = null
-        private var revealed = false
+        private var lastOpacity = -1f
         private val notification = (area.parent as? View)?.part("flexible_notification")
         private var start = -1L
         val probe = ReplyProbe(area)
@@ -409,7 +414,7 @@ half4 main(float2 p) {
             return area.height > 0 && area.width <= dim.width && h <= 1.10f &&
                 top+h*unit <= bottom && (dim.width >= dim.height || area.height < dim.height*.55f)
         }
-        fun applyFrame(dim: View, answering: Boolean): Boolean {
+        fun applyFrame(dim: View, answering: Boolean, preserveReveal: Boolean = false): Boolean {
             if (content.parent !== dim || area.parent !== content || dim.width <= 0) return false
             if (notification?.let { it.isShown && it.alpha > .1f && it.height > 0 } == true) return false
             if (answering && (!area.isHardwareAccelerated || !fits(dim) || !area.isShown || area.width <= 0)) return false
@@ -433,7 +438,7 @@ half4 main(float2 p) {
                 vertical.reset()
                 horizontal.reset()
                 clearReplyEffect()
-                start = -1L
+                if (!preserveReveal) start = -1L
                 return true
             }
             dim.getLocationOnScreen(xy)
@@ -458,12 +463,17 @@ half4 main(float2 p) {
         }
         private fun revealAnswer(dim: View, lines: ReplyProbe.Lines?) {
             val unit = BixbyMotion.unit(dim.width,dim.height)
-            if (revealed && effectWidth == area.width && effectHeight == area.height &&
-                effectLines == lines && effectUnit == unit) return
             val now = SystemClock.uptimeMillis()
             if (start < 0L) start = now
             val opacity = if (ValueAnimator.areAnimatorsEnabled())
                 BixbyMotion.replyOpacity(now-start) else 1f
+            // Reuse the transparent effect during the initial delay and
+            // avoid rebuilding identical effects twice in one frame.
+            if (lastOpacity == opacity && effectWidth == area.width && effectHeight == area.height &&
+                effectLines == lines && effectUnit == unit) {
+                if (opacity < 1f) area.postInvalidateOnAnimation()
+                return
+            }
             ink.setFloatUniform("panelWidth",area.width.toFloat())
             ink.setFloatUniform("panelHeight",area.height.toFloat())
             ink.setFloatUniform("shortSide",unit.toFloat())
@@ -479,14 +489,14 @@ half4 main(float2 p) {
             effectHeight = area.height
             effectUnit = unit
             effectLines = lines
-            revealed = opacity >= 1f
-            if (!revealed) area.postInvalidateOnAnimation()
+            lastOpacity = opacity
+            if (opacity < 1f) area.postInvalidateOnAnimation()
         }
         private fun clearReplyEffect() {
             if (effectApplied) area.setRenderEffect(null)
             effectApplied = false
             effectLines = null
-            revealed = false
+            lastOpacity = -1f
         }
         fun restore() {
             trimParent(null)

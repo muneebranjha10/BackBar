@@ -51,6 +51,11 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
     var anchorX: Int? = null
     var anchorUnit: Int? = null
     var answerTop = 0f
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
     private val loc = IntArray(2)
     private val animate = ValueAnimator.areAnimatorsEnabled()
     init {

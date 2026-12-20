@@ -143,9 +143,29 @@ internal class BixbyStages {
         private set
     private var thinkingSince = -1L
     private var visibleSince = -1L
+    private var missingSince = -1L
+    private var fallbackSince = -1L
+    private var wasLoading = false
+
+    // A real answer gets its own reveal budget, independent of how long
+    // Samsung kept a visible loading plate on screen.
+    fun timedOut(now: Long): Boolean =
+        fallbackSince >= 0L && now - fallbackSince > (if (wasLoading) 8000L else 1200L)
+
     fun update(state: String, phase: String, hasVisibleResult: Boolean, now: Long): Stage {
         val fresh = state == "LISTENING"
         val loading = phase == "Loading" || phase == "Reasoning"
+        if (!hasVisibleResult || fresh) fallbackSince = -1L
+        else if (fallbackSince < 0L || loading != wasLoading) fallbackSince = now
+        wasLoading = loading
+        // Preserve the silhouette through a short WebView layout gap. The
+        // caller keeps invisible native controls offscreen during the gap.
+        if (current == Stage.ANSWER && !hasVisibleResult && !fresh && !loading &&
+            (state == "RESPONDING" || state == "IDLE" || phase == "Streaming" || phase == "Completed")) {
+            if (missingSince < 0L) missingSince = now
+            if (now - missingSince < 180L) return current
+        }
+        missingSince = -1L
         val response = hasVisibleResult && !fresh && !loading &&
             (state == "RESPONDING" || phase == "Completed" || phase == "Streaming" ||
                 (current == Stage.ANSWER && state == "IDLE"))
@@ -162,6 +182,7 @@ internal class BixbyStages {
             thinkingSince = -1L
             current = Stage.LISTENING
         }
+        if (current == Stage.ANSWER) fallbackSince = -1L
         return current
     }
 }

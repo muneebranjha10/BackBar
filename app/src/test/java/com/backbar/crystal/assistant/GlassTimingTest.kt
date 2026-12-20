@@ -64,4 +64,32 @@ class GlassTimingTest {
         assertEquals(0,GlassTiming.left(15f,600,1080))
         assertEquals(480,GlassTiming.left(1060f,600,1080))
     }
+
+    @Test fun longLoadingDoesNotConsumeReplyBudget() {
+        val route = BixbyStages()
+        route.update("PROCESSING","Loading",true,0L)
+        route.update("PROCESSING","Reasoning",true,7600L)
+        assertTrue(!route.timedOut(7600L))
+        assertTrue(route.timedOut(8001L))
+        assertEquals(Stage.THINKING, route.update("RESPONDING","Streaming",true,7700L))
+        assertTrue(!route.timedOut(7700L))
+        assertEquals(Stage.ANSWER,route.update("RESPONDING","Completed",true,7790L))
+        assertTrue(!route.timedOut(12000L))
+        route.update("UNKNOWN","Unknown",true,13000L)
+        assertTrue(route.timedOut(14201L))
+    }
+
+    @Test fun shortGapPreservesReplyButLongGapAndFreshSpeechDoNot() {
+        val r = BixbyStages()
+        r.update("RESPONDING","Streaming",true,0L)
+        assertEquals(Stage.ANSWER,r.update("RESPONDING","Streaming",true,520L))
+        assertEquals(Stage.ANSWER,r.update("RESPONDING","Streaming",false,600L))
+        assertEquals(Stage.ANSWER,r.update("IDLE","Completed",true,696L))
+        assertEquals(Stage.ANSWER,r.update("IDLE","Completed",false,750L))
+        assertEquals(Stage.LISTENING,r.update("LISTENING","Empty",false,760L))
+        r.update("RESPONDING","Streaming",true,800L)
+        assertEquals(Stage.ANSWER,r.update("RESPONDING","Streaming",true,1350L))
+        r.update("RESPONDING","Streaming",false,1400L)
+        assertEquals(Stage.THINKING,r.update("RESPONDING","Streaming",false,1580L))
+    }
 }
