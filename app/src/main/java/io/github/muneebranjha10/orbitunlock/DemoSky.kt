@@ -29,24 +29,26 @@ internal class DemoSky(context: Context) : View(context) {
         val disk=Path().apply { addCircle(184f,394f,196f,Path.Direction.CW) }
         c.save()
         c.clipPath(disk)
+        p.alpha=255
         p.shader=RadialGradient(55f,234f,375f,intArrayOf(0xffe6dcff.toInt(),0xff9898ce.toInt(),
              0xff3d4177.toInt(),0xff10132c.toInt(),0xff00031b.toInt()),null,Shader.TileMode.CLAMP)
         c.drawRect(box,p)
         p.shader=null
-        repeat(13400) {
+        repeat(18800) {
             val a=r.nextDouble()*2*PI
             val radius=sqrt(r.nextDouble())*196
             val x=(184+radius*cos(a)).toFloat()
             val y=(394+radius*sin(a)).toFloat()
-            val k=(r.nextDouble().pow(10)*13+.4).toFloat()
-            val o=r.nextInt(64)
+            val k=(r.nextDouble().pow(18)*8+.38).toFloat()
+            val o=r.nextInt(48)
             p.color=Color.argb(o,252,239,255)
             c.drawOval(x-k,y-k,x+k,y+k,p)
             p.color=Color.argb(o+4,18,14,65)
             c.drawOval(x-k*1.1f,y-k*1.15f,x+k*.85f,y+k*.74f,p)
         }
-        p.shader=RadialGradient(316f,503f,341f,intArrayOf(0xff00000c.toInt(),0xff00000c.toInt(),0xf0030413.toInt(),0x05040519),
-            floatArrayOf(0f,.4f,.55f,1f),Shader.TileMode.CLAMP)
+        p.alpha=255
+        p.shader=RadialGradient(302f,508f,344f,intArrayOf(0xff00000c.toInt(),0xff00000c.toInt(),0xf0030413.toInt(),0x05040519),
+            floatArrayOf(0f,.47f,.63f,1f),Shader.TileMode.CLAMP)
         c.drawRect(box,p)
         c.restore()
         p.shader=null
@@ -82,6 +84,10 @@ internal class DemoSky(context: Context) : View(context) {
             if(i==2) {
                 c.drawCircle(0f,228f,8.5f,p)
                 c.drawCircle(0f,317f,8.5f,p)
+            } else if (i==0) {
+                c.drawRoundRect(-21f,146f,10f,159f,1f,1f,p)
+                c.drawRoundRect(-7f,158f,10f,383f,1f,1f,p)
+                c.drawRoundRect(-21f,381f,24f,395f,1f,1f,p)
             } else {
                 p.shader=null
                 c.scale(1.03f,3.54f)

@@ -93,10 +93,17 @@ internal class UnlockSprite private constructor(
         if (blur > 0f) {
             val tx = pose.trailX * screenW
             val ty = pose.trailY * screenH
-            layer(canvas, x + tx, y + ty, pose.scale, a * blur * .16f, 0, split)
-            layer(canvas, x + tx * .5f, y + ty * .5f, pose.scale, a * blur * .28f, 0, split)
+            layer(canvas, x + tx, y + ty, pose.scale * .965f, a * blur * .27f, 0, split)
+            layer(canvas, x + tx * .5f, y + ty * .5f, pose.scale * .982f, a * blur * .39f, 0, split)
         }
-        layer(canvas, x, y, pose.scale, a * (1f - .08f * blur), 0, split)
-        layer(canvas, x, y, pose.scale, originalAlpha * pose.labelAlpha, split, height)
+        layer(canvas, x, y, pose.scale, a * (1f - .20f * blur), 0, split)
+        // When the text has settled within a pixel, hold its native position.
+        // Keep the text out of every trailing pass.
+        val settle = pose.labelAlpha == 1f && pose.scale >= .985f &&
+            kotlin.math.abs(pose.dx * screenW) < 1f && kotlin.math.abs(pose.dy * screenH) < 1f
+        val labelX = if (settle) x - pose.dx * screenW else x
+        val labelY = if (settle) y - pose.dy * screenH else y
+        val labelScale = if (settle) 1f else pose.scale
+        layer(canvas, labelX, labelY, labelScale, originalAlpha * pose.labelAlpha, split, height)
     }
 }

@@ -89,7 +89,7 @@ internal class OrbitPreview(context: Context) : FrameLayout(context) {
     internal fun prepare() {
         stop()
         sky.position=0f
-        val scene=UnlockWorkspace(screen,Grid::class.java)
+        val scene=UnlockWorkspace(screen,Grid::class.java,includeOffscreen=true)
         if(scene.prepare()) {
             workspace=scene
             scene.start()

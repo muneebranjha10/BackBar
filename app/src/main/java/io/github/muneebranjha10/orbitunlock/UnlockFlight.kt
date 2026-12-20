@@ -38,12 +38,16 @@ internal object UnlockFlight {
         private val widthRange: Float
 
         init {
-            val col = when {
+            val exactColumn = when {
                 widget -> ((x * 360f - 98f) / 165f).coerceIn(0f, 1f)
                 x * 360f < 139f -> ((x * 360f - 55f) / 84f).coerceAtLeast(0f)
                 x * 360f < 224f -> 1f + (x * 360f - 139f) / 85f
                 else -> (2f + (x * 360f - 224f) / 85f).coerceAtMost(3f)
             }
+            // A small inset difference on four-column layouts should not mix
+            // two independent entry times and reveal a faint icon too soon.
+            val nearest = exactColumn.roundToInt().toFloat()
+            val col = if (kotlin.math.abs(exactColumn - nearest) < .14f) nearest else exactColumn
             val row = when (kind) {
                 Kind.WIDGET -> 5f
                 Kind.ICON -> 1f + 3f * (rowFromBottom.toFloat() / (rows - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -117,14 +121,15 @@ internal object UnlockFlight {
             }
             exposure = 0f
             if (widget || alpha <= 0f || u >= 1f) return
-            // The HTML preview samples 0.85 source frames before the main pose.
-            val previous = (key - .425f).coerceAtLeast(0f)
+            // The visible trailing edge spans about two source frames in
+            // the fast part of the drop. Keep the exposed area off captions.
+            val previous = (key - .95f).coerceAtLeast(0f)
             val early = landing(value(previous, 2))
             trailX = value(previous, 0) / 360f - x + offsetX * early - dx
             trailY = value(previous, 1) / 792f - y + offsetY * early - dy
             val vx = trailX * 360f
             val vy = trailY * 792f
-            exposure = ((sqrt(vx * vx + vy * vy) - 2f) / 8f).coerceIn(0f, 1f)
+            exposure = ((sqrt(vx * vx + vy * vy) - 3.8f) / 13f).coerceIn(0f, 1f)
         }
     }
 }

@@ -100,4 +100,21 @@ class UnlockFlightTest {
             }
         }
     }
+
+    @Test fun smallGridInsetsPreserveEntryOrder() {
+        for(i in 0..21) {
+            val t=UnlockTracks.tracks[i]
+            val kind=when(i) { in 0..3 -> Kind.DOCK; in 4..19 -> Kind.ICON; else -> Kind.WIDGET }
+            for (shift in listOf(-9f, 9f)) {
+                val x=(t[400]+shift)/360f
+                val pose=Pose(kind,x,t[401]/792f,(i/4-1).coerceAtLeast(0),4)
+                for(k in 0..80) {
+                    pose.sample(k/80f)
+                    assertEquals(t[k*5+3],pose.alpha,.00001f)
+                    assertEquals(t[k*5+4],pose.labelAlpha,.00001f)
+                }
+                assertEquals(0f,pose.dx,0f)
+            }
+        }
+    }
 }

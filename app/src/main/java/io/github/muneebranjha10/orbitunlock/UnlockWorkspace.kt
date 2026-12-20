@@ -12,7 +12,11 @@ import io.github.muneebranjha10.orbitunlock.UnlockFlight.Kind
 import java.util.Locale
 
 /** Only the current page. Stop at a tile, never animate a widget's internal views. */
-internal class UnlockWorkspace(private val root: View, private val cell: Class<*>?) {
+internal class UnlockWorkspace(
+    private val root: View,
+    private val cell: Class<*>?,
+    private val includeOffscreen: Boolean = false
+) {
     private class Tile(val view: View, val kind: Kind, val x: Float, var y: Float) {
         val alpha = view.transitionAlpha
         val original = view.animationMatrix?.let { Matrix(it) }
@@ -162,7 +166,7 @@ internal class UnlockWorkspace(private val root: View, private val cell: Class<*
     }
 
     private fun add(v: View, kind: Kind) {
-        if (!v.getGlobalVisibleRect(area)) return
+        if (!includeOffscreen && !v.getGlobalVisibleRect(area)) return
         v.getLocationOnScreen(xy)
         val x = (xy[0] - base[0] + v.width * .5f) / width
         val y = (xy[1] - base[1] + v.height * .5f) / height

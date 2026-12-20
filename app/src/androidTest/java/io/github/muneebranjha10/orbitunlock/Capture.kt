@@ -40,6 +40,7 @@ class Capture : Instrumentation() {
             }
             waitForIdleSync()
             Thread.sleep(450)
+            lateinit var grid: UnlockWorkspace
             val bounds=Rect()
             val ui=Handler(Looper.getMainLooper())
             val screen=preview.screen
@@ -48,7 +49,9 @@ class Capture : Instrumentation() {
                 screen.getLocationInWindow(pos)
                 bounds.set(pos[0],pos[1],pos[0]+screen.width,pos[1]+screen.height)
                 Log.i("OrbitTest","Hardware: ${screen.isHardwareAccelerated}, bounds: $bounds")
-                preview.prepare()
+                grid=UnlockWorkspace(screen, OrbitPreview.Grid::class.java)
+                check(grid.prepare())
+                grid.start()
             }
             check(bounds.width()==720 && bounds.height()==1584)
             val frame=Bitmap.createBitmap(540,1188,Bitmap.Config.ARGB_8888)
@@ -62,12 +65,14 @@ class Capture : Instrumentation() {
                             done.countDown()
                         },ui)
                     }
-                    preview.seek(i/160f)
+                    preview.sky.position=i/160f
+                    grid.frame(i/160f)
                     screen.invalidate()
                 }
                 check(done.await(10,TimeUnit.SECONDS) && status==PixelCopy.SUCCESS) { "Frame $i copy status $status" }
                 save(frame,"replay$i")
             }
+            runOnMainSync { grid.restore() }
             Log.i("OrbitTest","Replay complete")
             runOnMainSync { activity.finish() }
             finish(Activity.RESULT_OK, Bundle())

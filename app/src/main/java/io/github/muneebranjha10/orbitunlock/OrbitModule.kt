@@ -127,18 +127,24 @@ class OrbitModule : XposedModule() {
         while (owner != null && owner != stub) {
             for (method in owner.declaredMethods) {
                 val args = method.parameterTypes
-                if (args.size != 3 || !View::class.java.isAssignableFrom(args[0]) ||
-                    args[1] != Long::class.javaPrimitiveType || args[2] != Long::class.javaPrimitiveType ||
-                    Modifier.isStatic(method.modifiers) || !methods.add(method)) continue
+                if (args.size != 3 || args[1] != Long::class.javaPrimitiveType ||
+                    args[2] != Long::class.javaPrimitiveType || Modifier.isStatic(method.modifiers)) continue
+                val platform = method.name == "playUnlockAnimation" &&
+                    args[0] == Boolean::class.javaPrimitiveType && method.returnType == Void.TYPE
+                val vendor = View::class.java.isAssignableFrom(args[0])
+                if ((!platform && !vendor) || !methods.add(method)) continue
                 runCatching {
                     hook(method).setExceptionMode(ExceptionMode.PROTECTIVE).intercept { chain ->
-                        val view = chain.args.firstOrNull() as? View
+                        val first = chain.args.firstOrNull()
+                        val view = first as? View
                         val delay = (chain.args.getOrNull(2) as? Long ?: 0L).coerceIn(0L, 1000L)
-                        if (view != null) {
+                        if (view != null || (platform && first == true)) {
                             val start = Runnable {
-                                val root = view.rootView
+                                val home = foreground.get()
+                                val root = view?.rootView ?: home?.takeUnless {
+                                    it.isFinishing || it.isDestroyed
+                                }?.window?.decorView ?: return@Runnable
                                 if (root.isAttachedToWindow && root.width > 0) begin(root, delay)
-                                else root.post { begin(view.rootView, delay) }
                             }
                             if (Looper.myLooper() == Looper.getMainLooper()) start.run() else ui.post(start)
                         }
