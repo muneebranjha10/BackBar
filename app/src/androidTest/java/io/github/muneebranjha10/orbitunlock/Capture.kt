@@ -4,12 +4,19 @@ import android.app.Instrumentation
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Canvas
+import android.graphics.Rect
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import android.view.Gravity
+import android.view.PixelCopy
+import android.widget.FrameLayout
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
-/** Render the shipped View at known times so CI scheduling doesn't change motion. */
+/** Capture actual committed hardware frames at fixed progress, independent of CI speed. */
 class Capture : Instrumentation() {
     private val dir by lazy { File(targetContext.filesDir, "frames").apply { mkdirs() } }
     override fun onCreate(arguments: Bundle?) {
@@ -24,20 +31,41 @@ class Capture : Instrumentation() {
             val activity = startActivitySync(Intent(targetContext, OrbitActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             waitForIdleSync()
-            val frame = Bitmap.createBitmap(720, 1584, Bitmap.Config.ARGB_8888)
-            val paint = Canvas(frame).apply { translate(-54f,-74f) }
-            val fraction = OrbitPreview::class.java.getDeclaredField("fraction").apply { isAccessible = true }
             lateinit var preview: OrbitPreview
             runOnMainSync {
-                preview = OrbitPreview(activity)
-                preview.layout(0, 0, 828, 1732)
+                preview=OrbitPreview(activity)
+                val root=FrameLayout(activity)
+                activity.setContentView(root)
+                root.addView(preview,FrameLayout.LayoutParams(828,1732,Gravity.CENTER))
             }
-            for (i in 0..160) {
+            waitForIdleSync()
+            Thread.sleep(450)
+            val bounds=Rect()
+            val ui=Handler(Looper.getMainLooper())
+            val screen=preview.screen
+            runOnMainSync {
+                val pos=IntArray(2)
+                screen.getLocationInWindow(pos)
+                bounds.set(pos[0],pos[1],pos[0]+screen.width,pos[1]+screen.height)
+                Log.i("OrbitTest","Hardware: ${screen.isHardwareAccelerated}, bounds: $bounds")
+                preview.prepare()
+            }
+            check(bounds.width()==720 && bounds.height()==1584)
+            val frame=Bitmap.createBitmap(540,1188,Bitmap.Config.ARGB_8888)
+            for(i in 0..160) {
+                val done=CountDownLatch(1)
+                var status=-1
                 runOnMainSync {
-                    fraction.setFloat(preview, i/160f)
-                    frame.eraseColor(0xff080d19.toInt())
-                    preview.draw(paint)
+                    screen.viewTreeObserver.registerFrameCommitCallback {
+                        PixelCopy.request(activity.window,bounds,frame,{ result ->
+                            status=result
+                            done.countDown()
+                        },ui)
+                    }
+                    preview.seek(i/160f)
+                    screen.invalidate()
                 }
+                check(done.await(10,TimeUnit.SECONDS) && status==PixelCopy.SUCCESS) { "Frame $i copy status $status" }
                 save(frame,"replay$i")
             }
             Log.i("OrbitTest","Replay complete")
