@@ -20,3 +20,5 @@ assert set(frames)==set(map(str,range(161))),len(frames)
 pathlib.Path("dist/frames.sha256").write_text("".join(f"{frames[str(i)]}  replay{i}.jpg\n" for i in range(161)))
 print("All 161 frames captured in the installed APK")
 PY
+adb pull "/sdcard/Android/media/$app/frames" frames
+(cd frames && sha256sum --quiet -c ../dist/frames.sha256)

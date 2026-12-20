@@ -76,3 +76,10 @@ jobs:
           name: OrbitUnlock-1.0.0-test.2
           path: dist/*
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Orbit-Test2-frames
+          path: frames/*.jpg
+          if-no-files-found: warn
+          retention-days: 2

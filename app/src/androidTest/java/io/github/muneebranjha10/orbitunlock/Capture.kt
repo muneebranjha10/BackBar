@@ -24,7 +24,11 @@ import java.util.concurrent.TimeUnit
 
 /** Capture actual committed hardware frames at fixed progress, independent of CI speed. */
 class Capture : Instrumentation() {
-    private val dir by lazy { File(targetContext.filesDir, "frames").apply { mkdirs() } }
+    // The test runner exports only generated Android sample frames on the CI emulator.
+    @Suppress("DEPRECATION")
+    private val dir by lazy {
+        File(targetContext.externalMediaDirs.first(), "frames").apply { check(isDirectory || mkdirs()) }
+    }
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         start()
