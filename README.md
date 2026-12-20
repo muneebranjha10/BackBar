@@ -2,6 +2,10 @@
 
 Standalone Android app and LSPosed module for Samsung One UI Home. The in-app demo works without LSPosed. The live animation runs in the launcher only. It never authenticates the user, dismisses the keyguard, changes the wallpaper or supplies its own lock screen.
 
+## Test 2
+
+The application code is the same revision as the approved Android preview. Replay uses the same workspace renderer as the launcher, including the independent label layer, motion trails and widget paths. It supplies a sample grid, clock and static backdrop. During a real unlock, One UI controls the lock screen, clock, launcher layout and system timing. Test builds use a temporary signing certificate. A different certificate requires uninstalling the previous Orbit Unlock test app, which clears its settings.
+
 ## Try it
 
 1. Install the preview APK, then open Orbit Unlock.
@@ -18,6 +22,8 @@ Use JDK 25 and the Android 37 SDK. The Gradle wrapper is included.
 ```sh
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assemblePreview
 ```
+
+The verification workflow installs the signed preview APK, checks all 14 speed positions and reset, captures 161 frames of the Android test grid and verifies that the view transforms are restored. An emulator does not verify the Samsung firmware or LSPosed connection.
 
 The test APK is under `app/build/outputs/apk/preview`. It uses the build machine's debug certificate. Keep a private, persistent signing key for distribution so later updates install in place. Never commit signing keys.
 

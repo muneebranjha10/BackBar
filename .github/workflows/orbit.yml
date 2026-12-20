@@ -19,7 +19,7 @@ jobs:
           java-version: '25'
           cache: gradle
       - name: Test trajectories, check Android resources and build
-        run: bash gradlew :app:testDebugUnitTest :app:lintDebug :app:assemblePreview --continue --stacktrace
+        run: bash gradlew :app:testDebugUnitTest :app:lintDebug :app:assemblePreview :app:assembleDebugAndroidTest --continue --stacktrace
       - name: Verify animation tests
         if: always()
         run: |
@@ -27,7 +27,7 @@ jobs:
           import glob,xml.etree.ElementTree as ET
           suites=[ET.parse(f).getroot() for f in glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml')]
           for suite in suites: print(suite.attrib)
-          assert any(s.get('name','').endswith('UnlockFlightTest') and int(s.get('tests'))>=5 for s in suites)
+          assert any(s.get('name','').endswith('UnlockFlightTest') and int(s.get('tests'))>=6 for s in suites)
           assert all(all(int(s.get(k))==0 for k in ('skipped','failures','errors')) for s in suites)
           PY
       - name: Check standalone package, scope and signature
@@ -35,12 +35,12 @@ jobs:
           set -euo pipefail
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
-          cp app/build/outputs/apk/preview/*.apk dist/OrbitUnlock-1.0.0-test.1.apk
+          cp app/build/outputs/apk/preview/*.apk dist/OrbitUnlock-1.0.0-test.2.apk
           cd dist
-          apk=OrbitUnlock-1.0.0-test.1.apk
+          apk=OrbitUnlock-1.0.0-test.2.apk
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='io.github.muneebranjha10.orbitunlock' versionCode='1' versionName='1.0.0-test.1'" ../badging.txt
+          grep -F "package: name='io.github.muneebranjha10.orbitunlock' versionCode='2' versionName='1.0.0-test.2'" ../badging.txt
           grep -F "application-label:'Orbit Unlock'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -50,12 +50,29 @@ jobs:
           import zipfile,glob
           with zipfile.ZipFile(glob.glob('*.apk')[0]) as z:
               code=b''.join(z.read(f) for f in z.namelist() if f.endswith('.dex'))
-              assert all(x in code for x in (b'UnlockTracks;',b'UnlockFlight$Pose;',b'UnlockWorkspace;',b'OrbitPreview;',b'duration_ms'))
+              assert all(x in code for x in (b'UnlockTracks;',b'UnlockFlight$Pose;',b'UnlockWorkspace;',b'OrbitPreview;',b'UnlockSprite;',b'DemoArt;',b'DemoSky;',b'duration_ms'))
               assert not any(x in code.lower() for x in (b'com/backbar/',b'com.backbar.',b'liquidbar'))
           PY
           sha256sum "$apk" | tee "$apk.sha256"
-      - uses: actions/upload-artifact@v4
+      - name: Export matching source
+        run: git archive --format=zip --prefix=OrbitUnlock/ -o dist/OrbitUnlock-1.0.0-test.2-source.zip HEAD
+      - name: Enable the Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install the signed APK, exercise the slider and render 161 frames
+        uses: reactivecircus/android-emulator-runner@v2
         with:
-          name: OrbitUnlock-1.0.0-test.1
+          api-level: 35
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash verify-apk.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: OrbitUnlock-1.0.0-test.2
           path: dist/*
           if-no-files-found: error
