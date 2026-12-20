@@ -10,6 +10,7 @@ android {
         minSdk = 33
         targetSdk = 37
         versionCode = 1
+        testInstrumentationRunner = "io.github.muneebranjha10.orbitunlock.Capture"
         versionName = "1.0.0-test.1"
     }
     compileOptions {
