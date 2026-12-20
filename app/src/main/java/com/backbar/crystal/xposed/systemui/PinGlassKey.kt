@@ -91,12 +91,12 @@ internal class PinGlassKey(
             reflection.shader = LinearGradient(x-radius,y-radius*.65f,x+radius,y+radius*.65f,
                 intArrayOf(0x00FFFFFF,0x04FFFFFF,0x61E5F8FF,0x0CFFFFFF,0x00122233,0x45CDEAFF),
                 floatArrayOf(0f,.19f,.32f,.41f,.68f,1f), Shader.TileMode.CLAMP)
-            rim.strokeWidth = (d * .0105f).coerceAtLeast(1f)
+            rim.strokeWidth = (d * .013f).coerceAtLeast(1.5f)
             body.shader = RadialGradient(x, y, radius,
                 intArrayOf(0x0CFFFFFF, 0x10FFFFFF, 0x17FFFFFF, 0x30FFFFFF),
                 floatArrayOf(0f, .72f, .93f, 1f), Shader.TileMode.CLAMP)
             rim.shader = LinearGradient(x, y-radius, x+radius*.12f, y+radius,
-                intArrayOf(0xC0FFFFFF.toInt(), 0x65FFFFFF, 0x1BFFFFFF, 0x25FFFFFF, 0x70FFFFFF),
+                intArrayOf(0xC0FFFFFF.toInt(), 0x94FFFFFF.toInt(), 0x74FFFFFF, 0x78FFFFFF, 0xA8FFFFFF.toInt()),
                 floatArrayOf(0f, .19f, .46f, .7f, 1f), Shader.TileMode.CLAMP)
             sheen.shader = LinearGradient(x, y-radius, x, y+radius,
                 intArrayOf(0x23FFFFFF, 0x02FFFFFF, 0x00000000, 0x17000000),
@@ -162,7 +162,7 @@ internal class PinGlassKey(
                     inkBed.alpha = opacity
                     canvas.drawCircle(cx, cy, radius, inkBed)
                 }
-                rim.alpha = (opacity * (.54f + .30f * glow)).roundToInt()
+                rim.alpha = (opacity * (.85f + .15f * glow)).roundToInt()
                 canvas.drawCircle(cx, cy, radius - rim.strokeWidth*.5f, rim)
                 reportDrawn()
                 return
@@ -204,8 +204,12 @@ internal class PinGlassKey(
             canvas.drawCircle(cx, cy, radius, inkBed)
         }
         sweep.setTranslate(glow * radius * .34f, if (ios) glow * radius * .10f else 0f)
-        rim.shader?.setLocalMatrix(sweep)
-        rim.alpha = if (deleting) (opacity * glow).roundToInt() else opacity
+        if (!ios) rim.shader?.setLocalMatrix(sweep)
+        rim.alpha = when {
+            deleting -> (opacity * glow).roundToInt()
+            ios -> (opacity * (.85f + .15f * glow)).roundToInt()
+            else -> opacity
+        }
         canvas.drawCircle(cx, cy, radius - rim.strokeWidth*.5f, rim)
         reportDrawn()
     }

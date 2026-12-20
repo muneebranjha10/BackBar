@@ -243,6 +243,11 @@ jobs:
                   assert contrast >= 4.5, (density,amount,contrast)
                   assert glare[area,3].min() == 255 and glare[0,0,3] == 0
                   assert glare[rr>102,3].max() == 0
+                  # Check the entire circumference in pixel-center coordinates.
+                  distance = np.hypot(xx + .5 - 100, yy + .5 - 100)
+                  ring = (distance > 96) & (distance < 98.5)
+                  assert glare[ring,3].min() == 255
+                  assert lens(amount, density, night, 1)[ring,3].min() == 255
                   assert glare[(rr>90)&(rr<97),1].mean() > glare[label,1].mean()+32
           lit = lens(0, effect=white, frost=1)
           dim = lens(0, effect=night, frost=1)
@@ -346,12 +351,12 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
           cp glasmio-check.npz bixby-check.npz orb-check.npz dist/
-          apk=LiquidBar-2.9.0-pin.35.apk
+          apk=LiquidBar-2.9.0-pin.36.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='106' versionName='2.9.0-pin.35'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='107' versionName='2.9.0-pin.36'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -373,6 +378,6 @@ jobs:
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.35
+          name: LiquidBar-2.9.0-pin.36
           path: dist/*
           if-no-files-found: error

@@ -336,7 +336,6 @@ internal object IosNotificationCards {
             c.translate(card.bounds.left, card.bounds.top)
             if (stacked) {
                 c.clipPath(card.path)
-                card.crystal(c, alpha, LockNotificationStack.tilt(row))
                 com.backbar.crystal.xposed.report.HookReporter.stackSurfaceDrawn()
                 if (firstShell) {
                     firstShell = false
@@ -348,7 +347,9 @@ internal object IosNotificationCards {
                 firstMaterial = false
                 HookEnv.log("$TAG: native background glass rendered")
             }
-            if (!stacked) card.reflect(c, alpha, if (locked) LockNotificationStack.tilt(row) else 0f, locked)
+            // Finish above the wallpaper on both live and fallback paths.
+            if (stacked) card.crystal(c, alpha, LockNotificationStack.tilt(row))
+            else card.reflect(c, alpha, if (locked) LockNotificationStack.tilt(row) else 0f, locked)
         } finally {
             c.restoreToCount(save)
         }
@@ -361,7 +362,7 @@ internal object IosNotificationCards {
             if (frame == null) {
                 if (locked) colorFor(v)?.let { color ->
                     fallbackTint.color = color
-                    fallbackTint.alpha = alpha * 23 / 100
+                    fallbackTint.alpha = alpha * (if (stacked) 12 else 23) / 100
                     c.drawPath(card.path, fallbackTint)
                 }
                 return
@@ -375,12 +376,13 @@ internal object IosNotificationCards {
             // The old stacked path sampled only a thin perimeter. Give the
             // entire clipped card some of the real lock wallpaper color.
             if (locked) glass.transmit(c, card.path, frame, x, y, b.width(), b.height(),
-                (if (stacked) .22f else .45f) * alpha / 255f)
+                (if (stacked) StackMaterial.TRANSMISSION else .45f) * alpha / 255f)
             if (!c.isHardwareAccelerated || android.os.SystemClock.uptimeMillis() < lensRetryAt) return
             val lens = sharedLens ?: BackdropV2Lens().also { sharedLens = it }
             // The shader masks the bevel itself. No per-row layer, path clip or second row draw.
             val drawn = lens.draw(c, card.path, frame, x, y, b.width(), b.height(), card.radii,
-                minOf((if (locked) 14f else 8f) * d, b.height() * .23f), (if (locked) 7.5f else 4f) * d, continuousEdge = true, fast = true,
+                minOf((if (stacked) 18f else if (locked) 14f else 8f) * d, b.height() * (if (stacked) .29f else .23f)),
+                (if (stacked) 10f else if (locked) 7.5f else 4f) * d, continuousEdge = true, fast = true,
                 opacity = (if (stacked) StackMaterial.EDGE_OPACITY else .82f) * alpha / 255f,
                 dispersionOverride = .32f, clearCover = true)
             if (drawn && firstLens) {

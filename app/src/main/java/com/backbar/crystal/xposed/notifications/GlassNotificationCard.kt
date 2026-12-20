@@ -39,7 +39,7 @@ internal class GlassNotificationCard {
         path.addRoundRect(0f, 0f, width, height, radius, radius, Path.Direction.CW)
         // A real inset bevel remains legible when the Canvas clips to the
         // outside outline or no sampled wallpaper is available.
-        val inset = minOf(1.25f * d, width * .22f, height * .22f)
+        val inset = minOf(maxOf(1f, .48f * d), width * .22f, height * .22f)
         val inner = (radius - inset).coerceAtLeast(0f)
         insetRim.rewind()
         insetRim.addRoundRect(inset, inset, width - inset, height - inset, inner, inner, Path.Direction.CW)
@@ -48,12 +48,12 @@ internal class GlassNotificationCard {
             intArrayOf(0x26FFFFFF, 0x0DFFFFFF, 0x05FFFFFF, 0x0A000000, 0x06FFFFFF, 0x24FFFFFF),
             floatArrayOf(0f, bevel / 6f, bevel, .54f, 1f - bevel, 1f), Shader.TileMode.CLAMP)
         crystal.shader = LinearGradient(0f, 0f, 0f, height,
-            intArrayOf(0x42FFFFFF, 0x14FFFFFF, 0x06FFFFFF, 0x08002244, 0x12DFFFFF, 0x37FFFFFF),
+            intArrayOf(0x63FFFFFF, 0x24FFFFFF, 0x120E1B30, 0x20102038, 0x19DFFFFF, 0x52FFFFFF),
             floatArrayOf(0f, bevel * .4f, bevel, .64f, 1f - bevel, 1f), Shader.TileMode.CLAMP)
         // One clipped highlight fades out through the middle of the edge.
-        glint.strokeWidth = maxOf(2f, 1.15f * d)
+        glint.strokeWidth = maxOf(1.5f, .83f * d)
         glint.shader = LinearGradient(0f, 0f, width, height,
-            intArrayOf(0xA8FFFFFF.toInt(), 0x24FFFFFF, 0x00FFFFFF, 0x04FFFFFF, 0x72EDFFFF),
+            intArrayOf(0xC4FFFFFF.toInt(), 0x46FFFFFF, 0x0EFFFFFF, 0x20FFFFFF, 0x96EDFFFF.toInt()),
             floatArrayOf(0f, .16f, .39f, .79f, 1f), Shader.TileMode.CLAMP)
         // Soft angled reflection remains available without the wallpaper lens.
         sheen.shader = LinearGradient(0f, 0f, width * .84f, height * .72f,
@@ -71,7 +71,7 @@ internal class GlassNotificationCard {
         c.drawPath(path, crystal)
         sweep.setTranslate(tilt.coerceIn(-.5f, .5f) * bounds.width() * .72f, 0f)
         sheen.shader?.setLocalMatrix(sweep)
-        sheen.alpha = alpha * 2 / 3
+        sheen.alpha = alpha * 4 / 5
         c.drawPath(path, sheen)
         glint.alpha = alpha
         c.drawPath(insetRim, glint)

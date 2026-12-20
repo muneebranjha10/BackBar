@@ -12,11 +12,12 @@ internal object StackMaterial {
     fun linkedChild(containerOwner: Boolean, summaryContainer: Boolean, childOwner: Boolean) =
         containerOwner && summaryContainer && childOwner
 
-    const val STOCK_INK = 68
-    const val COINCIDENT_INK = 20
+    const val STOCK_INK = 49
+    const val COINCIDENT_INK = 13
     // Refraction is additive on the bevel only. The center always transmits
     // the actual wallpaper, whether the texture is present, stale or absent.
-    const val EDGE_OPACITY = .36f
+    const val EDGE_OPACITY = .40f
+    const val TRANSMISSION = .40f
 
     data class Clip(val top: Int, val bottom: Int)
 

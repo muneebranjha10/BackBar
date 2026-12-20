@@ -222,10 +222,17 @@ half4 main(float2 p) {
     float2 normal = len > .0001 ? v / len : float2(0.0, -1.0);
     // Keep the half-point exterior contour inside the key's drawable bounds.
     float extent = max(radius - .5333333333 * dp, 1.0);
+    // Frost uses the same disk as the Canvas rim. Keep directional
+    // highlights inside the disk, never use their opacity as its silhouette.
+    if (frost > .5) extent = radius;
     float sd = len - extent;
     float3 field = float3(sd, normal);
     float coverage = nativeGlassShapeCoverage(field, 1.0);
     float stroke = nativeGlassStrokeKeyFill(field, dp, 1.0, cos(1.3089969389957472));
+    if (frost > .5) {
+        coverage = len <= radius ? 1.0 : 0.0;
+        stroke = 0.0;
+    }
     if (coverage <= 0.0 && stroke <= 0.0) return half4(0.0);
 
     // NavigationGlassGeometry.Clear, in points converted to device pixels.
@@ -260,7 +267,7 @@ half4 main(float2 p) {
         completed = nativeGlassBackgroundCompletion(completed * coverage, original,
             clearFace(original), stroke, 1.0, -.3);
     }
-    if (-sd < 8.0 * dp + 1.0) {
+    if (frost <= .5 && -sd < 8.0 * dp + 1.0) {
         float mask = nativeCasdfHighlightCoverage(sd, normal, dp, 0.0, .75, 1.0);
         if (mask > 0.0) {
             float4 bright = clearHighlight(float4(completed.rgb / max(completed.a, .0001), 1.0), mask);
@@ -292,7 +299,9 @@ half4 main(float2 p) {
         float3 bevel = mix(base, rgb, lipWeight * .80);
         bevel = mix(bevel, float3(.89, .96, 1.0), caustic * (.22 + .18 * contact));
         float rim = smoothstep(.76, .93, t) * (1.0 - smoothstep(.93, 1.0, t));
-        color = bevel * (1.0 - .18 * rim * (1.0 - sky));
+        color = bevel * (1.0 - .11 * rim * (1.0 - sky));
+        float lipLight = smoothstep(.90, 1.0, t);
+        color = mix(color, float3(.88, .95, 1.0), lipLight * (.28 + .10 * contact));
     }
     return half4(clamp(color, 0.0, 1.0) * alpha, alpha);
 }
