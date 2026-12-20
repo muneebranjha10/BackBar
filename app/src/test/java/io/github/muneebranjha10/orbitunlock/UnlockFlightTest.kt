@@ -117,4 +117,29 @@ class UnlockFlightTest {
             }
         }
     }
+
+    @Test fun sixRowsHaveIndependentStartsAndNoUpwardJumpAtHandoff() {
+        for (x in listOf(55,139,224,309)) {
+            var previous=-1
+            for(row in 0..5) {
+                val y=(1115f-row*190f)/1560f
+                val p=Pose(Kind.ICON,x/360f,y,row,6)
+                var start=-1
+                for(i in 0..160) {
+                    p.sample(i/160f)
+                    if (start<0 && p.alpha>.5f) start=i
+                    if (p.alpha>.5f) assertTrue(p.dy<=.01f)
+                    if (i==159) assertTrue(kotlin.math.abs(p.dy)<.004f)
+                }
+                assertTrue(start>previous)
+                previous=start
+                assertEquals(0f,p.dy,0f)
+            }
+        }
+        val bar=Pose(Kind.BAR,.5f,.83f,0,6)
+        for(i in 0..160) {
+            bar.sample(i/160f)
+            assertTrue(bar.dy in 0f..0.02f && bar.dx==0f)
+        }
+    }
 }

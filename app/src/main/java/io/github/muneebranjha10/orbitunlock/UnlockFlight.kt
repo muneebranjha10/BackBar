@@ -7,7 +7,7 @@ import kotlin.math.sqrt
 
 /** One linear clock for the entire unlock, independent of display refresh rate. */
 internal object UnlockFlight {
-    enum class Kind { DOCK, ICON, WIDGET, INDICATOR }
+    enum class Kind { DOCK, ICON, WIDGET, INDICATOR, BAR }
 
     const val DEFAULT_MS = 650
     const val MIN_MS = 350
@@ -29,7 +29,11 @@ internal object UnlockFlight {
      * ramps in as the tile grows so that every tile ends at its live location.
      */
     class Pose(private val kind: Kind, private val x: Float, private val y: Float,
-               rowFromBottom: Int, rows: Int) {
+               rowFromBottom: Int, rows: Int, dockSlot: Int = -1) {
+        private val dense = kind == Kind.ICON && rows > 4
+        private val rank = (rowFromBottom.toFloat() / (rows-1).coerceAtLeast(1)).coerceIn(0f,1f)
+        private val denseRow = (rank*3f).roundToInt()
+        private val shift = if (dense) (rank*3f-denseRow)*19f/160f else 0f
         private val widget = kind == Kind.WIDGET
         private val points: FloatArray
         private val end = LAST * STRIDE
@@ -39,6 +43,7 @@ internal object UnlockFlight {
 
         init {
             val exactColumn = when {
+                kind == Kind.DOCK && dockSlot in 0..3 -> dockSlot.toFloat()
                 widget -> ((x * 360f - 98f) / 165f).coerceIn(0f, 1f)
                 x * 360f < 139f -> ((x * 360f - 55f) / 84f).coerceAtLeast(0f)
                 x * 360f < 224f -> 1f + (x * 360f - 139f) / 85f
@@ -50,7 +55,7 @@ internal object UnlockFlight {
             val col = if (kotlin.math.abs(exactColumn - nearest) < .14f) nearest else exactColumn
             val row = when (kind) {
                 Kind.WIDGET -> 5f
-                Kind.ICON -> 1f + 3f * (rowFromBottom.toFloat() / (rows - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
+                Kind.ICON -> if (dense) 1f + denseRow else 1f + 3f*rank
                 else -> 0f
             }
             val start = row.toInt() * 4 + col.toInt()
@@ -101,7 +106,17 @@ internal object UnlockFlight {
         private fun landing(w: Float) = smooth((w - points[2]) / widthRange)
 
         fun sample(fraction: Float) {
-            val u = fraction.coerceIn(0f, 1f)
+            val raw = fraction.coerceIn(0f, 1f)
+            if (kind == Kind.BAR) {
+                val t = smooth((raw-.35f)/.30f)
+                alpha = t
+                scale = .94f+.06f*t
+                dy = .018f*(1f-t)
+                return
+            }
+            // Time-shift a single trajectory per extra row instead of mixing
+            // two icons that are at different stages of their entrance.
+            val u = (raw - shift*(1f-smooth((raw-.72f)/.28f))).coerceIn(0f,1f)
             if (kind == Kind.INDICATOR) {
                 alpha = smooth((u * 160f - 1f) / 8f)
                 return
@@ -110,7 +125,8 @@ internal object UnlockFlight {
             val w = value(key, 2)
             val mix = landing(w)
             dx = value(key, 0) / 360f - x + offsetX * mix
-            dy = value(key, 1) / 792f - y + offsetY * mix
+            dy = if (dense) y * (value(key,1)/points[end+1]-1f)
+                else value(key, 1) / 792f - y + offsetY * mix
             scale = w / points[end + 2]
             alpha = value(key, 3)
             labelAlpha = value(key, 4)
@@ -126,7 +142,8 @@ internal object UnlockFlight {
             val previous = (key - .95f).coerceAtLeast(0f)
             val early = landing(value(previous, 2))
             trailX = value(previous, 0) / 360f - x + offsetX * early - dx
-            trailY = value(previous, 1) / 792f - y + offsetY * early - dy
+            trailY = if (dense) y * (value(previous,1)/points[end+1]-1f) - dy
+                else value(previous, 1) / 792f - y + offsetY * early - dy
             val vx = trailX * 360f
             val vy = trailY * 792f
             exposure = ((sqrt(vx * vx + vy * vy) - 3.8f) / 13f).coerceIn(0f, 1f)

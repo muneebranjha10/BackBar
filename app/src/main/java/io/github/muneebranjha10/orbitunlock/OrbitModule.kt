@@ -36,6 +36,21 @@ class OrbitModule : XposedModule() {
     private var lastStart = -5000L
     private var foreground = WeakReference<Activity>(null)
     private var registered = false
+    private var pendingWake = false
+    private var focusRoot = WeakReference<View>(null)
+    private val focusListener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+        if (focused && pendingWake) runCatching { tryHome() }
+    }
+
+    private fun tryHome() {
+        val activity = foreground.get() ?: return
+        val root = activity.window.decorView
+        if (!pendingWake || activity.isFinishing || activity.isDestroyed ||
+            !root.isShown || !root.hasWindowFocus() ||
+            activity.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false) return
+        pendingWake = false
+        begin(root, 0)
+    }
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         ui.post { if (!enabled()) finish() }
     }
@@ -94,6 +109,12 @@ class OrbitModule : XposedModule() {
             launcher?.isInstance(activity) != true && activity.javaClass.simpleName !in
             setOf("Launcher", "LauncherActivity")) return
         foreground = WeakReference(activity)
+        val decor = activity.window.decorView
+        if (focusRoot.get() !== decor) {
+            focusRoot.get()?.viewTreeObserver?.takeIf { it.isAlive }?.removeOnWindowFocusChangeListener(focusListener)
+            decor.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
+            focusRoot = WeakReference(decor)
+        }
         if (!registered) {
             activity.applicationContext.registerReceiver(receiver, IntentFilter().apply {
                 addAction(Intent.ACTION_USER_PRESENT)
@@ -108,16 +129,14 @@ class OrbitModule : XposedModule() {
             if (intent.action == Intent.ACTION_SCREEN_OFF) {
                 finish()
                 lastStart = -5000L
+                pendingWake = foreground.get()?.window?.decorView?.isShown == true
                 return
             }
             if (intent.action != Intent.ACTION_USER_PRESENT) return
-            val activity = foreground.get() ?: return
-            val root = activity.window.decorView
-            root.postOnAnimation {
-                if (!activity.isFinishing && !activity.isDestroyed && root.isShown && root.hasWindowFocus() &&
-                    context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false) {
-                    begin(root, 0)
-                }
+            pendingWake = true
+            runCatching { tryHome() }
+            if (pendingWake) {
+                ui.postDelayed({ runCatching { tryHome() }; pendingWake = false }, 110L)
             }
         }
     }
@@ -170,6 +189,7 @@ class OrbitModule : XposedModule() {
                 finish()
                 return
             }
+            pendingWake = false
             lastStart = now
             next.start(delay, UnlockFlight.duration(ms.toFloat()))
         }.onFailure {

@@ -2,9 +2,11 @@
 
 Standalone Android app and LSPosed module for Samsung One UI Home. The in-app demo works without LSPosed. The live animation runs in the launcher only. It never authenticates the user, dismisses the keyguard, changes the wallpaper or supplies its own lock screen.
 
-## Test 2
+## Test 3
 
-The application code is the same revision as the approved Android preview. Replay uses the same workspace renderer as the launcher, including the independent label layer, motion trails and widget paths. It supplies a sample grid, clock and static backdrop. During a real unlock, One UI controls the lock screen, clock, launcher layout and system timing. Test builds use a temporary signing certificate. A different certificate requires uninstalling the previous Orbit Unlock test app, which clears its settings.
+The launcher uses page-relative layout coordinates while the workspace zooms, checks the current page and reconciles the landing position with the live cell before restoring it. Dense pages use staggered tracks. A two-icon dock and a bottom search bar have separate timing. The independent Android test adds three pages, six rows and a changing parent scale. It also checks restoration when a page scroll interrupts the effect.
+
+ Replay uses the same workspace renderer as the launcher, including the independent label layer, motion trails and widget paths. It supplies a sample grid, clock and static backdrop. During a real unlock, One UI controls the lock screen, clock, launcher layout and system timing. Test builds use a temporary signing certificate. A different certificate requires uninstalling the previous Orbit Unlock test app, which clears its settings.
 
 ## Try it
 
