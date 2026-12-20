@@ -80,7 +80,14 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
         val save = canvas.save()
         try {
             val now = GlassTiming.frameTime(drawingTime,SystemClock.uptimeMillis())
-            if (demo != null && now-birth >= 2990L) show(Stage.CLOSED,now=now)
+            if (demo != null) {
+                val elapsed = now-birth
+                when {
+                    elapsed >= 5120L -> show(Stage.CLOSED,now=now)
+                    elapsed >= 3080L -> show(Stage.ANSWER,.31f,now)
+                    elapsed >= 1860L -> show(Stage.THINKING,now=now)
+                }
+            }
             val f = motion.sample(now)
             getLocationOnScreen(loc)
             val w = (anchorUnit ?: BixbyMotion.unit(width,height)).toFloat()
@@ -91,13 +98,43 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
             shell.alpha = (255*f.opacity).roundToInt().coerceIn(0,255)
             val pad = if (f.wave>.001f) w*.106f else 1f
             if (shell.alpha>0) canvas.drawRect(cx-rx-pad,top-pad,cx+rx+pad,top+h+pad,shell)
+            if (f.dots > .01f) {
+                val cycle = if (animate) motion.time(now)*9f else 0f
+                val fade = f.dots*f.dots*f.opacity
+                val x0 = cx - rx + .083f*w
+                val y0 = top + h*.5f
+                light.color = Color.WHITE
+                repeat(6) { i ->
+                    val angle = i*1.0471976f
+                    val pulse = .5f+.5f*cos(cycle-angle)
+                    val x = x0+cos(angle)*w*.034f
+                    val y = y0+sin(angle)*w*.034f
+                    val radius = (.005f+.006f*pulse)*w
+                    light.alpha = (fade*pulse*26f).toInt()
+                    canvas.drawCircle(x,y,radius*2.35f,light)
+                    light.alpha = (fade*(100f+155f*pulse)).toInt()
+                    canvas.drawCircle(x,y,radius,light)
+                }
+            }
+            if (demo != null && motion.stage == Stage.ANSWER) {
+                val age = now-birth-3080L
+                val alpha = if (animate) BixbyMotion.replyOpacity(age) else 1f
+                light.color = Color.WHITE
+                light.alpha = (alpha*245f).toInt()
+                light.textSize = w*.047f
+                canvas.drawText("Here’s a sample reply.",cx-.38f*w,top+w*(.132f-.016f*alpha),light)
+                light.textSize = w*.036f
+                light.alpha = if (animate) (BixbyMotion.replyOpacity(age-70L)*195f).toInt() else 195
+                canvas.drawText("LiquidBar • Glass preview",cx-.38f*w,top+w*.183f,light)
+                if (animate && age < 460L) postInvalidateOnAnimation()
+            }
             if (f.card>.04f) {
                 light.color = Color.WHITE
                 light.alpha = (209f*f.card*f.opacity).toInt()
                 val y = top + h - .028f*w
                 canvas.drawRoundRect(cx-.069f*w,y,cx+.069f*w,y+.009f*w,.005f*w,.005f*w,light)
             }
-            if (motion.moving(now) || (animate && motion.stage.isOrb)) {
+            if (motion.moving(now) || (animate && (motion.stage.isOrb || motion.stage == Stage.THINKING))) {
                 if (economical) postInvalidateDelayed(30L) else postInvalidateOnAnimation()
             }
         } catch (_: Throwable) {
@@ -155,8 +192,10 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
                 view.show(Stage.LISTENING,now=view.birth)
                 root.overlay.add(view)
                 root.addOnLayoutChangeListener(resize)
-                view.postDelayed(view.closeDemo,2995L)
-                view.postDelayed(view.finishLater,2995L+BixbyMotion.MAX_CLOSE+60L)
+                view.postDelayed(view.closeDemo,1865L)
+                view.postDelayed(view.closeDemo,3085L)
+                view.postDelayed(view.closeDemo,5125L)
+                view.postDelayed(view.finishLater,5125L+BixbyMotion.MAX_CLOSE+60L)
                 true
             }.getOrElse { active?.finish?.run(); false }
         }

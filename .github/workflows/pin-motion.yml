@@ -129,7 +129,7 @@ jobs:
           assert calm[207,224,3] < 35 and calm[218,224,3] < 45
           assert wait[132,224,3] > 249 and wait[60,224,3] == 0
           assert reply[225,224,3] < reply[110,224,3]
-          assert 188 <= reply[110,224,3] <= 209 and reply[231,224,3] < 66
+          assert 249 <= reply[110,224,3] <= 255 and reply[231,224,3] < 66
           print('Bixby shell, motion and transmission verified')
           np.savez_compressed('bixby-check.npz',frames=np.stack([calm,live,wait,reply,drop]))
           # Exercise the actual optics against a generated texture, including
@@ -359,12 +359,12 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
           cp glasmio-check.npz bixby-check.npz orb-check.npz dist/
-          apk=LiquidBar-2.9.0-pin.41.apk
+          apk=LiquidBar-2.9.0-pin.42.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='112' versionName='2.9.0-pin.41'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='113' versionName='2.9.0-pin.42'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -386,6 +386,6 @@ jobs:
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.41
+          name: LiquidBar-2.9.0-pin.42
           path: dist/*
           if-no-files-found: error

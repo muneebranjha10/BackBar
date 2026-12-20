@@ -51,15 +51,18 @@ half4 main(float2 p) {
     float plate = smoothstep(.12,.28,c.b-c.r)*smoothstep(.32,.62,c.g);
     if (compact) {
         // Keep native shaping, line breaks and streaming updates, with white ink.
-        float coverage = clamp((min(c.r,c.g)-.045)/.88,0.,1.);
-        return half4(half(coverage*reveal*(1.-plate*(1.-smoothstep(.76,1.,reveal))))*s.a);
+        float coverage = clamp((min(c.r,c.g)-.08)/.84,0.,1.);
+        return half4(half(coverage*reveal*(1.-plate))*s.a);
     }
     float navy = smoothstep(.045,.15,c.b-max(c.r,c.g))
         * (1.0-smoothstep(.43,.64,c.b));
     float paper = (1.0-smoothstep(.095,.29,max(c.r,c.g))) * navy;
     float trim = smoothstep(.12,.34,max(c.r,c.g));
     float fade = 1.-plate*(1.-smoothstep(.76,1.,reveal));
-    return s * half(reveal * (1.0-paper) * trim * fade);
+    // Let lower content emerge after the headline without moving its hit targets.
+    float row = smoothstep(.16,.65,p.y/panelHeight);
+    float progress = smoothstep(.24*row,1.,reveal);
+    return s * half(progress * (1.0-paper) * trim * fade);
 }
 """
     private const val WINDOW = "com.samsung.android.bixby.agent.mainui.main.flexible.view.FlexibleWindow"
@@ -113,11 +116,11 @@ half4 main(float2 p) {
         if (pending.get() === window) return
         val token = WeakReference(window)
         pending = token
-        window.post(object : Runnable {
+        val startup = object : Runnable {
             private val start = SystemClock.uptimeMillis()
             private fun later() {
                 if (GlassTiming.retryStartup(SystemClock.uptimeMillis()-start)) {
-                    window.postOnAnimationDelayed(this,48L)
+                    window.postOnAnimationDelayed(this,if (SystemClock.uptimeMillis()-start < 160L) 0L else 48L)
                 } else {
                     token.clear()
                     if (enabled()) HookEnv.log("Compact glass timed out waiting for the Bixby layout")
@@ -147,7 +150,21 @@ half4 main(float2 p) {
                     session.run()
                 }.onFailure { token.clear(); report(it) }
             }
+        }
+        // A post alone can run after the first draw. Try the measured tree
+        // before it is submitted, allowing one new layout for the added views.
+        val observer = window.viewTreeObserver
+        observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                val tree = if (observer.isAlive) observer else window.viewTreeObserver
+                if (tree.isAlive) tree.removeOnPreDrawListener(this)
+                if (pending !== token || token.get() !== window) return true
+                window.removeCallbacks(startup)
+                startup.run()
+                return active?.window !== window
+            }
         })
+        window.post(startup)
     }
 
     private fun report(t: Throwable) {
@@ -281,7 +298,10 @@ half4 main(float2 p) {
             window.postDelayed(this,ms)
         }
         override fun onPreDraw(): Boolean {
-            if (active === this && !closing) {
+            if (active === this && closing) {
+                // A native layout pass can reset offsets during the closing animation.
+                runCatching { placement.applyFrame(dim,false) }.onFailure { report(it) }
+            } else if (active === this) {
                 // A streaming layout can disappear briefly during a relayout.
                 // Keep it offscreen until the next state sample, never flash stock UI.
                 val visible = answering && !holding && area.isShown && area.alpha > .04f &&

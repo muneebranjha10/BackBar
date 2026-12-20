@@ -363,7 +363,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 onToggle = { viewModel.onToggle(GlassToggle.SWITCH_SINGLE_TAP, it) })
         }
         item(key = "search_bars") {
-            RootedMenuRow("Liquid Glass search bars", "Settings, Settings search and One UI Home",
+            RootedMenuRow("Liquid Glass search bars", "Finder, One UI Home and Settings search",
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SEARCH_BARS), enabled,
                 { viewModel.onToggle(GlassToggle.SEARCH_BARS, it) }, onOpenStatus)
         }
@@ -384,7 +384,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             val note = when {
                 !status.bixbyScoped -> "Select Bixby in LSPosed, then restart Bixby. Tap here to preview."
                 !status.launcherScoped -> "Select One UI Home in LSPosed for live icon refraction. Tap to preview."
-                else -> "Up to 120 Hz in portrait and landscape. Hold the Side button for Bixby on One UI Home. Tap to preview."
+                else -> "Up to 120 Hz in portrait and landscape. Hold the Side button for Bixby on One UI Home. Tap to preview listening, processing and a reply."
             }
             RootedMenuRow("Bixby Liquid Glass", note, R.drawable.ic_section_glass, bixbyGlass, enabled,
                 { viewModel.onToggle(GlassToggle.BIXBY_GLASS, it) }) {

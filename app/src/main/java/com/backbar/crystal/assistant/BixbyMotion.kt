@@ -4,18 +4,18 @@ import kotlin.math.*
 
 internal enum class Stage {
     CLOSED, LISTENING, THINKING, ANSWER;
-    val isOrb get() = this == LISTENING || this == THINKING
+    val isOrb get() = this == LISTENING
 }
 
 /** Dimensions are fractions of the short side, including in the launcher process. */
 internal data class Bubble(
     val w: Float, val h: Float, val r: Float, val wave: Float,
-    val card: Float, val opacity: Float, val top: Float = .009f
+    val card: Float, val opacity: Float, val top: Float = .009f, val dots: Float = 0f
 ) {
     fun blend(b: Bubble, t: Float): Bubble {
         fun lerp(a: Float, z: Float) = a + (z - a) * t
         return Bubble(lerp(w,b.w), lerp(h,b.h), lerp(r,b.r), lerp(wave,b.wave),
-            lerp(card,b.card), lerp(opacity,b.opacity), lerp(top,b.top))
+            lerp(card,b.card), lerp(opacity,b.opacity), lerp(top,b.top),lerp(dots,b.dots))
     }
 }
 
@@ -34,7 +34,8 @@ internal class BixbyMotion {
     fun show(next: Stage, now: Long, height: Float = .52f, animate: Boolean = true, width: Float = .94f) {
         val target = when (next) {
             Stage.CLOSED -> rest
-            Stage.LISTENING, Stage.THINKING -> lens
+            Stage.LISTENING -> lens
+            Stage.THINKING -> capsule
             Stage.ANSWER -> answer.copy(h = height.coerceIn(.29f,1.12f),w = width.coerceIn(.94f,3.2f))
         }
         // Recognition can flip between these two states in the same frame.
@@ -47,11 +48,12 @@ internal class BixbyMotion {
         start = now
         enabled = animate
         opening = next.isOrb && stage == Stage.CLOSED && from.opacity == 0f
-        if (opening) born = now
+        if (opening || (stage == Stage.CLOSED && next == Stage.THINKING)) born = now
         else if (stage == Stage.CLOSED || next.isOrb) born = now - 1280L
         gather = if (stage.isOrb && from.wave > .999f && from.h > .29f) 0L else 160L
         duration = if (!animate) 0L else when (next) {
-            Stage.LISTENING, Stage.THINKING -> if (opening) 1152L else 300L
+            Stage.THINKING -> 360L
+            Stage.LISTENING -> if (opening) 1152L else 300L
             Stage.ANSWER -> if (stage == next) 145L else 300L
             Stage.CLOSED -> gather + RELEASE
         }
@@ -104,7 +106,7 @@ internal class BixbyMotion {
         val u = 1f-t
         val f = 1f - u*u*u*(1f+.95f*t)
         val v = from.blend(if (stage.isOrb) orb(age,-1f) else to, f)
-        val kick = if (stage.isOrb || stage == Stage.ANSWER)
+        val kick = if (stage != Stage.CLOSED)
             .027f * sin(t*3.141593f) * sin(t*3.141593f) else 0f
         return v.copy(h = v.h * (1f + kick))
     }
@@ -133,6 +135,7 @@ internal class BixbyMotion {
         const val TOP = .009f
         private val rest = Bubble(.032f,.032f,.016f,0f,0f,0f,.030f)
         val lens = Bubble(.418f,.312f,.156f,1f,0f,1f)
+        private val capsule = Bubble(.632f,.156f,.078f,0f,0f,1f,.036f,1f)
         private val answer = Bubble(.94f,.52f,.12f,0f,1f,1f)
     }
 }

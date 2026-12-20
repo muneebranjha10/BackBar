@@ -1,7 +1,11 @@
 package com.backbar.crystal.xposed.apps
 
 import android.app.Activity
+import android.animation.ValueAnimator
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.Drawable
@@ -229,6 +233,7 @@ internal object SearchBarGlass {
             // A nested verified SearchView/FinderContainer owns its own effect.
             return null
         }
+        if (launcher && name.endsWith(".FinderSearchView") && fits(host)) return host
         val fields = when {
             name == "com.samsung.android.settings.homepage.SearchView" -> listOf("searchPlate")
             name.endsWith(".EffectSearchView") -> listOf("searchPlate", "searchPlateFrame", "searchBar", "mSearchPlate")
@@ -332,6 +337,33 @@ internal object SearchBarGlass {
     }
 
     private class Surface(private val target: ViewGroup, val owner: ViewGroup) {
+        private val finder = owner.javaClass.name.endsWith(".FinderSearchView") || isFinderPill(owner)
+        private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var tintHeight = 0f
+        private var darkMode = false
+        private var firstDraw = -1L
+
+        private fun drawFinder(canvas: Canvas, height: Float) {
+            val dark = target.resources.configuration.uiMode and 0x30 == 0x20
+            if (height != tintHeight || darkMode != dark) {
+                // Leave native text colours and accessibility contrast under One UI control.
+                val colours = if (dark) intArrayOf(0xf203030a.toInt(),0xd70c0b18.toInt(),
+                    0x8c282748.toInt(),0x907094ff.toInt(),0x50fff1df)
+                else intArrayOf(0x66ffffff,0x55eef2ff,0x447f90cc,0x666090ff,0x70fff1df)
+                tintPaint.shader = LinearGradient(0f,0f,0f,height,colours,
+                    floatArrayOf(0f,.52f,.81f,.94f,1f),Shader.TileMode.CLAMP)
+                tintHeight = height
+                darkMode = dark
+            }
+            val now = SystemClock.uptimeMillis()
+            if (firstDraw < 0) firstDraw = now
+            val t = if (ValueAnimator.areAnimatorsEnabled())
+                ((now-firstDraw)/320f).coerceIn(0f,1f) else 1f
+            tintPaint.alpha = (255f*t*t*(3f-2f*t)).toInt()
+            canvas.drawPath(path,tintPaint)
+            if (t < 1f) target.postInvalidateOnAnimation()
+        }
+
         private val node = RenderNode("LiquidBarSearchBackdrop")
         // Same crystal family as the original back gesture/launcher glass,
         // with wider optical edge and no second frosted layer.
@@ -537,6 +569,7 @@ internal object SearchBarGlass {
                     engine.drawSource(canvas,path,empty,edgeMatrix,width,height,radii,tint,
                         edgeStyle,alpha = .86f)
                 }
+                if (finder) drawFinder(canvas,height)
             } finally { canvas.restoreToCount(save) }
         }
 

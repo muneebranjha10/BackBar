@@ -60,14 +60,16 @@ float4 panel(float d, float y) {
     float3 ink = float3(.019,.019,.027)*(1.-.8*card)+float3(.05,.04,.09)*folded;
     float transmit = smoothstep(.07,.96,y);
     // A translucent neutral bed behind the text, clearing towards the foot.
-    float a = .995-card*(.225+.685*transmit);
+    float a = .998 - (.42+.41*card)*transmit;
+    ink += float3(.05,.042,.034)*transmit*(1.-card);
     ink += card*float3(.056,.057,.095)*transmit;
     float halo = exp(-max(0.,d)*10./size.y);
     float rim = 1.-smoothstep(.4,max(1.7,size.y*.023),d);
     float shine = rim*clamp(.58+.38*y,.24,1.)*.73 + (.043+.026*card)*halo;
     shine += card*.11*exp(-max(0.,d)*19./size.y)*smoothstep(.35,1.,y);
     ink = mix(ink,mix(float3(.8,.87,1.),float3(1.),rim),shine);
-    return float4(ink,a+(1.-a)*shine);
+    a += (1.-a)*shine;
+    return float4(ink*a,a);
 }
 half4 main(float2 p) {
     float2 pos = p-center;
