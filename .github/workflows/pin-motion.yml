@@ -70,7 +70,7 @@ jobs:
           shell, refract = [skia.RuntimeEffect.MakeForShader(profile+s) for s in (shellText,lensText)]
           reply = Path('app/src/main/java/com/backbar/crystal/xposed/bixby/BixbyGlass.kt').read_text().split('"""')[1]
           skia.RuntimeEffect.MakeForShader(reply)
-          # Exercise the actual mask against a synthetic One UI card and action icons.
+          skia.RuntimeEffect.MakeForShader(Path('app/src/main/java/com/backbar/crystal/xposed/apps/SearchBarGlass.kt').read_text().split('private const val FINDER_MATERIAL = """')[1].split('"""')[0])
           sample = """half4 sampleReply(float2 pos) {
               if (pos.y < 4.) return half4(.25,.29,.43,1.);
               if (pos.x < 20. && pos.y > 35.) return half4(.34,.78,1.,1.);
@@ -97,26 +97,26 @@ jobs:
           assert compact[34:, :, 3].max() == 0 and compact[:5, :, 3].max() == 0
           assert compact[20,50,:3].min() >= 245
           assert shown[40,80,3] == 255 and compact[40,80,3] == 0
-          def bubble(w,h,r,wave,card,t,release=-1.):
+          def bubble(w,h,r,wave,card,t,release=-1.,voice=0.):
               s = skia.Surface(448,264)
               s.getCanvas().clear(0)
               p = skia.Paint()
-              data = struct.pack('11f',224,132,w/2,h/2,r,wave,card,t,release,.775,132-h/2+28.675)
+              data = struct.pack('12f',224,132,w/2,h/2,r,wave,card,t,release,.775,132-h/2+28.675,voice)
               p.setShader(shell.makeShader(skia.Data.MakeWithCopy(data)))
               s.getCanvas().drawPaint(p)
               return s.makeImageSnapshot().toarray()
           calm = bubble(324,248,124,1,0,.76)
-          live = bubble(324,248,124,1,0,1.90)
+          live = bubble(324,248,124,1,0,1.90,voice=1.)
           wait = bubble(384,86,43,0,0,2.)
           reply = bubble(432,239,55,0,1,2.)
           print('orb',calm[40,224],calm[207,224],live[132,224],np.abs(live[82:174].astype(float)-calm[82:174]).mean())
-          assert 170 < calm[40,224,3] < 200 and 8 < calm[207,224,3] < 145
+          assert 222 < calm[40,224,3] < 242 and 8 < calm[207,224,3] < 145
           assert live[0,0,3] == 0 and live[132,224,3] > 45
           assert np.abs(live[82:174].astype(float)-calm[82:174]).mean() > 5
           # Both faces of the spectral fold and the white seam must survive
           # actual premultiplication, with tinted glass above and clear glass below.
           strip = live[100:188,110:338,:3].astype(float)
-          print('seam',strip.min(axis=2).max())
+          assert np.abs(live[100:188].astype(float)-bubble(324,248,124,1,0,1.90)[100:188]).mean()>5
           assert (strip[:,:,0]-strip[:,:,2]).max() > 80
           assert (strip[:,:,2]-strip[:,:,0]).max() > 80
           assert strip.min(axis=2).max() > 195
@@ -130,7 +130,7 @@ jobs:
           assert wait[132,224,3] > 249 and wait[60,224,3] == 0
           assert reply[225,224,3] < reply[110,224,3]
           assert 249 <= reply[110,224,3] <= 255 and reply[231,224,3] < 66
-          print('Bixby shell, motion and transmission verified')
+          assert renderReply(.5,8.,28.)[10,50,3] > renderReply(.5,8.,28.)[23,50,3] > 0
           np.savez_compressed('bixby-check.npz',frames=np.stack([calm,live,wait,reply,drop]))
           # Exercise the actual optics against a generated texture, including
           # uniform binding, color response, contrast, blur and edge sampling.
@@ -359,12 +359,12 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
           cp glasmio-check.npz bixby-check.npz orb-check.npz dist/
-          apk=LiquidBar-2.9.0-pin.43.apk
+          apk=LiquidBar-2.9.0-pin.44.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='114' versionName='2.9.0-pin.43'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='115' versionName='2.9.0-pin.44'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -386,6 +386,6 @@ jobs:
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.43
+          name: LiquidBar-2.9.0-pin.44
           path: dist/*
           if-no-files-found: error

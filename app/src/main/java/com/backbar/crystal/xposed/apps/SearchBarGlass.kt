@@ -6,7 +6,7 @@ import android.graphics.Typeface
 import com.backbar.crystal.xposed.systemui.PinTypography
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.LinearGradient
+import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -64,7 +64,39 @@ internal object SearchBarGlass {
     private val surfaces = WeakHashMap<ViewGroup, Surface>()
     private val diagnostics = HashSet<String>()
     private val drawing = ThreadLocal<Boolean>()
+    // One UI Home 18.0.07.53, card_layout contains the section header and item_list.
+    private const val RESULT_LIST = "com.honeyspace.search.ui.honeypot.presentation.content.animatable.AnimatableRecyclerView"
+    private const val FINDER_MATERIAL = """
+uniform float2 bounds;
+uniform float phase;
+uniform float dark;
+uniform float result;
+half4 main(float2 p) {
+    float2 uv = p/bounds;
+    float x = 2.*uv.x-1.;
+    float y = uv.y;
+    float foot = smoothstep(.34,.99,y);
+    float edge = exp(-abs(.96-y)*29.);
+    float sweep = exp(-pow(abs(uv.x*1.1+.2*y-1.6*phase+.16)*4.,2.));
+    float3 night = mix(float3(.012,.012,.030),float3(.15,.16,.29),foot);
+    float3 day = mix(float3(.99,.99,1.),float3(.72,.79,1.),foot);
+    float3 ink = mix(day,night,dark);
+    float a = mix(.43-.16*foot,.96-.63*foot,dark);
+    float band = exp(-abs(.91-y+.028*x*x)*12.);
+    float3 blue = mix(float3(.21,.42,1.),float3(.57,.71,1.),.5+.5*x);
+    ink += blue*band*(.32+.46*sweep) + edge*float3(.39,.34,.29);
+    ink += sweep*.13*foot;
+    if (result > .5) {
+        ink = mix(float3(.94,.96,1.),float3(.048,.051,.108),dark);
+        ink += blue*(.09*foot+.07*sweep);
+        a = mix(.43,.64,dark);
+    }
+    a *= smoothstep(0.,.78,phase);
+    return half4(half3(clamp(ink,0.,1.)*a),half(a));
+}
+"""
     private val known = setOf(
+        RESULT_LIST,
         "com.samsung.android.settings.homepage.SearchView",
         "com.samsung.android.settings.accessibility.base.widget.AccessibilitySearchView",
         "com.samsung.android.settings.intelligence.search.widget.EffectSearchView",
@@ -224,6 +256,11 @@ internal object SearchBarGlass {
         fun fits(v: ViewGroup): Boolean = v.isShown && v.width >= 64*density &&
             v.height >= 22*density && v.height <= 76*density && v.width >= v.height*1.7f
         val name = host.javaClass.name
+        if (name == RESULT_LIST) {
+            val card = host.parent as? ViewGroup ?: return null
+            return card.takeIf { idName(card) == "card_layout" && idName(host) == "item_list" &&
+                card.isShown && card.width > 0 && card.height > 0 }
+        }
         // UYt.xml: FinderContainer is the actual WRAP_CONTENT pill; the
         // app-screen container is a MATCH_PARENT shell and must never be styled.
         if (isFinderPill(host)) return host.takeIf(::fits)
@@ -363,29 +400,28 @@ internal object SearchBarGlass {
         init {
             if (appliedFace != null) field?.typeface = appliedFace
         }
+        private val isResult = owner.javaClass.name == RESULT_LIST
+        private val material by lazy { RuntimeShader(FINDER_MATERIAL) }
         private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private var tintHeight = 0f
-        private var darkMode = false
+        private val hairline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private var firstDraw = -1L
-
-        private fun drawFinder(canvas: Canvas, height: Float) {
+        private fun drawFinder(canvas: Canvas, width: Float, height: Float) {
             val dark = target.resources.configuration.uiMode and 0x30 == 0x20
-            if (height != tintHeight || darkMode != dark) {
-                // Leave native text colours and accessibility contrast under One UI control.
-                val colours = if (dark) intArrayOf(0xf203030a.toInt(),0xd70c0b18.toInt(),
-                    0x8c282748.toInt(),0x907094ff.toInt(),0x50fff1df)
-                else intArrayOf(0x66ffffff,0x55eef2ff,0x447f90cc,0x666090ff,0x70fff1df)
-                tintPaint.shader = LinearGradient(0f,0f,0f,height,colours,
-                    floatArrayOf(0f,.52f,.81f,.94f,1f),Shader.TileMode.CLAMP)
-                tintHeight = height
-                darkMode = dark
-            }
             val now = SystemClock.uptimeMillis()
             if (firstDraw < 0) firstDraw = now
+            val delay = if (isResult) 55L + (target.top*.09f).toLong().coerceIn(0L,120L) else 0L
             val t = if (ValueAnimator.areAnimatorsEnabled())
-                ((now-firstDraw)/320f).coerceIn(0f,1f) else 1f
-            tintPaint.alpha = (255f*t*t*(3f-2f*t)).toInt()
+                ((now-firstDraw-delay)/440f).coerceIn(0f,1f) else 1f
+            material.setFloatUniform("bounds",width,height)
+            material.setFloatUniform("phase",t)
+            material.setFloatUniform("dark",if (dark) 1f else 0f)
+            material.setFloatUniform("result",if (isResult) 1f else 0f)
+            tintPaint.shader = material
             canvas.drawPath(path,tintPaint)
+            hairline.color = Color.WHITE
+            hairline.alpha = (t*if (isResult) 88f else 132f).toInt()
+            hairline.strokeWidth = target.resources.displayMetrics.density*.75f
+            canvas.drawPath(path,hairline)
             if (t < 1f) target.postInvalidateOnAnimation()
         }
 
@@ -419,6 +455,7 @@ internal object SearchBarGlass {
         private var renderedY = 0
 
         fun update() {
+            if (isResult) return // no copying or sampling of search results
             if (!target.isAttachedToWindow || !target.isShown || !target.isHardwareAccelerated ||
                 !target.hasWindowFocus()) { ready = false; return }
             val root = target.rootView
@@ -555,10 +592,15 @@ internal object SearchBarGlass {
                 val width = rect.width()
                 val height = rect.height()
                 if (width <= 0f || height <= 0f) return
-                val r = radius.coerceAtMost(minOf(width,height)*.5f)
+                val r = (if (isResult) minOf(radius,width*.091f) else radius)
+                    .coerceAtMost(minOf(width,height)*.5f)
                 radii.fill(r); rimRadii.fill(r)
                 path.rewind()
                 path.addRoundRect(0f,0f,width,height,r,r,Path.Direction.CW)
+                if (isResult) {
+                    drawFinder(canvas,width,height)
+                    return
+                }
                 target.getLocationInWindow(location)
                 val currentProfile = profile
                 if (renderProfile != currentProfile) {
@@ -594,7 +636,7 @@ internal object SearchBarGlass {
                     engine.drawSource(canvas,path,empty,edgeMatrix,width,height,radii,tint,
                         edgeStyle,alpha = .86f)
                 }
-                if (finder) drawFinder(canvas,height)
+                if (finder) drawFinder(canvas,width,height)
             } finally { canvas.restoreToCount(save) }
         }
 

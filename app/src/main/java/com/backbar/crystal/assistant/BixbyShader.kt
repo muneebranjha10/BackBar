@@ -55,12 +55,15 @@ float4 profile(float2 pos) {
 }
 """
     const val SHELL = PROFILE + """
+uniform float voice;
 float4 panel(float d, float y) {
     float folded = .14+.26*smoothstep(.48,1.,y);
     float3 ink = float3(.019,.019,.027)*(1.-.8*card)+float3(.05,.04,.09)*folded;
     float transmit = smoothstep(.07,.96,y);
     // A translucent neutral bed behind the text, clearing towards the foot.
     float a = .998 - (.42+.41*card)*transmit;
+    float glint = card*ga((y-.90)*16.)*exp(-max(0.,d)*6./size.y);
+    ink += float3(.19,.28,.44)*glint;
     ink += float3(.05,.042,.034)*transmit*(1.-card);
     ink += card*float3(.056,.057,.095)*transmit;
     float halo = exp(-max(0.,d)*10./size.y);
@@ -107,7 +110,7 @@ half4 main(float2 p) {
     float dome = -.056-.26*pow(ax,10.)+.016*speed;
     float cap = 1.-smoothstep(dome-.034,dome+.075,v);
     float openT = smoothstep(.007,.87,depth);
-    float pass = openT*mix(.70+.30*smoothstep(-.08,.30,v),.30,cap);
+    float pass = openT*mix(.70+.30*smoothstep(-.08,.30,v),.095,cap);
     float3 col = (float3(.0025,.0032,.007)+float3(.016,.017,.024)*sq(bend))*(1.-pass);
     float dim = 1.-.08*ga((len-.94)*26.)*lower;
     float polish = (.036+.092*smoothstep(.64,1.,len)+.13*sq(bend))*lower*openT;
@@ -151,11 +154,11 @@ half4 main(float2 p) {
     col+=float3(.054,.072,.090)*((1.-cap)*exp(-sq((abs(u)-.91)*14.))*ga(v*2.7));
     // Thin, illuminated fold at the caustic. Ends flatten with the meniscus.
     float gate=sat(1.-u*u);
-    float phase = mod(age,3.8);
-    float amp = smoothstep(.99,1.52,phase)*(1.-smoothstep(2.04,2.57,phase))*(.84+.16*sin((phase+.38)*16.));
+    // No synthetic speech loop. A level of zero leaves a thin moving reflection.
+    float amp = sat(voice)*smoothstep(.06,.27,age)*(1.-smoothstep(.0,.24,releaseT));
     float t=age;
     float h0=.045+.086*gate+.047*gate*sin(t*4.9+3.9*u)+.029*gate*sin(t*3.12-2.*u);
-    h0+=.037*amp*sin(u*4.+t*5.);
+    h0+=gate*amp*(.115*sin(u*4.+t*8.)+.042*sin(9.*u-13.*t)-.025);
     float dz=v-h0;
     float lobe=ga((u-.21*sin(t*4.12))*3.23);
     float hi=ga((u+.14*cos(t*3.22))*3.34);
@@ -174,8 +177,8 @@ half4 main(float2 p) {
     idle+=float3(.76,.88,1.)*(.12*ga(dz*4.6)*hi);
     // Saturated color glides along the two faces, preserving a white-hot seam.
     float curve=gate*gate;
-    float mid=.094*curve*sin(5.0*u-6.3*t);
-    float spread=curve*(.14+.068*(.5+.5*sin(8.*t+3.51*u)));
+    float mid=(.082+.075*amp)*curve*sin(5.0*u-6.3*t);
+    float spread=curve*(.07+.119*amp+.06*(.5+.5*sin(8.*t+3.51*u)));
     float j=dz-mid*.54;
     float m=.54+.62*u+.101*sin(4.*t);
     float3 blue=mix(float3(.105,.20,1.),float3(.0,.84,1.),smoothstep(.09,.5,m));
@@ -190,9 +193,11 @@ half4 main(float2 p) {
     float wide=1.-smoothstep(spread-.027,spread+.028,abs(j));
     float3 hot=band*(wide*.92+.27*ga(j*4.4)*gate)+white*(ga(seam*22.)*gate*.69);
     float3 fire=mix(idle,hot+idle*.13,amp);
+    fire+=amp*band*.23*ga(j*3.35)*gate;
+    fire+=white*.22*amp*ga(seam*11.)*gate;
     col=mix(col,col*(1.-.91*amp*wide*gate)+fire*light,sat(1.-closing*1.5));
     // Narrow white caustic floats just below the dark cap.
-    float horizon = ga((v-.16-.055*cos(4.*u-1.4*t))*27.)*ga(u*2.25);
+    float horizon = ga((v-.16-.055*cos(4.*u-1.4*t)-amp*.055*sin(4.*u+8.*t))*27.)*ga(u*2.25);
     col += white*horizon*beam*(.76-.50*amp);
     col+=float3(.138,.218,.36)*shine*ga((v-.18)*3.8)*gate*beam;
     float flash=ga((age-.19)*16.)+ga((releaseT-.274)*20.);

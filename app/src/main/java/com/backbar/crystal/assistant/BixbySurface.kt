@@ -44,6 +44,7 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
     private val light = Paint(Paint.ANTI_ALIAS_FLAG)
     private val birth = SystemClock.uptimeMillis()
     var failure: (() -> Unit)? = null
+    var speech: SpeechLight? = null
     private var failed = false
     private var demo: ViewGroup? = null
     private var optical: BixbyRefraction? = null
@@ -84,7 +85,7 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
                 val elapsed = now-birth
                 when {
                     elapsed >= 5120L -> show(Stage.CLOSED,now=now)
-                    elapsed >= 3080L -> show(Stage.ANSWER,.31f,now)
+                    elapsed >= 3080L -> show(Stage.ANSWER,.57f,now)
                     elapsed >= 1860L -> show(Stage.THINKING,now=now)
                 }
             }
@@ -93,6 +94,12 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
             val w = (anchorUnit ?: BixbyMotion.unit(width,height)).toFloat()
             val cx = anchorX?.let { it.toFloat()-loc[0] } ?: (width*.5f)
             val top = shader.bindGlass(f,motion,now,w,cx,loc[1],anchorY ?: loc[1],answerTop)
+            val voice = when {
+                !animate || motion.stage != Stage.LISTENING -> 0f
+                demo != null -> BixbyMotion.demoVoice(now-birth)
+                else -> speech?.amplitude(now) ?: 0f
+            }
+            shader.setFloatUniform("voice",voice)
             val h = f.h*w
             val rx = w*f.w*.5f
             shell.alpha = (255*f.opacity).roundToInt().coerceIn(0,255)
@@ -101,14 +108,14 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
             if (f.dots > .01f) {
                 val cycle = if (animate) motion.time(now)*9f else 0f
                 val fade = f.dots*f.dots*f.opacity
-                val x0 = cx - rx + .083f*w
+                val x0 = cx - (rx - .083f*w)*f.dots
                 val y0 = top + h*.5f
                 light.color = Color.WHITE
                 repeat(6) { i ->
-                    val angle = i*1.0471976f
+                    val angle = i*1.0471976f + .78f*(1f-f.dots)
                     val pulse = .5f+.5f*cos(cycle-angle)
-                    val x = x0+cos(angle)*w*.034f
-                    val y = y0+sin(angle)*w*.034f
+                    val x = x0+cos(angle)*w*.034f*f.dots
+                    val y = y0+sin(angle)*w*.034f*f.dots
                     val radius = (.005f+.006f*pulse)*w
                     light.alpha = (fade*pulse*26f).toInt()
                     canvas.drawCircle(x,y,radius*2.35f,light)
@@ -118,15 +125,8 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
             }
             if (demo != null && motion.stage == Stage.ANSWER) {
                 val age = now-birth-3080L
-                val alpha = if (animate) BixbyMotion.replyOpacity(age) else 1f
-                light.color = Color.WHITE
-                light.alpha = (alpha*245f).toInt()
-                light.textSize = w*.047f
-                canvas.drawText("Here’s a sample reply.",cx-.38f*w,top+w*(.132f-.016f*alpha),light)
-                light.textSize = w*.036f
-                light.alpha = if (animate) (BixbyMotion.replyOpacity(age-70L)*195f).toInt() else 195
-                canvas.drawText("LiquidBar • Glass preview",cx-.38f*w,top+w*.183f,light)
-                if (animate && age < 460L) postInvalidateOnAnimation()
+                drawWeatherSample(canvas,cx,top,w,age)
+                if (animate && age < 500L) postInvalidateOnAnimation()
             }
             if (f.card>.04f) {
                 light.color = Color.WHITE
@@ -144,6 +144,52 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
             canvas.restoreToCount(save)
         }
     }
+    // Sample data only in the settings preview. The assistant uses its live result.
+    private var tile: LinearGradient? = null
+    private var tileWidth = 0f
+    private fun drawWeatherSample(canvas: Canvas, cx: Float, top: Float, w: Float, age: Long) {
+        val headline = if (animate) BixbyMotion.replyOpacity(age) else 1f
+        val detail = if (animate) BixbyMotion.replyOpacity(age-88L) else 1f
+        if (headline <= 0f) return
+        val save = canvas.save()
+        try {
+            canvas.translate(cx-w*.5f,top+w*.024f*(1f-headline))
+            light.color = Color.WHITE
+            light.alpha = (headline*248f).toInt()
+            light.textSize = w*.046f
+            canvas.drawText("It’s currently cloudy and 17°C in",w*.113f,w*.131f,light)
+            canvas.drawText("San Francisco, CA, United States.",w*.113f,w*.19f,light)
+            if (detail <= 0f) return
+            canvas.translate(0f,w*.036f*(1f-detail))
+            if (w != tileWidth) {
+                tileWidth = w
+                tile = LinearGradient(0f,w*.263f,0f,w*.523f,
+                    intArrayOf(0xff13375a.toInt(),0xff356991.toInt(),0xff99bad5.toInt()),
+                    floatArrayOf(0f,.65f,1f),Shader.TileMode.CLAMP)
+            }
+            light.shader = tile
+            light.alpha = (detail*247f).toInt()
+            canvas.drawRoundRect(w*.07f,w*.263f,w*.93f,w*.523f,w*.084f,w*.084f,light)
+            light.shader = null
+            light.textSize = w*.036f
+            canvas.drawText("San Francisco, CA",w*.114f,w*.361f,light)
+            light.textSize = w*.078f
+            canvas.drawText("17°",w*.114f,w*.457f,light)
+            light.textAlign = Paint.Align.RIGHT
+            light.textSize = w*.029f
+            canvas.drawText("Mostly Cloudy",w*.884f,w*.422f,light)
+            light.textSize = w*.024f
+            canvas.drawText("H:19°  L:14°",w*.884f,w*.456f,light)
+            light.alpha = (detail*255f).toInt()
+            canvas.drawCircle(w*.855f,w*.339f,w*.017f,light)
+            canvas.drawRoundRect(w*.825f,w*.338f,w*.886f,w*.359f,w*.012f,w*.012f,light)
+        } finally {
+            light.shader = null
+            light.textAlign = Paint.Align.LEFT
+            canvas.restoreToCount(save)
+        }
+    }
+
     private val finish: Runnable = Runnable {
         val parent = demo
         parent?.removeOnLayoutChangeListener(resize)

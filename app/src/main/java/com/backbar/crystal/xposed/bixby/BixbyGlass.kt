@@ -35,6 +35,8 @@ half4 main(float2 p) {
     bool compact = lines.y > lines.x;
     float metric = min(panelWidth,shortSide);
     float2 at = p;
+    // Slide the live tile up behind the text, ending exactly at its native bounds.
+    if (!compact) at.y -= metric*.033*(1.-reveal)*smoothstep(.15,.55,p.y/panelHeight);
     if (compact) {
         float2 pivot = float2(panelWidth*.5,lines.x);
         at = pivot + (p-pivot-float2(0.,metric*.014*(1.-reveal))) / textScale;
@@ -63,8 +65,8 @@ half4 main(float2 p) {
     float trim = smoothstep(.12,.34,max(c.r,c.g));
     float fade = 1.-plate*(1.-smoothstep(.76,1.,reveal));
     // Let lower content emerge after the headline without moving its hit targets.
-    float row = smoothstep(.16,.65,p.y/panelHeight);
-    float progress = smoothstep(.24*row,1.,reveal);
+    float row = smoothstep(.17,.61,p.y/panelHeight);
+    float progress = smoothstep(.42*row,.77+.23*row,reveal);
     return s * half(progress * (1.0-paper) * trim * fade);
 }
 """
@@ -72,6 +74,26 @@ half4 main(float2 p) {
     private var active: Session? = null
     private var pending = WeakReference<ViewGroup>(null)
     private var warned = false
+    @Volatile private var listener: SpeechLight? = null
+
+    // In 4.1.30.2 the compact UI receives RmsData through cw.n.l(float).
+    // Only observe that scalar after Samsung has delivered it to its UI.
+    private fun installMeter() {
+        val type = HookEnv.findClass("is.b") ?: return
+        if (type.interfaces.none { it.name == "cw.n" } ||
+            type.declaredFields.none { it.type.name == "is.c" }) return
+        val callback = type.declaredMethods.singleOrNull { it.name == "l" &&
+            it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(java.lang.Float.TYPE))
+        } ?: return
+        callback.intercept { chain ->
+            val result = chain.proceed()
+            val meter = listener
+            if (meter != null) (chain.args.firstOrNull() as? Float)?.let {
+                meter.offer(it,SystemClock.uptimeMillis())
+            }
+            result
+        }
+    }
 
     fun enabled() = ModulePrefs.boolean(PrefKeys.ENABLED,false) &&
         ModulePrefs.boolean(PrefKeys.BIXBY_GLASS,false)
@@ -88,6 +110,7 @@ half4 main(float2 p) {
                     .filter { it.isEnumConstant }.map { it.name }.toSet())
         }?.singleOrNull()?.apply { isAccessible = true }
             ?: return HookEnv.log("Bixby version has different compact UI states")
+        runCatching { installMeter() }.onFailure { HookEnv.log("Speech light unavailable",it) }
         window.hookAllAfter("onAttachedToWindow") { c,_ ->
             (c.thisObject as? ViewGroup)?.let { request(it,readState) }
         }
@@ -245,6 +268,11 @@ half4 main(float2 p) {
                 val result = area.isShown && area.alpha > .04f && area.width>0 && area.height>0
                 // Silence isn't a dismissal. Only the window owns that lifecycle.
                 val stage = route.update(state,phase,result,now)
+                // Silence and recognition gaps must not create fabricated peaks.
+                val listen = stage == Stage.LISTENING && (state == "LISTENING" || state == "STREAMING")
+                if (listen && listener == null) listener = SpeechLight()
+                if (!listen) listener = null
+                surface.speech = listener
                 answering = stage == Stage.ANSWER
                 holding = answering && !result
                 if (holding) {
@@ -334,6 +362,8 @@ half4 main(float2 p) {
         fun stop(animate: Boolean = false, detached: Boolean = false) {
             if (active !== this) return
             window.removeCallbacks(this)
+            listener = null
+            surface.speech = null
             answering = false
             val canAnimate = surface.visibility == View.VISIBLE && attached &&
                 ValueAnimator.areAnimatorsEnabled() && power?.isInteractive == true &&

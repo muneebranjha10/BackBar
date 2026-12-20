@@ -9,6 +9,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BixbyMotionTest {
+    @Test fun noSpeechMeansNoRainbowEvenAfterLongSilence() {
+        val light = SpeechLight()
+        for (now in 0L..9000L step 8) assertEquals(0f,light.amplitude(now),0f)
+        for (v in listOf(Float.NaN,Float.POSITIVE_INFINITY,-30f,0f)) light.offer(v,9001L)
+        assertEquals(0f,light.amplitude(9010L),0f)
+    }
+    @Test fun syllablesAttackQuicklyAndMissingSamplesFade() {
+        val light = SpeechLight()
+        light.amplitude(0L)
+        light.offer(60f,1L)
+        val first = light.amplitude(9L)
+        assertTrue(first in .15f.. .35f)
+        assertTrue(light.amplitude(85L) > .9f)
+        assertTrue(light.amplitude(186L) in .25f.. .5f)
+        assertEquals(0f,light.amplitude(1086L),0f)
+        light.offer(30f,1090L)
+        assertTrue(light.amplitude(1130L) > .4f)
+    }
+    @Test fun speechSmoothingIsIndependentOfRefreshRate() {
+        fun sample(period: Long): Float {
+            val light = SpeechLight()
+            light.amplitude(0L)
+            light.offer(20f,0L)
+            for (now in period..96L step period) light.amplitude(now)
+            return light.amplitude(96L)
+        }
+        assertEquals(sample(8L),sample(16L),.0001f)
+        assertEquals(sample(8L),sample(32L),.0001f)
+    }
     @Test fun glassStaysVisibleAsRealReplyAppears() {
         val motion = BixbyMotion()
         motion.show(Stage.THINKING,0)

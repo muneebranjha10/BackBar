@@ -2,6 +2,41 @@ package com.backbar.crystal.assistant
 
 import kotlin.math.*
 
+/**
+ * One compact session only. The callback and renderer can run on different
+ * threads. Retain one scalar and a timestamp, never a buffer of speech.
+ */
+internal class SpeechLight {
+    private var last = -1L
+    private var frame = -1L
+    private var peak = 0f
+    private var floor = 0f
+    private var target = 0f
+    private var value = 0f
+
+    @Synchronized fun offer(rms: Float, now: Long) {
+        if (!rms.isFinite() || rms < 0f || now < last) return
+        val dt = if (last < 0) 0f else (now-last).coerceAtMost(500).toFloat()
+        last = now
+        // Both controller paths deliver RMS, but headset gain varies.
+        val sample = rms.coerceAtMost(65535f)
+        peak = max(sample,peak*exp(-dt/1900f))
+        floor = min(sample,floor+(sample-floor)*(1f-exp(-dt/1600f)))
+        val span = max(if (peak <= 1f) .32f else 6f,peak-floor)
+        val level = ((sample-floor)/span-.075f).coerceIn(0f,.925f)/.925f
+        target = sqrt(level)
+    }
+
+    @Synchronized fun amplitude(now: Long): Float {
+        val dt = if (frame < 0) 8f else (now-frame).coerceIn(0,1000).toFloat()
+        frame = max(frame,now)
+        val drive = if (last < 0L || now-last > 110L) 0f else target
+        val tau = if (drive > value) 31f else 115f
+        value += (drive-value)*(1f-exp(-dt/tau))
+        return if (value < .002f) 0f else value
+    }
+}
+
 internal enum class Stage {
     CLOSED, LISTENING, THINKING, ANSWER;
     val isOrb get() = this == LISTENING
@@ -38,8 +73,7 @@ internal class BixbyMotion {
             Stage.THINKING -> capsule
             Stage.ANSWER -> answer.copy(h = height.coerceIn(.29f,1.12f),w = width.coerceIn(.94f,3.2f))
         }
-        // Recognition can flip between these two states in the same frame.
-        // Keep the fold moving on its original clock until the reply arrives.
+        // Duplicate state polls must not restart an in-flight transition.
         if (to == target && enabled == animate) {
             stage = next
             return
@@ -126,6 +160,13 @@ internal class BixbyMotion {
         const val TEXT_TOP = .078f
         fun compactHeight(width: Int, inkHeight: Float): Float =
             maxOf(.29f, TEXT_TOP + inkHeight * TEXT_SCALE / width + .122f)
+
+        fun demoVoice(ms: Long): Float {
+            // In-app preview only. Six short syllables with a pause.
+            fun pulse(at: Int, duration: Int) = exp(-((ms-at).toFloat()/duration).pow(2))
+            return min(1f, .8f*pulse(630,72)+pulse(815,100)+.58f*pulse(1030,90)+
+                pulse(1360,80)+.62f*pulse(1510,70)+.96f*pulse(1660,100))
+        }
 
         fun replyOpacity(elapsed: Long): Float {
             val t = ((elapsed - 180L) / 190f).coerceIn(0f,1f)
