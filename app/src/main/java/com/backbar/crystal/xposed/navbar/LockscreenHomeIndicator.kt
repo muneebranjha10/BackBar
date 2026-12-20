@@ -22,6 +22,8 @@ import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.call
+import com.backbar.crystal.xposed.hook.anyField
+import com.backbar.crystal.xposed.systemui.PinKeyMotion
 import com.backbar.crystal.xposed.hook.field
 import com.backbar.crystal.xposed.hook.hookAllAfter
 import com.backbar.crystal.xposed.hook.hookAllBefore
@@ -43,6 +45,7 @@ internal object LockscreenHomeIndicator {
     private val main = Handler(Looper.getMainLooper())
     private var rootRef: WeakReference<View>? = null
     private var panelRef: WeakReference<Any>? = null
+    private var panelView = WeakReference<View>(null)
     private var pill: Indicator? = null
     private var sheet: SwipeGlassSheet? = null
     private var originalWillNotDraw: Boolean? = null
@@ -54,6 +57,10 @@ internal object LockscreenHomeIndicator {
     private var observer: ViewTreeObserver? = null
     private var lastReason = ""
     private var navigationMode = -1
+    private var navigationReserve = 0
+    private val navigationChanged = object : android.database.ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) { refresh() }
+    }
     private val displaySize = Point()
     private data class Swipe(val pointer: Int, val x: Float, val y: Float,
         val density: Float, val slop: Float, val source: String, val downTime: Long)
@@ -91,6 +98,9 @@ internal object LockscreenHomeIndicator {
         val rootTouch = rootType.hookAllBefore("dispatchTouchEvent") { chain ->
             val view = chain.thisObject as? View ?: return@hookAllBefore
             val event = chain.args.firstOrNull() as? MotionEvent ?: return@hookAllBefore
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && rootRef?.get() !== view &&
+                view.isAttachedToWindow && view.display?.displayId == 0 &&
+                Looper.myLooper() == Looper.getMainLooper()) Guard.run(TAG,Unit) { attach(view) }
             if (rootRef?.get() === view) observe("shade", event)
         }
         hooks += rootTouch
@@ -114,7 +124,8 @@ internal object LockscreenHomeIndicator {
         hooks += animatorTouch
         // Bottom edge events can start in the separate navigation window.
         // Observe only its native callbacks; never install an input receiver.
-        val nav = HookEnv.findClass("com.android.systemui.navigationbar.views.NavigationBarView")
+        val nav = HookEnv.findClass("com.android.systemui.navigationbar.views.NavigationBarView",
+            "com.android.systemui.navigationbar.NavigationBarView")
         var navTouch = 0
         for (name in listOf("onInterceptTouchEvent", "onTouchEvent")) {
             navTouch += nav.hookAllBefore(name) { chain ->
@@ -138,18 +149,20 @@ internal object LockscreenHomeIndicator {
         hooks += HookEnv.findClass(PANEL).hookAllAfter("dispatchDraw") { chain, _ ->
             val v = chain.thisObject as? View ?: return@hookAllAfter
             val controller = v.field("mTouchHandler").field("this\$0")
-            if (controller != null && panelRef?.get() !== controller) {
+            if (controller != null && (panelRef?.get() !== controller || panelView.get() !== v)) {
+                panelView = WeakReference(v)
                 panelRef = WeakReference(controller)
                 v.post { discoverRoot(v); update() }
             }
         }
         val controller = HookEnv.findClass(CONTROLLER)
-        for (name in listOf("setBouncerShowing", "setDozing", "setViewMode", "resetViews")) {
+        for (name in listOf("setBouncerShowing", "setDozing", "setViewMode", "resetViews",
+                "onBarStateChanged", "onFinishInflate", "onViewAttached")) {
             hooks += controller.hookAllAfter(name) { chain, _ ->
                 val owner = chain.thisObject ?: return@hookAllAfter
                 panelRef = WeakReference(owner)
-                val v = owner.field("mView") as? View
-                v?.post { discoverRoot(v); update() }
+                val v = owner.anyField("mView","mPanelView") as? View
+                v?.post { Guard.run(TAG,Unit) { discoverRoot(v); update() } }
             }
         }
         val keyguard = HookEnv.findClass("com.android.systemui.statusbar.policy.KeyguardStateControllerImpl")
@@ -180,6 +193,12 @@ internal object LockscreenHomeIndicator {
         detach()
         rootRef = WeakReference(root)
         navigationMode = readNavigationMode(root)
+        runCatching {
+            root.context.contentResolver.registerContentObserver(
+                android.provider.Settings.Secure.getUriFor("navigation_mode"),false,navigationChanged)
+            root.context.contentResolver.registerContentObserver(
+                android.provider.Settings.Global.getUriFor("navigation_bar_gesture_while_hidden"),false,navigationChanged)
+        }
         pill = Indicator().apply { setVisible(false, false) }
         sheet = SwipeGlassSheet(root).apply {
             setVisible(false, false)
@@ -201,6 +220,8 @@ internal object LockscreenHomeIndicator {
     }
 
     private fun detach() {
+        runCatching { rootRef?.get()?.context?.contentResolver?.unregisterContentObserver(navigationChanged) }
+        navigationReserve = 0
         main.removeCallbacks(afterTransition)
         transitioningUntil = 0L
         resetMotion()
@@ -241,37 +262,45 @@ internal object LockscreenHomeIndicator {
             hide("Hidden: shade window not visible"); return
         }
         val controller = panelRef?.get()
-        val keyguard = controller.field("mKeyguardStateController")
-        if (controller == null || keyguard == null) {
-            hide("Hidden: awaiting panel controller"); return
+        val keyguard = controller.anyField("mKeyguardStateController","keyguardStateController")
+        val ownerView = controller.anyField("mView","mPanelView") as? View
+            ?: panelView.get()?.takeIf { it.field("mTouchHandler").field("this\$0") === controller }
+        if (controller == null || keyguard == null || ownerView?.rootView !== root.rootView) {
+            hide("Hidden: awaiting matching panel controller"); return
         }
-        if (controller.field("mBarState") != 1 || keyguard.field("mShowing") != true ||
-            keyguard.field("mOccluded") != false || keyguard.field("mKeyguardGoingAway") != false ||
-            keyguard.field("mKeyguardFadingAway") != false) {
-            hide("Hidden: not on active keyguard (state=" + controller.field("mBarState") + ")"); return
-        }
-        if (android.os.SystemClock.uptimeMillis() < transitioningUntil ||
-            controller.field("mUpdateMonitor").field("mPrimaryBouncerIsOrWillBeShowing") == true ||
-            DozeTracker.isDozing || controller.field("mDozing") != false ||
-            controller.field("mBouncerShowing") != false ||
-            keyguard.field("mPrimaryBouncerShowing") != false || root.field("mBouncerShowing") == true) {
-            hide("Hidden: AOD or authentication UI"); return
+        val state = controller.anyField("mStatusBarStateController","statusBarStateController")
+        val bar = controller.field("mBarState") as? Int ?: state.call("getState") as? Int
+        val visible = keyguard.field("mShowing") as? Boolean ?: keyguard.call("isShowing") as? Boolean
+        val occluded = keyguard.field("mOccluded") as? Boolean ?: keyguard.call("isOccluded") as? Boolean
+        val leaving = (keyguard.field("mKeyguardGoingAway") ?: keyguard.call("isKeyguardGoingAway")) == true ||
+            (keyguard.field("mKeyguardFadingAway") ?: keyguard.call("isKeyguardFadingAway")) == true ||
+            android.os.SystemClock.uptimeMillis() < transitioningUntil
+        val doze = controller.field("mDozing") as? Boolean ?: state.call("isDozing") as? Boolean
+        val panelPin = controller.field("mBouncerShowing") as? Boolean ?: root.field("mBouncerShowing") as? Boolean
+        val keyguardPin = keyguard.field("mPrimaryBouncerShowing") as? Boolean
+            ?: keyguard.call("isPrimaryBouncerShowing") as? Boolean
+        if (DozeTracker.isDozing || PinKeyMotion.showingPanel() ||
+            !SwipeVisualPolicy.eligible(bar,visible,occluded,leaving,doze,panelPin,keyguardPin,
+                controller.field("mUpdateMonitor").field("mPrimaryBouncerIsOrWillBeShowing") == true ||
+                    root.field("mBouncerShowing") == true)) {
+            hide("Hidden: inactive lock screen or authentication UI"); return
         }
         if (controller.field("mQsController").call("getExpanded") == true) {
             hide("Hidden: quick settings expanded"); return
         }
         val display = root.display ?: return
         display.getRealSize(displaySize)
-        // The previous panel-local test misclassified hidden handle layers.
-        // Do not use it to suppress this independent lockscreen indicator.
-        if (navigationMode == 0) { hide("Hidden: three-button navigation"); return }
         root.getLocationOnScreen(location)
         if (!SwipeVisualPolicy.reachesBottom(root.height,location[1],displaySize.y,
                 root.resources.displayMetrics.density)) {
             hide("Hidden: waiting for full lock window"); return
         }
         if (swipe != null && startedFocused && !root.hasWindowFocus()) resetMotion()
-        val availableBottom = minOf(root.height, displaySize.y - location[1])
+        val inset = if (navigationMode == 0) root.rootWindowInsets?.getInsetsIgnoringVisibility(
+            android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0 else 0
+        navigationReserve = SwipeVisualPolicy.reserve(navigationMode,inset,
+            displaySize.y - location[1] - root.height,root.resources.displayMetrics.density)
+        val availableBottom = minOf(root.height, displaySize.y - location[1]) - navigationReserve
         val availableWidth = minOf(displaySize.x, root.width)
         val box = PillGeometry.calculateKeyguard(minOf(displaySize.x, displaySize.y),
             availableWidth, availableBottom)
@@ -313,7 +342,7 @@ internal object LockscreenHomeIndicator {
     }
 
     /**
-     * Track the same bottom 80dp zone as the gesture router. This animation
+     * Follow the native bottom band above any three-button navigation area. This animation
      * never consumes, injects, delays or modifies a MotionEvent.
      */
     private fun observeTouch(source: String, event: MotionEvent) {
@@ -346,16 +375,13 @@ internal object LockscreenHomeIndicator {
                 update()
                 if (event.pointerCount != 1 || !indicator.isVisible) return
                 root.getLocationOnScreen(location)
-                val screenBottom = minOf(root.height + location[1], displaySize.y).toFloat()
+                val bottom = minOf(root.height + location[1], displaySize.y).toFloat()
+                val screenBottom = bottom - navigationReserve
                 val density = root.resources.displayMetrics.density
-                if (!PillSwipeMotion.startsAtBottom(event.rawY, screenBottom, density)) {
-                    Log.i(TAG, "Swipe DOWN outside bottom zone: source=$source y=${event.rawY} bottom=$screenBottom")
-                    return
-                }
+                if (!PillSwipeMotion.inLockBand(event.rawY,screenBottom,density,root.height)) return
                 rate.request(root,1500L)
                 moveLogged = false
                 startedFocused = root.hasWindowFocus()
-                Log.i(TAG, "Swipe DOWN accepted: source=$source y=${event.rawY} bottom=$screenBottom")
                 swipe = Swipe(event.getPointerId(0), event.rawX, event.rawY, density,
                     ViewConfiguration.get(root.context).scaledTouchSlop.toFloat(), source, event.downTime)
             }
@@ -376,7 +402,6 @@ internal object LockscreenHomeIndicator {
                 if (!moveLogged && travel > start.slop) {
                     moveLogged = true
                     panelRef?.get()?.let { NativeFaceSwipe.onSwipe(it) }
-                    Log.i(TAG, "Swipe MOVE: source=$source travel=$travel")
                 }
                 // Apply the newest touch position once at the next pre-draw;
                 // repeated native dispatch routes must not redraw the lens.
@@ -391,13 +416,11 @@ internal object LockscreenHomeIndicator {
                 val dx = event.rawX - start.x
                 travel = PillSwipeMotion.travel(dy, baseTop)
                 val upward = PillSwipeMotion.isUpwardRelease(dx, dy, start.density, start.slop)
-                Log.i(TAG, "Swipe UP: source=$source travel=$travel upward=$upward")
                 release(upward)
             }
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN,
             MotionEvent.ACTION_POINTER_UP -> {
                 if (swipe != null) {
-                    Log.i(TAG, "Swipe CANCEL: source=$source action=${event.actionMasked}")
                     release(false)
                 }
             }
@@ -550,7 +573,10 @@ internal object LockscreenHomeIndicator {
     }
 
     private fun readNavigationMode(root: View): Int = runCatching {
-        android.provider.Settings.Secure.getInt(root.context.contentResolver, "navigation_mode", -1)
+        val resolver = root.context.contentResolver
+        val mode = android.provider.Settings.Secure.getInt(resolver, "navigation_mode", -1)
+        val gestures = android.provider.Settings.Global.getInt(resolver, "navigation_bar_gesture_while_hidden", -1)
+        if (mode == -1) when (gestures) { 0 -> 0; 1 -> 2; else -> -1 } else mode
     }.getOrDefault(-1)
 
     fun textureChanged() {

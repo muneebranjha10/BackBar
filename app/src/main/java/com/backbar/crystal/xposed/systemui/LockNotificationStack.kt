@@ -93,7 +93,8 @@ internal object LockNotificationStack {
             val owner = controller.get()
             val view = owner.field("mView") as? View
             if (view == null || view.rootView !== group.rootView) null
-            else (owner.field("mBarState") as? Number)?.toInt() ?: panelState
+            else (owner.field("mBarState") as? Number)?.toInt()
+                ?: owner.field("mStatusBarStateController").call("getState") as? Int ?: panelState
         }
     }
 
@@ -121,10 +122,10 @@ internal object LockNotificationStack {
 
     fun install(): Int {
         HookReporter.stackSetting(configured())
-        val root = HookEnv.findClass(ROOT) ?: return 0
+        val root = HookEnv.findClass(ROOT)
         val parent = HookEnv.findClass(STACK) ?: return 0
         val row = HookEnv.findClass("com.android.systemui.statusbar.notification.row.ExpandableNotificationRow") ?: return 0
-        val touch = root.findMethod("dispatchTouchEvent") {
+        val touch = root?.findMethod("dispatchTouchEvent") {
             it.declaringClass == root && it.parameterTypes.contentEquals(arrayOf(MotionEvent::class.java)) &&
                 it.returnType == Boolean::class.javaPrimitiveType
         }
@@ -132,8 +133,7 @@ internal object LockNotificationStack {
         // does not expose a compatible touch override. Never move rows there.
         parentType = parent
         rowType = row
-        if (touch == null) return 0
-        touch.intercept { chain ->
+        val touchObserver = touch?.intercept { chain ->
             if (Looper.myLooper() != Looper.getMainLooper()) return@intercept chain.proceed()
             val event = chain.args.firstOrNull() as? MotionEvent ?: return@intercept chain.proceed()
             val window = chain.thisObject as? View ?: return@intercept chain.proceed()
@@ -164,8 +164,8 @@ internal object LockNotificationStack {
                     true
                 }
             }
-        } ?: return 0
-        gesturesInstalled = true
+        }
+        gesturesInstalled = touchObserver != null
         // Samsung reuses notification background display lists. A stable
         // row need not get a second onDraw when the keyguard becomes visible.
         var layoutHooks = 0
@@ -191,7 +191,7 @@ internal object LockNotificationStack {
                 }
             }
         }
-        return 1 + layoutHooks + bouncerHooks + panel.hookAllAfter("onBarStateChanged") { chain, _ ->
+        return (if (gesturesInstalled) 1 else 0) + layoutHooks + bouncerHooks + panel.hookAllAfter("onBarStateChanged") { chain, _ ->
             val state = (chain.args.firstOrNull() as? Number)?.toInt() ?: return@hookAllAfter
             if (Looper.myLooper() != Looper.getMainLooper()) return@hookAllAfter
             val newOwner = controller.get() !== chain.thisObject
@@ -208,6 +208,7 @@ internal object LockNotificationStack {
     }
 
     fun configured() = GlassConfig.enabled && GlassConfig.stackNotifications
+    fun handlesGestures() = configured() && gesturesInstalled && !failed
 
     private fun enabled() = !failed && !bouncerShowing && configured() &&
         !DozeTracker.isDozing && (panelState == null || panelState == 1)
@@ -228,7 +229,7 @@ internal object LockNotificationStack {
     }
 
     private fun watch(host: ViewGroup) {
-        if (!gesturesInstalled || !host.isAttachedToWindow || host.display?.displayId != 0 ||
+        if (!host.isAttachedToWindow || host.display?.displayId != 0 ||
             parentType?.isInstance(host) != true) return
         if (lastHost?.get() !== host) lastHost = WeakReference(host)
         if (!enabled() || session?.host?.get() === host) return
@@ -543,7 +544,7 @@ internal object LockNotificationStack {
             schedule(group)
         }
         private fun schedule(group: ViewGroup) {
-            if (scheduled || rows.isNotEmpty() || !group.isShown) return
+            if (!gesturesInstalled || scheduled || rows.isNotEmpty() || !group.isShown) return
             scheduled = true
             val now = SystemClock.uptimeMillis()
             group.postDelayed(settle, when {
@@ -1015,6 +1016,10 @@ internal object LockNotificationStack {
                 }
                 if (keyguardHost(group)) IosNotificationCards.prepareStack(group)
                 else IosNotificationCards.releaseStack(group)
+                // Keep the glass on Samsung variants where dispatch is
+                // inherited. Without the matching gesture hook leave every
+                // row, shelf and header under One UI's control.
+                if (!gesturesInstalled) return@guarded
                 val before = visibleCount
                 val count = visibleRows(group)
                 visibleCount = count

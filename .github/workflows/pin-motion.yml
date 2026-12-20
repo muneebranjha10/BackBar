@@ -44,6 +44,24 @@ jobs:
           python - <<'PY'
           import numpy as np, skia, struct
           from pathlib import Path
+          # Assistant light is decorative. Keep the content area completely
+          # clear, even during the brightest part of the Side button wave.
+          light = Path('app/src/main/java/com/backbar/crystal/assistant/EdgeLight.kt').read_text()
+          edgeLight = skia.RuntimeEffect.MakeForShader(light.split('"""')[1])
+          for width,height in ((360,780),(780,360)):
+              for warm in (0.,1.):
+                  for t in (0.,.32,1.3,2.47):
+                      s = skia.Surface(width,height)
+                      s.getCanvas().clear(0)
+                      p = skia.Paint()
+                      p.setShader(edgeLight.makeShader(skia.Data.MakeWithCopy(
+                          struct.pack('6f',width,height,t,warm,.35,22))))
+                      s.getCanvas().drawRect(skia.Rect.MakeWH(width,height),p)
+                      alpha = s.makeImageSnapshot().toarray()[:,:,3]
+                      assert alpha[64:-64,64:-64].max() == 0
+                      if 0 < t < 2: assert 100 < alpha.max() <= 234
+                      else: assert alpha.max() == 0
+          print("Assistant perimeter passed in both orientations")
           shader = skia.RuntimeEffect.MakeForShader(Path('app/src/main/assets/eclipse/orbit.agsl').read_text())
           pin = Path('app/src/main/java/com/backbar/crystal/xposed/systemui/IosPinLens.kt').read_text()
           skia.RuntimeEffect.MakeForShader(pin.split('"""')[1])
@@ -290,6 +308,13 @@ jobs:
             echo "Swipe effects must leave the native callback and scan timing alone"
             exit 1
           fi
+      - name: Check that the assistant visual cannot hold or replay a request
+        run: |
+          file=app/src/main/java/com/backbar/crystal/xposed/systemui/AssistantEdge.kt
+          grep -F 'hookAllAfter("startAssist")' "$file"
+          if grep -E 'intercept|hookAllBefore|target[.]invoke|chain[.]proceed' "$file"; then
+            exit 1
+          fi
       - name: Run regression tests, Android lint and the test build
         id: gradle-checks
         run: bash gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleBeta --continue --stacktrace
@@ -321,12 +346,12 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
           cp glasmio-check.npz bixby-check.npz orb-check.npz dist/
-          apk=LiquidBar-2.9.0-pin.34.apk
+          apk=LiquidBar-2.9.0-pin.35.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='105' versionName='2.9.0-pin.34'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='106' versionName='2.9.0-pin.35'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -348,6 +373,6 @@ jobs:
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.34
+          name: LiquidBar-2.9.0-pin.35
           path: dist/*
           if-no-files-found: error

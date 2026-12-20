@@ -9,7 +9,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AssistantMotionTest {
-    @Test fun onlyPowerAssistantIsDelayed() {
+    @Test fun staleEffectsAreSkippedAndBixbyStatesAreVerified() {
+        assertTrue(AssistantMotion.fresh(500,500))
+        assertFalse(AssistantMotion.fresh(500,499))
+        assertFalse(AssistantMotion.fresh(500,801))
+        assertTrue(CompactAssistantState.supports(setOf("IDLE","LISTENING","PROCESSING")))
+        assertTrue(CompactAssistantState.supports(setOf("NONE","LISTENING","RESPONDING")))
+        assertFalse(CompactAssistantState.supports(setOf("IDLE","PROCESSING")))
+        assertFalse(CompactAssistantState.supports(setOf("LISTENING","IDLE")))
+    }
+
+    @Test fun onlyUnlockedPowerAssistantGetsALight() {
         for (request in -1..12) for (awake in listOf(false,true))
             for (locked in listOf(false,true)) for (display in 0..1)
                 for (motion in listOf(false,true)) {
@@ -26,7 +36,7 @@ class AssistantMotionTest {
         assertEquals(GlassToggle.entries.size,GlassToggle.entries.map { GlassPrefMapper.key(it) }.distinct().size)
     }
 
-    @Test fun discardStaleOrInterruptedLaunch() {
+    @Test fun discardStaleOrInterruptedVisual() {
         val t = 5000L
         val now = t + AssistantMotion.DURATION
         assertTrue(AssistantMotion.current(t,now,true,true,false))

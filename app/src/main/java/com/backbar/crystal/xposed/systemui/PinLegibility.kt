@@ -17,6 +17,14 @@ internal object PinLegibility {
     fun fingerprintActive(option: Boolean?, enrolled: Boolean?): Boolean? =
         if (option == false || enrolled == false) false else option ?: enrolled
 
+    // A lower optical reader may be in a separate Samsung window, so
+    // sensorTop() can be null even when the visible affordance is present.
+    // Keep the complete native emergency/recovery row at its stock location
+    // whenever a reader is active or its state has not settled yet.
+    fun footerTop(native: Int, proposed: Int, scanner: Boolean, option: Boolean?,
+                  measured: Int?): Int =
+        if (measured != null || (option ?: scanner)) native else maxOf(native,proposed)
+
     fun lowerRows(hardware: Boolean, active: Boolean?, target: Int?): Boolean =
         target == null && !(active ?: hardware)
 

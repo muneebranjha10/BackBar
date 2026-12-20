@@ -24,7 +24,9 @@ half4 main(float2 p) {
     float inside = radius-length(max(q,float2(0.0)))-min(0.0,max(q.x,q.y));
     float d = max(0.0,inside)/w;
     float fade = ease(0.0,0.065,t)*(1.0-ease(2.19,2.45,t));
-    if (inside < -1.0 || fade <= 0.0) return half4(0.0);
+    // Bound the expensive light calculation to a band around the edge.
+    // The center stays clear when the assistant opens underneath.
+    if (inside < -1.0 || fade <= 0.0 || d >= .145) return half4(0.0);
 
     // The short cool take and slower amber take in the reference.
     float flight = mix(0.285,0.675,warm);
@@ -76,7 +78,7 @@ half4 main(float2 p) {
     color += float3(0.85,0.89,1.0)*(core*(0.18+0.16*energy+0.44*pulse)+0.57*hot+0.20*shock+0.26*burst);
     float start = ease(0.135,0.26,t);
     a = mix(0.72*seed*gaussian((d-0.003)/0.0035),a,start);
-    a = min(1.0,a)*fade*ease(-1.0,0.75,inside);
+    a = min(.91,a)*fade*ease(-1.0,0.75,inside)*(1.-ease(.072,.145,d));
     return half4(clamp(color,0.0,1.0)*a,a);
 }
 """

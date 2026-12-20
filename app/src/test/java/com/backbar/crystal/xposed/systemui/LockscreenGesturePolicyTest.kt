@@ -5,6 +5,13 @@ import org.junit.Test
 import com.backbar.crystal.xposed.systemui.LockscreenGesturePolicy.Route
 
 class LockscreenGesturePolicyTest {
+    @Test fun lowerQuarterCannotBeConsumedByTheMiddleNotificationSwipe() {
+        for (height in listOf(1600f,2340f,3200f)) for (i in 76..100) {
+            assertEquals(Route.STOCK, LockscreenGesturePolicy.route(height*(i/100f),
+                height,0f,-500f,2.8125f,18f))
+        }
+    }
+
     @Test fun bottomUpKeepsNativeUnlock() {
         assertEquals(Route.STOCK, LockscreenGesturePolicy.route(2350f,2400f,10f,-400f,3f,24f))
     }

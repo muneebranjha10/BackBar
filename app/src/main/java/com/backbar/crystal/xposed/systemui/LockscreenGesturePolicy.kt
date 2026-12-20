@@ -12,7 +12,7 @@ internal object LockscreenGesturePolicy {
             density <= 0f || height - y <= maxOf(80f * density, .16f * height)
 
     fun middle(y: Float, height: Float, density: Float): Boolean =
-        !bottom(y, height, density) && y >= height * .27f && y < height * .84f
+        !bottom(y, height, density) && y >= height * .27f && y < height * .76f
 
     fun route(startY: Float, height: Float, dx: Float, dy: Float,
         density: Float, touchSlop: Float): Route {

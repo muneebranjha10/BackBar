@@ -99,6 +99,7 @@ internal class LockGlass {
             transmit(canvas, shape, frame, x, y, size, size,
                 if (ios) .98f else .72f,
                 key.resources.displayMetrics.density, if (ios) light else light*.72f, frost = ios)
+            if (lensDrawn && material == "glasmio" && IosNotificationCards.live(frame)) material = "live"
         } catch (_: Throwable) {
             release()
             textureRetryAt = android.os.SystemClock.uptimeMillis() + 750L

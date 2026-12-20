@@ -32,7 +32,7 @@ internal object LockscreenGestureRouter {
 
     // With stacking enabled the shade-window listener owns the entire
     // middle swipe, including the period before the first row is ready.
-    private fun active() = installed && GlassConfig.enabled && !LockNotificationStack.configured() &&
+    private fun active() = installed && GlassConfig.enabled && !LockNotificationStack.handlesGestures() &&
         ModulePrefs.boolean(PrefKeys.IOS_LOCKSCREEN_GESTURES, false) && !DozeTracker.isDozing
 
     private fun abandon(owner: Any) { starts.remove(owner) }
@@ -102,18 +102,20 @@ internal object LockscreenGestureRouter {
                         owner.field("isMultiTouch") == false && owner.field("isDraggingDownStarted") == false) {
                         val route = LockscreenGesturePolicy.route(start.y - start.top, start.height,
                             event.rawX - start.x, event.rawY - start.y, start.density, start.slop)
-                        if (route != LockscreenGesturePolicy.Route.STOCK) {
+                        // This standalone router has no deck to collapse. A
+                        // short, downward or lateral swipe belongs to One UI.
+                        if (route == LockscreenGesturePolicy.Route.NOTIFICATIONS) {
                             // Finish the original gesture through its normal cancel path.
                             val cancel = MotionEvent.obtain(event)
                             cancel.action = MotionEvent.ACTION_CANCEL
                             try {
                                 chain.proceedWithArgs { it[0] = cancel }
                             } finally { cancel.recycle() }
-                            if (route == LockscreenGesturePolicy.Route.NOTIFICATIONS && !LockNotificationStack.configured()) {
+                            if (route == LockscreenGesturePolicy.Route.NOTIFICATIONS && !LockNotificationStack.handlesGestures()) {
                                 val view = panel.field("mView") as? View
                                 view?.post {
                                     if (view.isAttachedToWindow && eligible(panel, owner) &&
-                                        !LockNotificationStack.configured()) {
+                                        !LockNotificationStack.handlesGestures()) {
                                         try { showShade.invoke(panel) }
                                         catch (t: Throwable) { HookEnv.log("Locked shade transition failed", t) }
                                     }

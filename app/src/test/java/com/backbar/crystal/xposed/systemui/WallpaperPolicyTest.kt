@@ -6,6 +6,52 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WallpaperPolicyTest {
+    @Test fun liveFrostRequiresVisiblePrimaryLockWallpaperAndAPromptSameUidReply() {
+        assertTrue(LockFrost.eligible(true,false,true,true,true))
+        assertFalse(LockFrost.eligible(false,false,true,true,true))
+        assertFalse(LockFrost.eligible(true,true,true,true,true))
+        assertFalse(LockFrost.eligible(true,false,false,true,true))
+        assertFalse(LockFrost.eligible(true,false,true,false,true))
+        assertFalse(LockFrost.eligible(true,false,true,true,false))
+        assertTrue(LockFrost.accepts(123,123,3,3,99))
+        assertFalse(LockFrost.accepts(-1,-1,3,3,99))
+        assertFalse(LockFrost.accepts(123,122,3,3,99))
+        assertFalse(LockFrost.accepts(123,123,3,4,99))
+        assertFalse(LockFrost.accepts(123,123,3,3,501))
+        assertFalse(LockFrost.accepts(123,123,3,3,-1))
+    }
+
+    @Test fun boundLiveFrostAcrossPhoneAndSquareWallpaperSizes() {
+        for ((w,h) in listOf(1080 to 2340,1440 to 3200,2160 to 2340,1080 to 1080,2340 to 1080)) {
+            val b = LockFrost.grid(w,h)!!
+            assertTrue(b.w*b.h <= 14000)
+            assertTrue(kotlin.math.abs(b.w.toFloat()/b.h - w.toFloat()/h) < .04f)
+            assertTrue(LockFrost.valid(b.w,b.h,b.w*b.h))
+        }
+        assertTrue(LockFrost.grid(0,2000) == null)
+        assertFalse(LockFrost.valid(80,176,14080))
+        assertFalse(LockFrost.valid(70,170,7))
+        assertFalse(LockFrost.valid(Int.MAX_VALUE,Int.MAX_VALUE,1))
+    }
+
+    @Test fun liveFrostPreservesSolidHueBlursDetailsAndTracksMotion() {
+        val w = 64
+        val h = 132
+        val green = 0xff26ba79.toInt()
+        val field = IntArray(w*h) { green }
+        LockFrost.soften(field,w,h)
+        assertTrue(field.all { it == green })
+        val stripes = IntArray(w*h) { if (it%2 == 0) -1 else 0xff000000.toInt() }
+        LockFrost.soften(stripes,w,h)
+        for (x in 3..60) assertEquals(128, stripes[w*10+x] and 255)
+        fun edge(boundary: Int) = IntArray(w*h) { if (it%w < boundary) green else 0xff180a23.toInt() }
+            .also { LockFrost.soften(it,w,h) }
+        val a = edge(19)
+        val b = edge(42)
+        assertEquals(green,b[31])
+        assertTrue(a[31] != b[31] && a[18] != green && a[w-1] == b[w-1])
+    }
+
     @Test fun activeSamsungEnginesAreIdentifiedWithoutTreatingEveryPhotoAsLive() {
         val path = "com.android.systemui.wallpaper.engines."
         for (engine in listOf("video.VideoEngine", "gif.GifEngine", "theme.MotionEngine",

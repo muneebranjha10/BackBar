@@ -39,4 +39,21 @@ internal object SwipeVisualPolicy {
     fun acceptEvent(down: Long, origin: String, eventDown: Long,
         source: String, cancel: Boolean): Boolean =
         down == eventDown && (!cancel || origin == source)
+
+    // Android and Samsung may expose the same flags in different places.
+    // Require a positive lock signal, an unoccluded screen, a known awake
+    // state, and at least one explicit bouncer signal before drawing.
+    fun eligible(bar: Int?, showing: Boolean?, occluded: Boolean?, transition: Boolean,
+                 doze: Boolean?, panelPin: Boolean?, keyguardPin: Boolean?, otherPin: Boolean): Boolean =
+        bar == 1 && showing == true && occluded == false && !transition && doze == false &&
+            (panelPin == false || keyguardPin == false) &&
+            panelPin != true && keyguardPin != true && !otherPin
+
+    // Subtract only navigation pixels still inside the shade window.
+    // Some Samsung builds already size the window above the buttons.
+    fun reserve(mode: Int, navInset: Int, windowGap: Int, density: Float): Int {
+        if (mode != 0 || !density.isFinite() || density <= 0f) return 0
+        val buttons = navInset.takeIf { it > 0 } ?: (48f * density + .5f).toInt()
+        return (minOf(buttons,(96f * density).toInt()) - windowGap.coerceAtLeast(0)).coerceAtLeast(0)
+    }
 }

@@ -6,6 +6,8 @@ internal object AssistantMotion {
     const val DURATION = 2450L
     const val MAX_AGE = 3000L
 
+    fun fresh(issued: Long, now: Long) = now - issued in 0L..300L
+
     fun eligible(type: Int, interactive: Boolean, locked: Boolean, display: Int, animations: Boolean) =
         type == POWER && interactive && !locked && display == 0 && animations
 

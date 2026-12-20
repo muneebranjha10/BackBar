@@ -49,7 +49,13 @@ internal class AssistantLightView(context: Context, warm: Boolean, val started: 
             light.setFloatUniform("time",AssistantMotion.seconds(elapsed))
             light.setFloatUniform("radius",radius)
             light.setFloatUniform("keyY",button)
-            canvas.drawRect(0f,0f,width.toFloat(),height.toFloat(),ink)
+            val save = canvas.save()
+            try {
+                // Skip the empty middle even on drivers without branch pruning.
+                val margin = minOf(width,height)*.17f
+                canvas.clipOutRect(margin,margin,width-margin,height-margin)
+                canvas.drawRect(0f,0f,width.toFloat(),height.toFloat(),ink)
+            } finally { canvas.restoreToCount(save) }
             postInvalidateOnAnimation()
         }.onFailure { failed?.let { callback -> failed = null; post { callback() } } }
     }

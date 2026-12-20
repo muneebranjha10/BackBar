@@ -71,7 +71,13 @@ half4 main(float2 p) {
         val modelType = window.findMethod("getViewModel") { it.parameterCount == 0 }?.returnType
         val readState = modelType?.findMethod("j") {
             it.parameterCount == 0 && it.returnType.name == "ks.h" && it.returnType.isEnum
-        } ?: return HookEnv.log("Bixby version has different compact UI states")
+        } ?: modelType?.declaredMethods?.filter { method ->
+            method.parameterCount == 0 && !java.lang.reflect.Modifier.isStatic(method.modifiers) &&
+                method.returnType.isEnum && !method.isSynthetic &&
+                CompactAssistantState.supports(method.returnType.declaredFields
+                    .filter { it.isEnumConstant }.map { it.name }.toSet())
+        }?.singleOrNull()?.apply { isAccessible = true }
+            ?: return HookEnv.log("Bixby version has different compact UI states")
         window.hookAllAfter("onAttachedToWindow") { c,_ ->
             (c.thisObject as? ViewGroup)?.let { request(it,readState) }
         }

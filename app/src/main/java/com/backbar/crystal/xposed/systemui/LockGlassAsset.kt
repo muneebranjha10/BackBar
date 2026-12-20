@@ -44,6 +44,8 @@ internal object LockGlassAsset {
     private var listening = false
     private var image: Bitmap? = null
     private var selected = false
+    private var samsung = false
+    fun samsungLive(user: Int) = user >= 0 && user == owner && samsung && !selected
     private var primary: Int? = null
     private val updateColors = Runnable {
         if (!selected && image == null && owner >= 0 && !loading && allowed()) {
@@ -111,7 +113,7 @@ internal object LockGlassAsset {
         }.getOrDefault(false)
     }
 
-    private fun allowed() = WallpaperPolicy.allowGlass(
+    fun allowed() = WallpaperPolicy.allowGlass(
         GlassConfig.enabled,DozeTracker.isDozing,GlassConfig.pinKeyMotion,
         GlassConfig.stackNotifications || GlassConfig.iosNotificationCenter,
         ModulePrefs.boolean(PrefKeys.IOS_NAV_BAR,false)
@@ -135,6 +137,8 @@ internal object LockGlassAsset {
         loading = false
         retryAfter = 0L
         selected = false
+        samsung = false
+        SamsungLockWallpaper.clear()
         primary = null
         main.removeCallbacks(updateColors)
         image = null
@@ -190,6 +194,13 @@ internal object LockGlassAsset {
                     BitmapFactory.decodeFileDescriptor(it.fileDescriptor)
                 }
             }.getOrNull()
+            val samsungService = picked == null && sameUser(user) && runCatching {
+                val manager = WallpaperManager.getInstance(app)
+                val lock = manager.getWallpaperInfo(WallpaperManager.FLAG_LOCK)
+                val info = if (lock == null && manager.getWallpaperId(WallpaperManager.FLAG_LOCK) == -1)
+                    manager.getWallpaperInfo(WallpaperManager.FLAG_SYSTEM) else lock
+                info?.packageName == LockFrost.PACKAGE
+            }.getOrDefault(false)
             val result = picked ?: runCatching {
                 if (sameUser(user)) readStatic(app) else null
             }.getOrNull()
@@ -204,10 +215,15 @@ internal object LockGlassAsset {
                     retryAfter = 0L
                     return@post
                 }
-                val tintChanged = primary != tint
+                val tintChanged = primary != tint || samsung != samsungService
+                if (samsung && !samsungService) SamsungLockWallpaper.clear()
+                samsung = samsungService
                 primary = tint
                 if (result == null) {
                     if (tintChanged) refreshMaterials()
+                    // While an animated surface is active, avoid decoding
+                    // the wallpaper file again on every startup retry.
+                    if (samsungService && SamsungLockWallpaper.latest(user) != null) return@post
                     val delay = WallpaperPolicy.retryDelay(retryIndex) ?: return@post
                     retryIndex++
                     retryAfter = SystemClock.uptimeMillis() + delay

@@ -40,7 +40,7 @@ internal class PinGlassKey(
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private var glow = 0f
     private var opacity = 255
-    val hasLens get() = reported == "glasmio" || reported == "canvas"
+    val hasLens get() = reported == "glasmio" || reported == "live" || reported == "canvas"
     private var reported = ""
     private var radius = 0f
     private var flash = false
@@ -158,7 +158,7 @@ internal class PinGlassKey(
                 canvas.drawCircle(cx,cy,radius,edge)
                 // The shader limits glare itself. Only the Canvas fallback
                 // needs the stronger contrast gradient behind white labels.
-                if (!darkInk && optics.material != "glasmio") {
+                if (!darkInk && optics.material == "canvas") {
                     inkBed.alpha = opacity
                     canvas.drawCircle(cx, cy, radius, inkBed)
                 }

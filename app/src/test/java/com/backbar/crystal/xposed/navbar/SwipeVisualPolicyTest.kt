@@ -4,6 +4,36 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SwipeVisualPolicyTest {
+    @Test fun missingDuplicateSignalsDoNotHideAConfirmedLockScreen() {
+        fun show(panel: Boolean?, keyguard: Boolean?, bar: Int? = 1, locked: Boolean? = true,
+                 occluded: Boolean? = false, fading: Boolean = false, doze: Boolean? = false,
+                 other: Boolean = false) =
+            SwipeVisualPolicy.eligible(bar,locked,occluded,fading,doze,panel,keyguard,other)
+        assertTrue(show(false,null))
+        assertTrue(show(null,false))
+        assertFalse(show(null,null))
+        assertFalse(show(false,true))
+        assertFalse(show(true,false))
+        assertFalse(show(false,false,other = true))
+        assertFalse(show(false,false,doze = true))
+        assertFalse(show(false,false,doze = null))
+        assertFalse(show(false,false,locked = null))
+        assertFalse(show(false,false,occluded = true))
+        assertFalse(show(false,false,fading = true))
+        for (state in listOf(null,0,2)) assertFalse(show(false,false,bar = state))
+    }
+    @Test fun buttonAndGestureNavigationUseTheVisibleWindowBottomOnlyOnce() {
+        assertEquals(135,SwipeVisualPolicy.reserve(0,0,0,2.8125f))
+        assertEquals(0,SwipeVisualPolicy.reserve(2,135,0,2.8125f))
+        assertEquals(0,SwipeVisualPolicy.reserve(0,135,135,2.8125f))
+        assertEquals(75,SwipeVisualPolicy.reserve(0,135,60,2.8125f))
+        for (bottom in listOf(2340f,2205f)) {
+            assertTrue(PillSwipeMotion.inLockBand(bottom-300f,bottom,2.8125f,2340))
+            assertFalse(PillSwipeMotion.inLockBand(bottom+5f,bottom,2.8125f,2340))
+            assertFalse(PillSwipeMotion.inLockBand(1410f,bottom,2.8125f,2340))
+        }
+    }
+
     @Test fun edgeDisappearsBeforeItFloatsOverAnEmptyLockscreen() {
         assertEquals(1f, SwipeVisualPolicy.remaining(0f, 2340), 0f)
         assertEquals(0f, SwipeVisualPolicy.remaining(900f, 2340), 0f)

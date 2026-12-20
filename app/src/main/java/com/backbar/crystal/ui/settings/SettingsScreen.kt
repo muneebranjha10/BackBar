@@ -142,7 +142,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 state.settings.isOn(GlassToggle.BACK_GESTURE), enabled, { viewModel.onToggle(GlassToggle.BACK_GESTURE, it) }) { onOpen(GlassPage.BACK_GESTURE) }
         }
         item(key = "ios_nav_bar") {
-            RootedMenuRow("iOS navigation bar", "Original NavBar capsule · includes lock screen indicator",
+            RootedMenuRow("iOS navigation bar", "Lock screen swipe bar · sits above three-button navigation",
                 R.drawable.ic_section_navigation, state.settings.isOn(GlassToggle.IOS_NAV_BAR), enabled,
                 { viewModel.onToggle(GlassToggle.IOS_NAV_BAR, it) })
         }
@@ -180,6 +180,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 status.pinHooks == null -> "Waiting for the keypad report"
                 !state.settings.isOn(GlassToggle.PIN_KEY_MOTION) -> "Choose ColorOS or iOS Liquid Glass for your portrait PIN screen."
                 !status.pinMotionEnabled -> "Waiting for System UI to apply the setting. Check Diagnostics if it stays here."
+                status.pinMaterial == "live" -> "Live wallpaper blur and Liquid Glass active"
                 status.pinMaterial == "tinted" -> "Frosted glass · Using lock wallpaper colors only"
                 status.pinMaterial == "highlights" -> "Frosted highlights · Lock wallpaper texture unavailable"
                 status.pinMaterial == "canvas" -> "Wallpaper refraction active · Compatibility mode"
@@ -206,7 +207,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                         viewModel.onLevelChange(GlassLevel.PIN_DESIGN, if (it) 1f else 0f)
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text(if (iosPin) "Frosted glass, a refracted rim and a soft glow on press."
+                    Text(if (iosPin) "Live wallpaper blur with a refracted rim. For Samsung live wallpapers, add com.samsung.android.wallpaper.live to LiquidBar’s LSPosed scope and restart. Remove any lock glass photo first."
                         else "DM Sans numbers, floating keys and falling dots.",
                         color = Silver, fontSize = 13.sp)
                 }
@@ -292,8 +293,8 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         }
         item(key = "ios_lockscreen_gestures") {
             RootedMenuRow("iPhone-style lock screen gestures", if (state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS))
-                    "Swipe in the middle for notifications. Swipe from the bottom to unlock."
-                else "Swipe up from the middle for notifications or from the bottom to unlock",
+                    "Swipe in the middle for notifications. Enable iOS navigation bar for the bottom slider."
+                else "Swipe up in the middle for notifications. Enable iOS navigation bar for the bottom slider.",
                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.IOS_LOCKSCREEN_GESTURES), enabled,
                 { viewModel.onToggle(GlassToggle.IOS_LOCKSCREEN_GESTURES, it) })
         }
@@ -364,7 +365,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         item(key = "assistant_light") {
             val root = androidx.compose.ui.platform.LocalView.current.rootView
             RootedMenuRow("Assistant edge light",
-                if (bixbyGlass) "Paused while Bixby Liquid Glass is on" else "Tap to preview both colors in turn. Set Side button → Long press to Digital assistant. Opens after 2.45 seconds while unlocked.",
+                if (bixbyGlass) "Paused while Bixby Liquid Glass is on" else "Tap to preview both colors in turn. Set Side button → Long press to Digital assistant. Lights up as your assistant opens while unlocked.",
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.ASSISTANT_LIGHT), enabled && !bixbyGlass,
                 { viewModel.onToggle(GlassToggle.ASSISTANT_LIGHT, it) }) {
                 if (root !is android.view.ViewGroup ||

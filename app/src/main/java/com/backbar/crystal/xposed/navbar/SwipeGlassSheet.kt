@@ -91,18 +91,21 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         if (user == null || current == null || user != current) { clearWallpaper(); return }
         if (wallpaperUser != user) { clearWallpaper(); wallpaperUser = user }
         prewarm(v)
-        val animated = WallpaperSurfaceSource.animatedLock()
-        val latest = if (animated) WallpaperSurfaceSource.recentBitmap()?.let {
+        val remote = LockGlassAsset.samsungLive(user)
+        val animated = remote || WallpaperSurfaceSource.animatedLock()
+        val sample = if (remote) com.backbar.crystal.xposed.systemui.SamsungLockWallpaper.latest(user)
+            else if (animated) WallpaperSurfaceSource.recentBitmap() else null
+        val latest = sample?.let {
             v.getLocationOnScreen(location)
             BackdropFrame.cover(it,location[0],location[1],v.width,v.height,now)
-        } else null
+        }
         val next = LockGlassAsset.resolve(v,user,IosNotificationCards.trackedFrame(v,user),latest,animated)
         if (next?.bitmap !== frame?.bitmap || next?.screenRect != frame?.screenRect) {
             frame = next
             onPillTextureChanged?.invoke()
             invalidateSelf()
         }
-        if (next == null && onPillTextureChanged != null &&
+        if (!remote && next == null && onPillTextureChanged != null &&
             WallpaperSurfaceSource.recentBitmap(idleLens = true) == null) {
             val token = liveEpoch
             Guard.run("SwipeGlassSheet.idleWallpaper", Unit) {
@@ -135,7 +138,9 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         val visible = offset > density && bottom > 0f && w > 0 &&
             SwipeVisualPolicy.remaining(offset, h) > 0f
         if (isVisible != visible) setVisible(visible, false)
-        if (visible && !LockGlassAsset.picked(wallpaperUser) &&
+        if (visible && LockGlassAsset.samsungLive(wallpaperUser)) {
+            IosNotificationCards.lockFrame(v)?.let { frame = it }
+        } else if (visible && !LockGlassAsset.picked(wallpaperUser) &&
             (frame == null || WallpaperSurfaceSource.animatedLock()) && (lastLiveRequest == Long.MIN_VALUE || now - lastLiveRequest >= if (fast) 48L else 80L)) {
             lastLiveRequest = now
             val epoch = liveEpoch

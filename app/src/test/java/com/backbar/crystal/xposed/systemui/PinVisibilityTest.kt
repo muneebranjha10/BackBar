@@ -4,6 +4,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PinVisibilityTest {
+    @Test fun lowOpticalReaderDoesNotReceiveRelocatedFooter() {
+        val height = 2340
+        val top = 1990
+        val density = 450f / 160f
+        for (sensor in listOf(top,null)) for (active in listOf(true,null)) {
+            val footer = PinLegibility.footerTop(1790,2060,true,active,sensor)
+            assertEquals(1790,footer)
+            val limit = PinLegibility.keypadLimit("SM-A366B",true,active,height,footer,sensor)
+            val grid = PinLayoutSpec.create(1080,height,density,limit,ios=true)!!
+            assertTrue(grid.bottom < footer && grid.bottom < top)
+            assertTrue(grid.diameter >= 48*density)
+        }
+        val lowered = PinLegibility.footerTop(1790,2060,true,false,null)
+        assertEquals(2060,lowered)
+        val grid = PinLayoutSpec.create(1080,height,density,lowered,true,true)!!
+        assertEquals(1846,grid.y(3))
+    }
+
     @Test fun cellsAreSquareEvenWhenTheOldLabelWasTooNarrow() {
         assertEquals(162, PinLegibility.cell(203, 203))
         assertEquals(144, PinLegibility.cell(180, 203))

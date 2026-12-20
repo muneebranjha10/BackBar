@@ -159,3 +159,11 @@ internal class BixbyStages {
         return current
     }
 }
+
+/** A vendor update may rename the state enum. Match its semantics, and
+ * never invoke arbitrary zero-argument methods to guess the current state. */
+internal object CompactAssistantState {
+    fun supports(names: Set<String>) = "LISTENING" in names &&
+        ("IDLE" in names || "NONE" in names) &&
+        ("PROCESSING" in names || "RESPONDING" in names)
+}

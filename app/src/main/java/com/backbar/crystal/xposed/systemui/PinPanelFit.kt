@@ -162,12 +162,13 @@ internal class PinPanelFit(private val ios: Boolean = false) {
         // Samsung footer position can otherwise hold the keypad too high.
         val emergency = child("emergency_call_button")
         val originalFooter = oldY + footer.top
-        val footerY = if (emergency != null && emergency.isShown && position(emergency)) {
+        val proposedFooter = if (emergency != null && emergency.isShown && position(emergency)) {
             val delta = (h * (if (ios) 1399f / 1536f else .933f)).toInt() - (origin[1] + emergency.height / 2)
             minOf(originalFooter + delta, inputBottom - footer.height).coerceAtLeast(originalFooter)
         } else originalFooter
         val option = LockClearance.keypadFingerprint()
         val target = LockClearance(panel).sensorTop(window, option)
+        val footerY = PinLegibility.footerTop(originalFooter,proposedFooter,scanner,option,target)
         val limit = PinLegibility.keypadLimit(Build.MODEL, scanner, option, h, footerY, target)
         val plan = PinLayoutSpec.create(w, h, panel.resources.displayMetrics.density, limit, ios,
             lowerRows = PinLegibility.lowerRows(scanner, option, target)) ?: return false

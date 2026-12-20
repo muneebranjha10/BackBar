@@ -12,6 +12,8 @@ import com.backbar.crystal.xposed.launcher.LauncherPopupGlass
 import com.backbar.crystal.xposed.launcher.FluidUnlock
 import com.backbar.crystal.xposed.launcher.LauncherCoverSheet
 import com.backbar.crystal.xposed.systemui.SystemUiModule
+import com.backbar.crystal.xposed.systemui.LockFrost
+import com.backbar.crystal.xposed.systemui.SamsungWallpaperProvider
 import com.backbar.crystal.xposed.systemui.NativeCrystalSwitch
 import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.xposed.prefs.ModulePrefs
@@ -32,6 +34,14 @@ class ModuleMain : XposedModule() {
     override fun onPackageReady(param: PackageReadyParam) {
         if (!param.isFirstPackage && !(processName == param.packageName && param.packageName in switchSettingsPackages)) return
         when (param.packageName) {
+            // Optional manual LSPosed scope, separate from SystemUI.
+            LockFrost.PACKAGE -> {
+                if (processName != null && processName != param.packageName &&
+                    processName?.startsWith(param.packageName + ":") != true) return
+                HookEnv.init(this,param.classLoader)
+                runCatching { SamsungWallpaperProvider.install() }
+                    .onFailure { HookEnv.log("Samsung wallpaper texture unavailable",it) }
+            }
             ReportContract.BIXBY -> {
                 if (processName != null && processName != param.packageName) return
                 HookEnv.init(this, param.classLoader)
