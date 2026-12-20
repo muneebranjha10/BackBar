@@ -504,7 +504,9 @@ internal object IosNotificationCards {
             // without having to spin the main thread or invalidate a window.
             nextSample = now + LiveGlassPolicy.RETRY
             scheduleSample(nextSample)
-            WallpaperSurfaceSource.request(LiveGlassPolicy.PERIOD) {
+            // Leave room between the pump and the shared source's throttle.
+            // A 1 ms scheduling difference must not turn into a 600 ms stall.
+            WallpaperSurfaceSource.request(LiveGlassPolicy.PERIOD - 12L) {
                 if (sampleEpoch != request || !validSample(root,user)) return@request
                 cancelSample()
                 nextSample = now + if (continuous) LiveGlassPolicy.PERIOD else LiveGlassPolicy.RETRY

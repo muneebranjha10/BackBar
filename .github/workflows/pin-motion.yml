@@ -232,7 +232,12 @@ jobs:
           assert dim[label,1].mean() > 52
           test = lens(0, frost=1)
           clear = lens(0, effect=no_blur, frost=1)
+          print("Key detail, filtered and raw", np.std(test[label,1]), np.std(clear[label,1]))
           assert np.std(test[label,1]) < .8*np.std(clear[label,1])
+          for density in (2, 2.625, 3.5, 4):
+              detail = lens(0,density,frost=1)
+              raw = lens(0,density,effect=no_blur,frost=1)
+              assert detail[label,1].std() < .8*raw[label,1].std(), density
           assert test[label,1].mean() > max(test[label,0].mean(),test[label,2].mean()) + 8
           assert np.abs(lens(1, frost=1)[area,:3] - test[area,:3]).mean() > 5
           print("PIN frost passed", "white press contrast",round(contrast,2),

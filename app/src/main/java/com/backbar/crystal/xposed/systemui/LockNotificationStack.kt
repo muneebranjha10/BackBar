@@ -1046,7 +1046,9 @@ internal object LockNotificationStack {
                     (group.getLocalVisibleRect(viewport) && trackedBottom != minOf(group.height,viewport.bottom))
                 var changed = count != before
                 var safe = true
-                var applyAgain = shelf?.let { it.translationY != assignedShelfY || !it.isShown } == true
+                var applyAgain = shelf?.let {
+                    assignedShelfY.isFinite() && it.translationY != assignedShelfY || !it.isShown
+                } == true
                 for (row in rows) {
                     val v = row.view
                     if (v.parent !== group || !visibleRow(v) || !v.isShown) {

@@ -34,6 +34,25 @@ half4 glassBlur(float2 center, float extent) {
     // At nominal Clear radii these taps fit inside a single phone key.
     // Sample HWUI's bilinear bitmap directly instead of allocating an atlas.
     if (extent <= 0.0) return nativeMipBilinear(center);
+    // A regular grid can line up exactly with details in fabric, text or
+    // wallpaper patterns. Spread the same 13 samples over a weighted
+    // golden-angle disk for the frosted face. The points are precomputed.
+    if (frost > .5) {
+        half4 fog = nativeMipBilinear(center) * half(.12);
+        fog += nativeMipBilinear(center + float2(-0.42572, 0.38999) * extent) * half(0.1);
+        fog += nativeMipBilinear(center + float2(0.07138, -0.81337) * extent) * half(0.1);
+        fog += nativeMipBilinear(center + float2(0.60844, 0.79360) * extent) * half(0.1);
+        fog += nativeMipBilinear(center + float2(-1.13705, -0.20113) * extent) * half(0.1);
+        fog += nativeMipBilinear(center + float2(1.08928, -0.69291) * extent) * half(0.075);
+        fog += nativeMipBilinear(center + float2(-0.36714, 1.36573) * extent) * half(0.075);
+        fog += nativeMipBilinear(center + float2(-0.70405, -1.35560) * extent) * half(0.075);
+        fog += nativeMipBilinear(center + float2(1.53391, 0.56018) * extent) * half(0.075);
+        fog += nativeMipBilinear(center + float2(-1.60101, 0.66088) * extent) * half(0.045);
+        fog += nativeMipBilinear(center + float2(0.77383, -1.65364) * extent) * half(0.045);
+        fog += nativeMipBilinear(center + float2(0.57308, 1.82709) * extent) * half(0.045);
+        fog += nativeMipBilinear(center + float2(-1.73042, -1.00282) * extent) * half(0.045);
+        return fog;
+    }
     float grid = exp2(nativeGlassLod(extent));
     float2 inner = float2(grid);
     float2 outer = inner * 2.0;
