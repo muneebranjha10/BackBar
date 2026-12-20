@@ -70,13 +70,21 @@ class GlassTimingTest {
         route.update("PROCESSING","Loading",true,0L)
         route.update("PROCESSING","Reasoning",true,7600L)
         assertTrue(!route.timedOut(7600L))
-        assertTrue(route.timedOut(8001L))
         assertEquals(Stage.THINKING, route.update("RESPONDING","Streaming",true,7700L))
         assertTrue(!route.timedOut(7700L))
         assertEquals(Stage.ANSWER,route.update("RESPONDING","Completed",true,7790L))
         assertTrue(!route.timedOut(12000L))
         route.update("UNKNOWN","Unknown",true,13000L)
         assertTrue(route.timedOut(14201L))
+    }
+
+    @Test fun stalledLoadingStillFallsBackAndNewSpeechClearsTheTimer() {
+        val route = BixbyStages()
+        route.update("PROCESSING","Loading",true,0L)
+        route.update("PROCESSING","Reasoning",true,8001L)
+        assertTrue(route.timedOut(8001L))
+        route.update("LISTENING","Empty",true,8020L)
+        assertTrue(!route.timedOut(8020L))
     }
 
     @Test fun shortGapPreservesReplyButLongGapAndFreshSpeechDoNot() {
