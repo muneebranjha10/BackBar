@@ -73,6 +73,16 @@ class Capture : Instrumentation() {
         lateinit var pager: FrameLayout
         lateinit var dock: FrameLayout
         val pages=ArrayList<OrbitPreview.Grid>()
+        fun position(selected:Int, zoom:Float) {
+            for ((index,sheet) in pages.withIndex()) {
+                val dx=720f*(index-selected)
+                sheet.translationX=dx
+                sheet.pivotX=360f-dx
+                sheet.pivotY=780f
+                sheet.scaleX=zoom
+                sheet.scaleY=zoom
+            }
+        }
         val pos=IntArray(2)
         val ui=Handler(Looper.getMainLooper())
         fun sync(op:()->Unit) {
@@ -94,7 +104,7 @@ class Capture : Instrumentation() {
             for(page in 0..2) {
                 val sheet=OrbitPreview.Grid(activity)
                 pages.add(sheet)
-                pager.put(sheet,720*page,0,720,1280)
+                pager.put(sheet,0,0,720,1280)
                 for(row in 0..5) for(col in 0..3) {
                     val tile=FrameLayout(activity)
                     val id=(row*4+col+page*5)%20
@@ -110,9 +120,7 @@ class Capture : Instrumentation() {
                     sheet.put(tile,28+col*166,102+row*190,164,168)
                 }
             }
-            pager.scrollTo(720,0)
-            pager.scaleX=.71f
-            pager.scaleY=.71f
+            position(1,.71f)
             screen.put(QSBContainer(activity).apply {
                 text="Search";gravity=Gravity.CENTER;setTextColor(-1)
                 background=android.graphics.drawable.GradientDrawable().apply {
@@ -138,7 +146,10 @@ class Capture : Instrumentation() {
             val point=IntArray(2)
             neighbor.getLocationInWindow(point)
             val legacyX=point[0]-pos[0]+neighbor.width/2
-            check(legacyX in 0..720 && neighbor.getGlobalVisibleRect(Rect())) { "Must reproduce adjacent page" }
+            val visibleBounds=Rect()
+            val adjacent=neighbor.getGlobalVisibleRect(visibleBounds)
+            Log.i("OrbitTest","neighbor oldX=$legacyX bounds=$visibleBounds screen=$bounds")
+            check(legacyX in 0..720 && adjacent) { "Must reproduce adjacent page: $legacyX $visibleBounds" }
             val first=pages[1].getChildAt(0)
             first.getLocationInWindow(point)
             val legacyY=point[1]-pos[1]
@@ -161,8 +172,7 @@ class Capture : Instrumentation() {
                 }
                 val t=(i/80f).coerceAtMost(1f)
                 val u=(t/.53f).coerceAtMost(1f)
-                pager.scaleX=.71f+.29f*(u*u*(3f-2f*u))
-                pager.scaleY=pager.scaleX
+                position(1,.71f+.29f*(u*u*(3f-2f*u)))
                 if(i==81) grid.restore() else grid.frame(t)
                 screen.invalidate()
             }
@@ -172,16 +182,14 @@ class Capture : Instrumentation() {
         sync {
             check(allViews(screen).all { it.transitionAlpha==1f && it.animationMatrix==null })
             for (page in listOf(0,2)) {
-                pager.scrollTo(page*720,0)
-                pager.scaleX=.73f
-                pager.scaleY=.73f
+                position(page,.73f)
                 val next=UnlockWorkspace(screen,OrbitPreview.Grid::class.java)
                 check(next.prepare())
                 next.start()
                 next.frame(.45f)
                 check((0..23).all { pages[page].getChildAt(it).transitionAlpha==0f })
                 check((0..23).all { pages[1].getChildAt(it).transitionAlpha==1f })
-                pager.scrollBy(if(page==0) 300 else -300,0)
+                pages[page].translationX+=300f
                 check(runCatching { next.frame(.6f) }.isFailure)
                 next.restore()
                 check(allViews(screen).all { it.transitionAlpha==1f && it.animationMatrix==null })
