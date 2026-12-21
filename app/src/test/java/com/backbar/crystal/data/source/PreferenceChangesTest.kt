@@ -5,6 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PreferenceChangesTest {
+    @Test fun backBarStyleIsIndependentOfLockSlider() {
+        val style = com.backbar.crystal.domain.model.GlassLevel.BACK_BAR_STYLE
+        val mapper = com.backbar.crystal.data.mapper.GlassPrefMapper
+        assertEquals(0f, mapper.default(style), 0f)
+        assertEquals(1f, style.max, 0f)
+        assertEquals(PrefKeys.BACK_BAR_STYLE, mapper.key(style))
+        assertNotEquals(PrefKeys.NAV_BAR_STYLE, mapper.key(style))
+        assertTrue(com.backbar.crystal.data.mapper.SyncedPrefKeys.all.contains(mapper.key(style)))
+    }
     @Test fun largePresetSchedulesOnlyOneFlush() {
         val changes = PreferenceChanges()
         val keys = RecommendedGlassPreset.values().keys

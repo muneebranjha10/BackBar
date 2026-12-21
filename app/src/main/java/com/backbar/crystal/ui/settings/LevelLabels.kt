@@ -10,6 +10,7 @@ internal fun levelLabel(level: GlassLevel): Int = when (level) {
     GlassLevel.GLOBAL_GLASS_TINT -> R.string.global_glass_tint
     GlassLevel.PIN_DESIGN -> R.string.liquid_pin_design
     GlassLevel.NOTIFICATION_STYLE -> R.string.liquid_banner_style
+    GlassLevel.BACK_BAR_STYLE -> R.string.back_bar_style
     GlassLevel.NAV_BAR_STYLE -> R.string.nav_bar_style
     GlassLevel.COVER_CLOCK_STYLE -> R.string.cover_clock_style
     GlassLevel.COVER_CLOCK_SIZE -> R.string.cover_clock_size

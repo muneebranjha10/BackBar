@@ -174,6 +174,8 @@ object GlassConfig {
         private set
     var toastTint = PrefKeys.DEFAULT_TOAST_TINT / 100f
     var backGesture = PrefKeys.DEFAULT_MODULE
+    var backBarLiveBlur = false
+        private set
     var backGestureTint = PrefKeys.DEFAULT_BACK_GESTURE_TINT / 100f
         private set
     var statusBarChips = PrefKeys.DEFAULT_MODULE
@@ -414,6 +416,7 @@ object GlassConfig {
         toasts = ModulePrefs.boolean(PrefKeys.TOASTS, PrefKeys.DEFAULT_MODULE)
         toastTint = percent(PrefKeys.TOAST_TINT, PrefKeys.DEFAULT_TOAST_TINT)
         backGesture = ModulePrefs.boolean(PrefKeys.BACK_GESTURE, PrefKeys.DEFAULT_MODULE)
+        backBarLiveBlur = ModulePrefs.float(PrefKeys.BACK_BAR_STYLE, 0f) == 1f
         backGestureTint = percent(PrefKeys.BACK_GESTURE_TINT, PrefKeys.DEFAULT_BACK_GESTURE_TINT)
         statusBarChips = ModulePrefs.boolean(PrefKeys.STATUS_BAR_CHIPS, PrefKeys.DEFAULT_MODULE)
         statusBarChipTint = percent(PrefKeys.STATUS_BAR_CHIP_TINT, PrefKeys.DEFAULT_STATUS_BAR_CHIP_TINT)

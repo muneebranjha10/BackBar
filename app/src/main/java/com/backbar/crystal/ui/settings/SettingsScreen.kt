@@ -379,8 +379,17 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                     }
                     EffectGroup.SYSTEM -> {
                         item(key = "back") {
-                            RootedMenuRow("Back gesture", "Crystal glass and refraction", R.drawable.ic_section_navigation,
+                            RootedMenuRow("Back gesture", "Choose the material for the side swipe arrow", R.drawable.ic_section_navigation,
                                 state.settings.isOn(GlassToggle.BACK_GESTURE), enabled, { viewModel.onToggle(GlassToggle.BACK_GESTURE, it) }) { onOpen(GlassPage.BACK_GESTURE) }
+                        }
+                        if (state.settings.isOn(GlassToggle.BACK_GESTURE)) item(key = "back_bar_style") {
+                            val style = state.settings.level(GlassLevel.BACK_BAR_STYLE).toInt().coerceIn(0, 1)
+                            GlassContainer(Panel, Modifier.fillMaxWidth(), exportForControls = false) {
+                                Column(Modifier.padding(12.dp)) {
+                                    GlassStyleMenu("Back bar style", listOf("Liquid Glass", "Live Blur"),
+                                        style, enabled) { viewModel.onLevelChange(GlassLevel.BACK_BAR_STYLE, it.toFloat()) }
+                                }
+                            }
                         }
                         item(key = "crystal_switches") {
                             val switchSummary = when {

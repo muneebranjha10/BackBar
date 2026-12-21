@@ -359,6 +359,7 @@
     <string name="optimizer_apply_summary">60 FPS capture cap normally; 30 FPS when hot or in battery saver</string>
     <string name="license_glasslayer">GlassLayer (GPLv3)</string>
     <string name="global_glass_tint">Liquid Glass appearance</string>
+    <string name="back_bar_style">Back bar style</string>
     <string name="nav_bar_style">Navigation bar style</string>
     <string name="cover_clock_style">Clock style</string>
     <string name="cover_clock_size">Clock size</string>
