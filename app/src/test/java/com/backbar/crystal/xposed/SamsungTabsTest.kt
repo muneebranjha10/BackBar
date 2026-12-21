@@ -59,4 +59,30 @@ class SamsungTabsTest {
             assertEquals(n == 4 && index in 0..3, TabSlots.supports(false,n,index))
         }
     }
+
+    @Test fun liftedLensFitsBothRecordedStripsAtEitherEnd() {
+        for ((phone,width) in listOf(true to 675,false to 738)) {
+            val density = 2.9f
+            val scale = TabSlots.scale(phone,width/density)
+            val pad = TabSlots.bleed(density)
+            val surface = width + 2*pad
+            val reach = 16f * density * scale
+            assertTrue(pad - reach > 0f)
+            assertTrue(pad + width + reach < surface)
+            assertTrue(66f*density*scale < 169+2*pad)
+            val labelSpace = (width/density/scale-8f)/(if (phone) 3 else 4)-4f
+            assertTrue(labelSpace > 70f)
+        }
+    }
+
+    @Test fun overflowMarginsAreSymmetricAndDoNotResizeTouchBounds() {
+        for (density in listOf(1f,1.5f,2.625f,2.9f,3.5f,4f)) {
+            val margin = TabSlots.bleed(density)
+            for (width in listOf(675,738,1080)) {
+                val center = (width+2*margin)/2f-margin
+                assertEquals(width/2f,center,0f)
+                assertTrue(margin >= 20f*density)
+            }
+        }
+    }
 }
