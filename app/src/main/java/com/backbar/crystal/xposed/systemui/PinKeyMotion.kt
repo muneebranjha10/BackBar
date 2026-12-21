@@ -414,6 +414,12 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     return@safe
                 }
                 if (root.width == 0 || root.height == 0 || root.alpha <= 0f) return@safe
+                // Samsung can replace a single themed key without replacing
+                // the panel or reporting a new size. Retire the entire old set.
+                if (keys.any { !it.view.isAttachedToWindow || !it.view.isShown ||
+                        it.view.width <= 0 || it.view.height <= 0 || panelOf(it.view) !== root }) {
+                    rescan = true
+                }
                 val resized = lastWidth != root.width || lastHeight != root.height
                 if (resized) {
                     retry.reset()

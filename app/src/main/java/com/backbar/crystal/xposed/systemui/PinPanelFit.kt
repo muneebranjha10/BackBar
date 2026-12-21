@@ -52,6 +52,14 @@ internal class PinPanelFit(private val ios: Boolean = false) {
     }
     private var baseWidth = 0
     private var baseHeight = 0
+    private var baseInsets = android.graphics.Insets.NONE
+    private var baseDirection = 0
+    private var baseConfig = 0
+    private var baseFingerprint: Boolean? = null
+    private var checkFingerprintAt = 0L
+    private fun safeInsets(window: View) = window.rootWindowInsets?.getInsets(
+        android.view.WindowInsets.Type.navigationBars() or android.view.WindowInsets.Type.displayCutout()
+    ) ?: android.graphics.Insets.NONE
     var adjusted = false
         private set
 
@@ -86,7 +94,14 @@ internal class PinPanelFit(private val ios: Boolean = false) {
         val panel = owner ?: return false
         val window = panel.rootView
         if (baseWidth != window.width || baseHeight != window.height ||
+            baseDirection != panel.layoutDirection || safeInsets(window) != baseInsets ||
+            baseConfig != panel.resources.configuration.hashCode() ||
             slots.any { it.view.parent !== it.parent }) return false
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now >= checkFingerprintAt) {
+            checkFingerprintAt = now + 1000L
+            if (baseFingerprint != LockClearance.keypadFingerprint()) return false
+        }
         val msg = messageSlot ?: return false
         val size = msg.view.measuredHeight
         val top = layout?.messageTop(messageStart, messageEnd, size) ?: return false
@@ -155,8 +170,9 @@ internal class PinPanelFit(private val ios: Boolean = false) {
         val oldY = origin[1]
         if (abs(startX + wrapper.width / 2 - w / 2) > w * .035f ||
             abs(startX + grid.left + grid.width / 2 - w / 2) > w * .055f) return false
-        val inputBottom = bodyY + input.bottom
-        if (inputBottom > h || oldY + footer.bottom > inputBottom + 1) return false
+        val insets = safeInsets(window)
+        val inputBottom = minOf(bodyY + input.bottom, h - insets.bottom)
+        if (oldY + footer.bottom > inputBottom + 1) return false
         val scanner = panel.context.packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
         // Find the lowest safe footer before choosing the grid. The old
         // Samsung footer position can otherwise hold the keypad too high.
@@ -175,6 +191,7 @@ internal class PinPanelFit(private val ios: Boolean = false) {
         val d = plan.diameter
         val startY = plan.inputTop
         val area = inputBottom - startY
+        if (plan.left(0) < insets.left || plan.left(2) + d > w - insets.right) return false
         if (startY < bodyY || startX > plan.left(0) || startX + wrapper.width < plan.left(2) + d ||
             area <= 0 || plan.bottom > limit) return false
         val promptTop = maxOf(bodyY, (h * .12f).toInt())
@@ -252,6 +269,11 @@ internal class PinPanelFit(private val ios: Boolean = false) {
         owner = panel
         baseWidth = w
         baseHeight = h
+        baseInsets = insets
+        baseDirection = panel.layoutDirection
+        baseConfig = panel.resources.configuration.hashCode()
+        baseFingerprint = option
+        checkFingerprintAt = android.os.SystemClock.uptimeMillis() + 1000L
         adjusted = plan.adjusted
         return refresh()
     }

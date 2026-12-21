@@ -1,6 +1,8 @@
 package com.backbar.crystal.xposed.systemui
 
 import android.graphics.Bitmap
+import com.backbar.crystal.xposed.glass.LiquidGlassShader
+import com.backbar.crystal.data.source.PrefKeys
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Matrix
@@ -25,6 +27,7 @@ internal class LockGlass {
     private var texture: BitmapShader? = null
     private val transform = Matrix()
     private val surface = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var cardLens: android.graphics.RuntimeShader? = null
     private var lens: android.graphics.RuntimeShader? = null
     var lensDrawn = false
         private set
@@ -47,13 +50,14 @@ internal class LockGlass {
         lensRetryAt = 0L
         textureRetryAt = 0L
         lens = null
+        cardLens = null
         texture = null
         source = null
         surface.shader = null
     }
 
     /** The material stays behind the number. Only the wallpaper supplies pixels. */
-    fun key(canvas: Canvas, key: View, cx: Float, cy: Float, r: Float, light: Float, ios: Boolean = false) {
+    fun key(canvas: Canvas, key: View, cx: Float, cy: Float, r: Float, light: Float, ios: Boolean = false, alpha: Float = 1f) {
         lensDrawn = false
         material = "highlights"
         if (android.os.SystemClock.uptimeMillis() < textureRetryAt || r <= 0f) return
@@ -97,7 +101,7 @@ internal class LockGlass {
             // A single circular mask prevents the square lens corners and
             // an extra inner ring from showing through on high contrast photos.
             transmit(canvas, shape, frame, x, y, size, size,
-                if (ios) .98f else .72f,
+                alpha * (if (ios) .98f else .72f),
                 key.resources.displayMetrics.density, if (ios) light else light*.72f, frost = ios)
             if (lensDrawn && material == "glasmio" && IosNotificationCards.live(frame)) material = "live"
         } catch (_: Throwable) {
@@ -110,9 +114,11 @@ internal class LockGlass {
 
     fun transmit(canvas: Canvas, path: Path, frame: BackdropFrame, x: Float, y: Float,
              width: Float, height: Float, opacity: Float,
-             density: Float = 0f, press: Float = 0f, frost: Boolean = false) {
+             density: Float = 0f, press: Float = 0f, frost: Boolean = false, cardRadii: FloatArray? = null) {
         val now = android.os.SystemClock.uptimeMillis()
-        if (now < textureRetryAt || !inside(frame, x, y, width, height)) return
+        lensDrawn = false
+        if (now < textureRetryAt || frame.bitmap.isRecycled || frame.screenRect.isEmpty) return
+        if (density > 0f && !inside(frame, x, y, width, height)) return
         try {
             if (density > 0f && (!canvas.isHardwareAccelerated || now < lensRetryAt)) {
                 lensDrawn = compat.key(canvas,frame,x,y,width*.5f,press,opacity)
@@ -151,6 +157,26 @@ internal class LockGlass {
                     lensDrawn = compat.key(canvas,frame,x,y,width*.5f,press,opacity)
                     if (lensDrawn) material = "canvas"
                     return
+                }
+            }
+            if (cardRadii != null && canvas.isHardwareAccelerated && now >= lensRetryAt) {
+                try {
+                    val shader = cardLens ?: LiquidGlassShader.create().also { cardLens = it }
+                    val config = GlassConfig.surface(PrefKeys.LOCKSCREEN_NOTIFICATIONS)
+                    val tint = android.graphics.Color.argb(
+                        (GlassConfig.lockscreenNotificationTint * 255f).toInt().coerceIn(0,255), 9, 12, 17)
+                    LiquidGlassShader.update(shader, 0f, 0f, width, height, cardRadii, tint,
+                        config.style.copy(crystal = true))
+                    shader.setFloatUniform("frostPx", minOf(config.blurRadiusPx, height * .16f))
+                    shader.setInputShader("image", image)
+                    surface.shader = shader
+                    surface.alpha = (255f * opacity).toInt().coerceIn(0, 255)
+                    canvas.drawPath(path, surface)
+                    lensDrawn = true
+                    return
+                } catch (_: Throwable) {
+                    cardLens = null
+                    lensRetryAt = now + 5000L
                 }
             }
             surface.shader = image

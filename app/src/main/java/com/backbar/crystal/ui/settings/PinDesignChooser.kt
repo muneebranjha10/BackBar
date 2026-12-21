@@ -53,7 +53,7 @@ internal fun PinDesignChooser(ios: Boolean, enabled: Boolean, select: (Boolean) 
             val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
             val shader = remember { if (glass) runCatching { IosPinLens.make() }.getOrNull() else null }
             val tint = if (selected) Color(0xFF92CEFF) else Color(0xFFD4D7E1)
-            Column(Modifier.weight(1f).clip(shape).background(Color(0xFF191B28))
+            Column(Modifier.weight(1f).clip(shape).background(Color(0xFF111215))
                 .border(if (selected) 2.dp else 1.dp, if (selected) tint else Color(0x29FFFFFF), shape)
                 .selectable(selected, enabled = enabled, role = Role.RadioButton) {
                     if (selected) replay++ else select(glass)

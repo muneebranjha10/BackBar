@@ -297,11 +297,11 @@ half4 main(float2 p) {
         float spot = (t - (.835 - .045 * contact)) / .116;
         float caustic = exp(-spot * spot) * sky;
         float3 bevel = mix(base, rgb, lipWeight * .80);
-        bevel = mix(bevel, float3(.89, .96, 1.0), caustic * (.22 + .18 * contact));
+        bevel = mix(bevel, float3(.89, .96, 1.0), caustic * (.17 + .14 * contact));
         float rim = smoothstep(.76, .93, t) * (1.0 - smoothstep(.93, 1.0, t));
         color = bevel * (1.0 - .11 * rim * (1.0 - sky));
         float lipLight = smoothstep(.90, 1.0, t);
-        color = mix(color, float3(.88, .95, 1.0), lipLight * (.28 + .10 * contact));
+        color = mix(color, float3(.88, .95, 1.0), lipLight * (.13 + .12 * sky + .08 * contact));
     }
     return half4(clamp(color, 0.0, 1.0) * alpha, alpha);
 }

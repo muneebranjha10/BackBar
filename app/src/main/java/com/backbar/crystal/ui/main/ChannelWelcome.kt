@@ -58,7 +58,7 @@ internal fun ChannelWelcome(stage: Int, onTikTok: () -> Unit, onTelegram: () -> 
                     }
                 }
             }
-            Surface(shape = RoundedCornerShape(30.dp), color = Color(0xFF191B23),
+            Surface(shape = RoundedCornerShape(30.dp), color = Color(0xFF111215),
                 modifier = Modifier.fillMaxWidth().graphicsLayer {
                     scaleX = if (animate) scale else 1f
                     scaleY = if (animate) scale else 1f

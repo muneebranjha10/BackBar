@@ -378,6 +378,7 @@ internal object LockNotificationStack {
         private val revealClip = Rect()
         private val readClip = Rect()
         private var lastCut = 0
+        private var sampleTime = 0L
         private var sampleTop = Float.NaN
         private var sampleOpen = -1f
         private var lastTop = Float.NaN
@@ -420,7 +421,7 @@ internal object LockNotificationStack {
             return changed
         }
 
-        fun safeTransform() = view.translationY.isFinite() && view.scaleX == 1f &&
+        fun safeTransform() = view.translationY.isFinite() && view.scaleX == 1f && view.scaleY == 1f &&
             height > 0 && width > 0 && hasFullHeight()
         fun unchanged() = StackSwipe.known(view.translationY, y, baseY) && safeTransform() &&
             currentClip().let { it == clip || it == baseClip } && view.top + baseY == top &&
@@ -437,17 +438,19 @@ internal object LockNotificationStack {
             val cut = if (open >= 1f && arrival >= 1f) 0 else StackGeometry.reveal(index, next, previousBottom, height)
             // Preserve Samsung's own lateral insets throughout the reveal.
             clip = if (cut == 0) baseClip else revealClip.apply {
-                set(maxOf(0, baseClip?.left ?: 0), cut,
-                    minOf(this@Row.width, baseClip?.right ?: this@Row.width), this@Row.height)
+                set(maxOf(0, baseClip?.left ?: 0), maxOf(cut, baseClip?.top ?: 0),
+                    minOf(this@Row.width, baseClip?.right ?: this@Row.width),
+                    minOf(this@Row.height, baseClip?.bottom ?: this@Row.height))
             }
             if (view.translationY != y) view.translationY = y
             if (currentClip() != clip) view.clipBounds = clip
-            // Keep the same glass display list throughout motion. Its
-            // clear center uses real wallpaper; only the edge texture is
-            // resampled once the geometry settles, not at movement start.
+            val now = android.os.SystemClock.uptimeMillis()
+            val traveled = moving && StackMaterial.resample(now - sampleTime,
+                next - sampleTop, view.resources.displayMetrics.density)
             if (StackMaterial.refresh(cut < height, !painted || cut < height && lastCut >= height ||
-                    lastIndex != index, moving,
+                    lastIndex != index || traveled, moving,
                     sampleTop != next || sampleOpen != open)) {
+                sampleTime = now
                 sampleTop = next
                 sampleOpen = open
                 invalidateMaterial()
@@ -456,7 +459,7 @@ internal object LockNotificationStack {
             lastTop = next
             lastIndex = index
             painted = true
-            return next + height
+            return StackMaterial.coveredBottom(index, previousBottom, next + height)
         }
 
         fun restore() {

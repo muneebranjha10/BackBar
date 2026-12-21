@@ -477,7 +477,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
 
 @Composable
 private fun MenuIcon(icon: Int) {
-    Box(Modifier.size(40.dp).background(Color(0xFF181D26), RoundedCornerShape(13.dp)),
+    Box(Modifier.size(40.dp).background(Color(0xFF111215), RoundedCornerShape(13.dp)),
         contentAlignment = Alignment.Center) { AppIcon(icon, tint = Silver, size = 22.dp) }
 }
 

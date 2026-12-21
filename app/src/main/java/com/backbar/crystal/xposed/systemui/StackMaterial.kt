@@ -14,8 +14,7 @@ internal object StackMaterial {
 
     const val STOCK_INK = 49
     const val COINCIDENT_INK = 13
-    // Refraction is additive on the bevel only. The center always transmits
-    // the actual wallpaper, whether the texture is present, stale or absent.
+    // Keep the live wallpaper visible through the sampled glass layer.
     const val EDGE_OPACITY = .40f
     const val TRANSMISSION = .40f
 
@@ -51,6 +50,13 @@ internal object StackMaterial {
         main >= effect -> Layer.MAIN
         else -> Layer.EFFECT
     }
+
+    // A short arriving card can be entirely behind an earlier tall card.
+    fun coveredBottom(index: Int, previous: Float, bottom: Float) =
+        if (index == 0) bottom else maxOf(previous, bottom)
+
+    fun resample(elapsed: Long, distance: Float, density: Float) =
+        elapsed >= 48L && abs(distance) >= 6f * density
 
     fun refresh(visible: Boolean, newlyVisible: Boolean, moving: Boolean, poseChanged: Boolean) =
         visible && (newlyVisible || (!moving && poseChanged))

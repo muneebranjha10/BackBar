@@ -4,6 +4,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StackSwipeTest {
+    @Test fun shorterArrivalsDoNotExposeRowsUnderTheFrontCard() {
+        var bottom = StackMaterial.coveredBottom(0, 0f, -20f)
+        assertEquals(-20f, bottom, 0f)
+        bottom = StackMaterial.coveredBottom(1, bottom, 420f)
+        bottom = StackMaterial.coveredBottom(2, bottom, 230f)
+        assertEquals(420f, bottom, 0f)
+        assertEquals(510f, StackMaterial.coveredBottom(3, bottom, 510f), 0f)
+    }
+
+    @Test fun wallpaperSamplingRequiresTimeAndTravelInEitherDirection() {
+        assertFalse(StackMaterial.resample(47, 100f, 3f))
+        assertFalse(StackMaterial.resample(200, 17f, 3f))
+        assertTrue(StackMaterial.resample(48, -18f, 3f))
+        assertTrue(StackMaterial.resample(48, 18f, 3f))
+    }
+
     @Test fun outsideCardSwipesRespectUnlockAreaAndGestureSwitch() {
         assertTrue(StackSwipe.trackOutsideCard(1230f, 2340f, true))
         assertFalse(StackSwipe.trackOutsideCard(1230f, 2340f, false))

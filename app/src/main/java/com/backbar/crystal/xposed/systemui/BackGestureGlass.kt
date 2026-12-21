@@ -133,8 +133,8 @@ object BackGestureGlass {
             right - left,
             bottom - top,
             radii,
-            0f,
-            Color.TRANSPARENT,
+            surface.blurRadiusPx,
+            Color.argb((GlassConfig.backGestureTint * 255f).toInt().coerceIn(0, 255), 9, 12, 17),
             surface.style.copy(crystal = true, overlay = false),
             alpha.coerceIn(0f, 1f),
             stableCapture = true

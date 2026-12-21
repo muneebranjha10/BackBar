@@ -90,13 +90,18 @@ internal object IosNotificationCards {
                 if (!stack || !LockNotificationStack.materialAllowed(row) || !safeRow(row))
                     return@run -1
                 val binding = stackRows[row] ?: bindStack(row)
-                stackMode = binding?.forView(view) ?: DrawMode.NATIVE
-                if (stackMode == DrawMode.NATIVE || stackClip(view) == null) return@run -1
+                val mode = binding?.forView(view) ?: DrawMode.NATIVE
+                val stock = view.field("mBackground") as? Drawable ?: return@run -1
+                if (mode == DrawMode.NATIVE || !view.isAttachedToWindow || !view.isShown ||
+                    view.display?.displayId != 0 || view.alpha <= 0f || row.alpha <= 0f ||
+                    !stock.isVisible || drawableAlpha(view, stock) <= 0 || stackClip(view) == null ||
+                    view.field("mIsPinned") == true || view.field("mExpandAnimationRunning") == true)
+                    return@run -1
                 // A coincident second OEM pass is just ink. Never discard the
                 // complete native draw based on another layer's stale bounds.
-                val ink = if (stackMode == DrawMode.GLASS) StackMaterial.STOCK_INK
+                val ink = if (mode == DrawMode.GLASS) StackMaterial.STOCK_INK
                     else StackMaterial.COINCIDENT_INK
-                canvas.saveLayerAlpha(0f, 0f, view.width.toFloat(), view.height.toFloat(), ink)
+                canvas.saveLayerAlpha(0f, 0f, view.width.toFloat(), view.height.toFloat(), ink).also { stackMode = mode }
             }
             // Run the real callback exactly once: it assigns the bounds and
             // owns the native ripple, clipping, contents and interaction.
@@ -342,13 +347,13 @@ internal object IosNotificationCards {
                     HookEnv.log("$TAG: continuous stack glass shell rendered")
                 }
             } else card.draw(c, alpha)
-            drawOptics(c, v, card, locked, stacked, alpha, d)
+            val refracted = drawOptics(c, v, card, locked, stacked, alpha, d)
             if (firstMaterial) {
                 firstMaterial = false
                 HookEnv.log("$TAG: native background glass rendered")
             }
             // Finish above the wallpaper on both live and fallback paths.
-            if (stacked) card.crystal(c, alpha, LockNotificationStack.tilt(row))
+            if (stacked) card.crystal(c, if (refracted) alpha / 3 else alpha, LockNotificationStack.tilt(row))
             else card.reflect(c, alpha, if (locked) LockNotificationStack.tilt(row) else 0f, locked)
         } finally {
             c.restoreToCount(save)
@@ -356,7 +361,7 @@ internal object IosNotificationCards {
     }
 
     private fun drawOptics(c: Canvas, v: View, card: GlassNotificationCard, locked: Boolean,
-                           stacked: Boolean, alpha: Int, d: Float) {
+                           stacked: Boolean, alpha: Int, d: Float): Boolean {
         try {
             val frame = if (locked) lockFrame(v) else AppShadeCover.visibleWallpaperFrame(v)
             if (frame == null) {
@@ -365,19 +370,27 @@ internal object IosNotificationCards {
                     fallbackTint.alpha = alpha * (if (stacked) 12 else 23) / 100
                     c.drawPath(card.path, fallbackTint)
                 }
-                return
+                return false
             }
             val b = card.bounds
             v.getLocationOnScreen(xy)
             val x = xy[0] + b.left
             val y = xy[1] + b.top
-            if (x < frame.screenRect.left || y < frame.screenRect.top ||
-                x + b.width() > frame.screenRect.right || y + b.height() > frame.screenRect.bottom) return
-            // The old stacked path sampled only a thin perimeter. Give the
-            // entire clipped card some of the real lock wallpaper color.
-            if (locked) glass.transmit(c, card.path, frame, x, y, b.width(), b.height(),
-                (if (stacked) StackMaterial.TRANSMISSION else .45f) * alpha / 255f)
-            if (!c.isHardwareAccelerated || android.os.SystemClock.uptimeMillis() < lensRetryAt) return
+            val screen = frame.screenRect
+            val save = c.save()
+            try {
+                if (!c.clipRect(screen.left - x, screen.top - y, screen.right - x, screen.bottom - y))
+                    return false
+                if (locked) {
+                    glass.transmit(c, card.path, frame, x, y, b.width(), b.height(),
+                        (if (stacked) StackMaterial.TRANSMISSION else .45f) * alpha / 255f,
+                        cardRadii = if (stacked) card.radii else null)
+                    if (stacked && glass.lensDrawn) return true
+                }
+            } finally {
+                c.restoreToCount(save)
+            }
+            if (!c.isHardwareAccelerated || android.os.SystemClock.uptimeMillis() < lensRetryAt) return false
             val lens = sharedLens ?: BackdropV2Lens().also { sharedLens = it }
             // The shader masks the bevel itself. No per-row layer, path clip or second row draw.
             val drawn = lens.draw(c, card.path, frame, x, y, b.width(), b.height(), card.radii,
@@ -395,6 +408,7 @@ internal object IosNotificationCards {
             sharedLens = null
             Guard.fail("$TAG.optics", failure)
         }
+        return false
     }
 
     // Prefer the live texture. Static wallpaper decoding is deferred to

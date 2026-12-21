@@ -37,6 +37,7 @@ object LiquidGlassShader {
         uniform float2 joinSize;
         uniform float4 joinRadii;
         uniform float2 lightDir;
+        uniform float frostPx;
 
         float corner(float2 a, float r) {
             float2 q = r - a;
@@ -77,18 +78,27 @@ float nativeGlassDisplacement(float signedDistance, float inverseHeight, float s
             float bend = nativeGlassDisplacement(d, 1.0 / max(edge, 1.0), 1.0);
             float2 offset = -normal * refraction * bend;
             float rimBand = smoothstep(-rimWidth, 0.0, d);
-            float light = clamp(dot(normal, lightDir), 0.0, 1.0);
+            float incidence = dot(normal, lightDir);
+            float light = smoothstep(.08, .98, incidence) + .42 * smoothstep(.55, 1.0, -incidence);
             float shade = clamp(dot(normal, normalize(float2(0.5, 0.85))), 0.0, 1.0);
 
             if (overlay > 0.5) {
-                half highlight = half(clamp(rim * rimBand * (0.18 + 0.5 * light) + reflection * bend * 0.12 * light, 0.0, 1.0));
+                half highlight = half(clamp(rim * rimBand * (0.10 + 0.52 * light) + reflection * bend * 0.12 * light, 0.0, 1.0));
                 half darken = half(clamp(shadow * bend * 0.06 * shade, 0.0, 1.0));
                 half4 base = half4(highlight, highlight, highlight, clamp(highlight + darken, 0.0, 1.0));
                 half amount = half(masterTint);
                 return half4(mix(base.rgb, half3(dim.rgb), amount), mix(base.a, half(1.0), amount));
             }
 
-            half4 color = image.eval(coord + offset);
+            float2 uv = coord + offset;
+            half4 color = image.eval(uv);
+            if (frostPx > 0.0) {
+                // Keep wallpaper detail on the bevel and soften the text area.
+                float2 a = float2(.48, .21) * frostPx * (1.0 - bend);
+                float2 b = float2(-a.y, a.x);
+                color = color * .28 + .18 * (image.eval(uv+a) + image.eval(uv-a)
+                    + image.eval(uv+b) + image.eval(uv-b));
+            }
             if (bend > 0.001 && dispersion > 0.0) {
                 color.r = image.eval(coord + offset * (1.0 + dispersion)).r;
                 color.b = image.eval(coord + offset * (1.0 - dispersion)).b;
@@ -97,7 +107,7 @@ float nativeGlassDisplacement(float signedDistance, float inverseHeight, float s
             color.rgb = clamp(mix(half3(luma), color.rgb, half(saturation)), 0.0, 1.0);
             color.rgb = mix(color.rgb, half3(dim.rgb), half(dim.a));
 
-            half lit = half(clamp(rim * rimBand * (0.18 + 0.5 * light) + reflection * bend * 0.12 * light, 0.0, 1.0));
+            half lit = half(clamp(rim * rimBand * (0.10 + 0.52 * light) + reflection * bend * 0.12 * light, 0.0, 1.0));
             half dark = half(clamp(shadow * bend * 0.06 * shade, 0.0, 1.0));
             color.rgb += half3(lit);
             color.rgb -= half3(dark * color.a);
@@ -142,6 +152,7 @@ float nativeGlassDisplacement(float signedDistance, float inverseHeight, float s
         lightX: Float = GlassLight.defaultX,
         lightY: Float = GlassLight.defaultY
     ) {
+        shader.setFloatUniform("frostPx", 0f)
         shader.setFloatUniform("lightDir", lightX, lightY)
         shader.setFloatUniform("masterTint", GlobalGlassTint.opacity(0f, GlobalGlassTint.fraction(
             ModulePrefs.float(PrefKeys.GLOBAL_GLASS_TINT, 0f))))

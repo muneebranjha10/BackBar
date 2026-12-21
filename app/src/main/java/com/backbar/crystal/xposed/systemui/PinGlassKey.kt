@@ -30,10 +30,16 @@ internal class PinGlassKey(
     private val tint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var tinted = false
     // Keep dark OEM digits legible on a bright native theme. No label text is read.
-    private val darkInk = nativePad && (owner as? android.view.ViewGroup)?.let { group ->
-        (0 until group.childCount).mapNotNull { group.getChildAt(it) as? android.widget.TextView }
-            .firstOrNull { it.isShown }?.let { android.graphics.Color.luminance(it.currentTextColor) < .36f }
-    } == true
+    private fun usesDarkInk(): Boolean {
+        if (!nativePad) return false
+        val group = owner as? android.view.ViewGroup ?: return false
+        for (i in 0 until group.childCount) {
+            val label = group.getChildAt(i) as? android.widget.TextView ?: continue
+            if (label.isShown) return android.graphics.Color.luminance(label.currentTextColor) < .36f
+        }
+        return false
+    }
+    private var darkInk = usesDarkInk()
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
     private val light = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -82,12 +88,12 @@ internal class PinGlassKey(
             if (darkInk) intArrayOf(0xccffffff.toInt(),0x86ffffff.toInt(),0x9fe5eeff.toInt(),0x61ffffff)
             else intArrayOf(0x5cffffff,0x15101a2a,0x36050b18,0x40f0e2ff),
             floatArrayOf(0f,.30f,.73f,1f), Shader.TileMode.CLAMP)
-        if (ios) {
-            // Shade only the white numeral and legend area. Leave the
-            // refracted edge and specular highlight clear.
-            if (!darkInk) inkBed.shader = RadialGradient(x, y, radius,
+        // Shade only the white numeral and legend area. Leave the
+        // refracted edge and specular highlight clear.
+        if (!darkInk) inkBed.shader = RadialGradient(x, y, radius,
                 intArrayOf(0xA2081521.toInt(), 0x9E081521.toInt(), 0x00081521),
                 floatArrayOf(0f, .64f, .96f), Shader.TileMode.CLAMP)
+        if (ios) {
             reflection.shader = LinearGradient(x-radius,y-radius*.65f,x+radius,y+radius*.65f,
                 intArrayOf(0x00FFFFFF,0x04FFFFFF,0x61E5F8FF,0x0CFFFFFF,0x00122233,0x45CDEAFF),
                 floatArrayOf(0f,.19f,.32f,.41f,.68f,1f), Shader.TileMode.CLAMP)
@@ -128,11 +134,15 @@ internal class PinGlassKey(
     }
 
     override fun draw(canvas: Canvas) {
+        if (nativePad && darkInk != usesDarkInk()) {
+            darkInk = !darkInk
+            onBoundsChange(bounds)
+        }
         if (radius < 1f || opacity <= 0 || deleting && glow <= 0f) return
         val cx = bounds.exactCenterX()
         val cy = bounds.exactCenterY()
         if (!deleting) {
-            optics.key(canvas, owner, cx, cy, radius, glow, ios)
+            optics.key(canvas, owner, cx, cy, radius, glow, ios, opacity / 255f)
             val lens = optics.lensDrawn
             val color = if (!lens) IosNotificationCards.colorFor(owner) else null
             tinted = color != null
@@ -143,7 +153,7 @@ internal class PinGlassKey(
             }
             // The Clear shader already draws its face, shadow and rim.
             // Reserve the heavier painted layers for compatibility mode.
-            if (ios && lens) {
+            if (lens && (ios || optics.material != "canvas")) {
                 // Retain a visible curved reflection even when the static
                 // image contains very little local contrast at a given key.
                 sweep.setTranslate(glow*radius*.36f,glow*radius*.16f)
@@ -152,17 +162,17 @@ internal class PinGlassKey(
                     contrast.alpha = (opacity*.76f).roundToInt()
                     canvas.drawCircle(cx,cy,radius,contrast)
                 }
-                pool.alpha = (opacity*(.18f+.10f*glow)).roundToInt()
+                pool.alpha = (opacity*(.08f+.09f*glow)).roundToInt()
                 canvas.drawCircle(cx,cy,radius,pool)
-                edge.alpha = (opacity*.32f).roundToInt()
+                edge.alpha = (opacity*.14f).roundToInt()
                 canvas.drawCircle(cx,cy,radius,edge)
-                // The shader limits glare itself. Only the Canvas fallback
-                // needs the stronger contrast gradient behind white labels.
-                if (!darkInk && optics.material == "canvas") {
+                // The frosted shader limits glare itself. Clear and Canvas
+                // paths need a separate contrast gradient behind white labels.
+                if (!darkInk && (!ios || optics.material == "canvas")) {
                     inkBed.alpha = opacity
                     canvas.drawCircle(cx, cy, radius, inkBed)
                 }
-                rim.alpha = (opacity * (.85f + .15f * glow)).roundToInt()
+                rim.alpha = (opacity * (if (optics.material == "canvas") .75f else .24f + .14f * glow)).roundToInt()
                 canvas.drawCircle(cx, cy, radius - rim.strokeWidth*.5f, rim)
                 reportDrawn()
                 return
@@ -170,7 +180,7 @@ internal class PinGlassKey(
             if (ios && !lens) {
                 sweep.setTranslate(glow*radius*.68f,-glow*radius*.12f)
                 reflection.shader?.setLocalMatrix(sweep)
-                reflection.alpha = (opacity*(.56f+.44f*glow)).roundToInt()
+                reflection.alpha = (opacity*(.27f+.32f*glow)).roundToInt()
                 canvas.drawCircle(cx,cy,radius,reflection)
             }
             // Maintain a curved, moving reflection even on a flat wallpaper
