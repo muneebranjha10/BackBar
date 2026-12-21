@@ -83,6 +83,8 @@ android {
     androidResources {
         // Keep the historical renders out of every installable variant.
         ignoreAssetsPatterns.addAll(listOf("eclipse.mp4", "LiquidBar-Eclipse.mp4"))
+        // LiquidBar uses its own vector icons. No screen requests SFCompose catalog symbols.
+        ignoreAssetsPatterns.add("*.sfc")
         noCompress.add("m4a")
     }
     lint {
