@@ -41,6 +41,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/eclipse-test"
           source "$RUNNER_TEMP/eclipse-test/bin/activate"
           python -m pip install --only-binary=:all: skia-python
+          python scripts/check-glasmio.py
           python - <<'PY'
           import numpy as np, skia, struct
           from pathlib import Path

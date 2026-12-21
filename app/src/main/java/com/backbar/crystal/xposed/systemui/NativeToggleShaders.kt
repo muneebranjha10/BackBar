@@ -1,3 +1,5 @@
+// Glasmio 0.1.7 NativeGlassRefraction.kt, Copyright 2026 NEORUAA, Apache-2.0.
+// Adapted for Canvas input, premultiplied color and LiquidBar surface geometry.
 /*
    Copyright 2025 Kyant
 
@@ -16,7 +18,7 @@
 
 package com.backbar.crystal.xposed.systemui
 
-// AGSL copied without algorithm changes from AndroidLiquidGlass tag 2.0.1,
+// Rounded field adapted from AndroidLiquidGlass tag 2.0.1,
 // backdrop/internal/Shaders.kt. Android Canvas binding is LiquidBar's adapter.
 internal const val NativeToggleLens = """
 uniform shader content;
@@ -50,70 +52,68 @@ float sdRoundedRect(float2 coord, float2 halfSize, float radius) {
 float2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {
     float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
     if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) {
-        return sign(coord) * normalize(max(cornerCoord, 0.0));
+        float2 v = max(cornerCoord, 0.0);
+        return sign(coord) * v / max(length(v), .0001);
     } else {
         float gradX = step(cornerCoord.y, cornerCoord.x);
         return sign(coord) * float2(gradX, 1.0 - gradX);
     }
 }
 
-float circleMap(float x) {
-    return 1.0 - sqrt(1.0 - x * x);
-}
 
+float nativeGlassDisplacement(float signedDistance, float inverseHeight, float signedAmount) {
+    float u = clamp(-signedDistance * inverseHeight, 0.0, 1.0);
+    return signedAmount * (1.0 - clamp(sqrt(u * (2.0 - u)), 0.0, 1.0));
+}
+half4 nativeGlassSample(float2 p, float radius) { return content.eval(p); }
+
+float3 nativeGlassStraightColor(half4 color) {
+    float3 rgb = float3(color.rgb);
+    rgb = float3(abs(rgb.r) < 0.000001 ? 0.0 : rgb.r,
+        abs(rgb.g) < 0.000001 ? 0.0 : rgb.g, abs(rgb.b) < 0.000001 ? 0.0 : rgb.b);
+    return rgb / max(float(color.a), 0.000001);
+}
+half4 nativeGlassAberrate(float2 coordinate, float2 delta, float radius) {
+    float3 result = float3(0.0);
+    float alpha = 0.0;
+    for (int band = 0; band < 7; ++band) {
+        float offset = (3.0 - float(band)) * (1.0 / 3.0);
+        half4 sampleColor = nativeGlassSample(coordinate + delta * offset, radius);
+        float3 s = nativeGlassStraightColor(sampleColor);
+        float rw = max(1.0 - float(band) * (1.0 / 3.0), 0.0) * 0.5;
+        float gw = max(1.0 - abs(float(band) - 3.0) * (1.0 / 3.0), 0.0) * (1.0 / 3.0);
+        float bw = max(1.0 - float(6 - band) * (1.0 / 3.0), 0.0) * 0.5;
+        result += float3(s.r * rw, s.g * gw, s.b * bw);
+        alpha += float(sampleColor.a);
+    }
+    alpha /= 7.0;
+    // Android Canvas expects premultiplied RGBA for translucent sources.
+    return half4(clamp(result, 0.0, 1.0) * alpha, alpha);
+}
 half4 main(float2 coord) {
     float2 halfSize = size * 0.5;
     float2 centeredCoord = (coord + offset) - halfSize;
-    float radius = radiusAt(coord, cornerRadii);
-    
+    float radius = radiusAt(centeredCoord, cornerRadii);
+
     float sd = sdRoundedRect(centeredCoord, halfSize, radius);
     if (-sd >= refractionHeight) {
         return content.eval(coord);
     }
     sd = min(sd, 0.0);
-    
-    float d = circleMap(1.0 - -sd / refractionHeight) * refractionAmount;
+
+    float d = nativeGlassDisplacement(sd, 1.0 / max(refractionHeight, .001), refractionAmount);
     float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
-    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * normalize(centeredCoord));
-    
+    float2 g = gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * centeredCoord / max(length(centeredCoord), .0001);
+    float2 grad = g / max(length(g), .0001);
+
     float2 refractedCoord = coord + d * grad;
     float dispersionIntensity = chromaticAberration * ((centeredCoord.x * centeredCoord.y) / (halfSize.x * halfSize.y));
     float2 dispersedCoord = d * grad * dispersionIntensity;
-    
+
     half4 color = half4(0.0);
-    
-    half4 red = content.eval(refractedCoord + dispersedCoord);
-    color.r += red.r / 3.5;
-    color.a += red.a / 7.0;
-    
-    half4 orange = content.eval(refractedCoord + dispersedCoord * (2.0 / 3.0));
-    color.r += orange.r / 3.5;
-    color.g += orange.g / 7.0;
-    color.a += orange.a / 7.0;
-    
-    half4 yellow = content.eval(refractedCoord + dispersedCoord * (1.0 / 3.0));
-    color.r += yellow.r / 3.5;
-    color.g += yellow.g / 3.5;
-    color.a += yellow.a / 7.0;
-    
-    half4 green = content.eval(refractedCoord);
-    color.g += green.g / 3.5;
-    color.a += green.a / 7.0;
-    
-    half4 cyan = content.eval(refractedCoord - dispersedCoord * (1.0 / 3.0));
-    color.g += cyan.g / 3.5;
-    color.b += cyan.b / 3.0;
-    color.a += cyan.a / 7.0;
-    
-    half4 blue = content.eval(refractedCoord - dispersedCoord * (2.0 / 3.0));
-    color.b += blue.b / 3.0;
-    color.a += blue.a / 7.0;
-    
-    half4 purple = content.eval(refractedCoord - dispersedCoord);
-    color.r += purple.r / 7.0;
-    color.b += purple.b / 3.0;
-    color.a += purple.a / 7.0;
-    
+
+    color = nativeGlassAberrate(refractedCoord, dispersedCoord, 0.0);
+
     return color;
 }"""
 internal const val NativeToggleAmbient = """
@@ -143,7 +143,8 @@ float sdRoundedRect(float2 coord, float2 halfSize, float radius) {
 float2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {
     float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
     if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) {
-        return sign(coord) * normalize(max(cornerCoord, 0.0));
+        float2 v = max(cornerCoord, 0.0);
+        return sign(coord) * v / max(length(v), .0001);
     } else {
         float gradX = step(cornerCoord.y, cornerCoord.x);
         return sign(coord) * float2(gradX, 1.0 - gradX);
@@ -153,8 +154,8 @@ float2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {
 half4 main(float2 coord) {
     float2 halfSize = size * 0.5;
     float2 centeredCoord = coord - halfSize;
-    float radius = radiusAt(coord, cornerRadii);
-    
+    float radius = radiusAt(centeredCoord, cornerRadii);
+
     float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
     float2 grad = gradSdRoundedRect(centeredCoord, halfSize, gradRadius);
     float2 normal = float2(cos(angle), sin(angle));

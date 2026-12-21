@@ -1,3 +1,5 @@
+// Glasmio 0.1.7 NativeGlassRefraction.kt, Copyright 2026 NEORUAA, Apache-2.0.
+// Adapted for Canvas input, premultiplied color and LiquidBar surface geometry.
 package com.backbar.crystal.xposed.glass
 
 import android.graphics.Color
@@ -28,7 +30,6 @@ object LiquidGlassShader {
         uniform float reflection;
         uniform float shadow;
         uniform float saturation;
-        uniform float crystal;
         uniform float4 dim;
         uniform float masterTint;
         uniform float join;
@@ -59,6 +60,11 @@ object LiquidGlassShader {
             return d;
         }
 
+
+float nativeGlassDisplacement(float signedDistance, float inverseHeight, float signedAmount) {
+    float u = clamp(-signedDistance * inverseHeight, 0.0, 1.0);
+    return signedAmount * (1.0 - clamp(sqrt(u * (2.0 - u)), 0.0, 1.0));
+}
         half4 main(float2 coord) {
             float2 e = float2(1.0, 0.0);
             float d = shape(coord);
@@ -68,9 +74,7 @@ object LiquidGlassShader {
             );
             normal = normal / max(length(normal), 0.0001);
 
-            float band = clamp(1.0 + d / max(edge, 1.0), 0.0, 1.0);
-            float bend = band * band * band;
-            if (crystal > 0.5) bend = band * band;
+            float bend = nativeGlassDisplacement(d, 1.0 / max(edge, 1.0), 1.0);
             float2 offset = -normal * refraction * bend;
             float rimBand = smoothstep(-rimWidth, 0.0, d);
             float light = clamp(dot(normal, lightDir), 0.0, 1.0);
@@ -85,7 +89,7 @@ object LiquidGlassShader {
             }
 
             half4 color = image.eval(coord + offset);
-            if (crystal < 0.5 || bend > 0.001) {
+            if (bend > 0.001 && dispersion > 0.0) {
                 color.r = image.eval(coord + offset * (1.0 + dispersion)).r;
                 color.b = image.eval(coord + offset * (1.0 - dispersion)).b;
             }
@@ -160,7 +164,6 @@ object LiquidGlassShader {
         shader.setFloatUniform("reflection", style.reflection)
         shader.setFloatUniform("shadow", style.shadow * (if (style.crystal) 0.35f else 1f))
         shader.setFloatUniform("saturation", if (style.crystal) 1f else SATURATION)
-        shader.setFloatUniform("crystal", if (style.crystal) 1f else 0f)
         shader.setFloatUniform("join", 0f)
         shader.setFloatUniform(
             "dim",

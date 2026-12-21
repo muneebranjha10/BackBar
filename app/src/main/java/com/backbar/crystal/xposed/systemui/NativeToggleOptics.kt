@@ -10,13 +10,14 @@ import kotlin.math.PI
 import kotlin.math.ceil
 
 /**
- * Actual AndroidLiquidGlass 2.0.1 lens and Ambient shader on a native Canvas.
+ * Glasmio spectral lens and Kyant ambient rim on a native Canvas.
  * The host backdrop is approximated from its parent color and exact local track;
  * never captures or reads screen pixels. No GPU shader allocated for idle thumb.
  */
 internal class NativeToggleOptics {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val rimPath = android.graphics.Path()
     private val lens by lazy { RuntimeShader(NativeToggleLens) }
     private val ambient by lazy { RuntimeShader(NativeToggleAmbient) }
     private val content by lazy { RuntimeShader(TRACK_CONTENT) }
@@ -25,6 +26,7 @@ internal class NativeToggleOptics {
              fraction: Float, pressProgress: Float, scaleX: Float, scaleY: Float, velocity: Float,
              track: Int, background: Int, alpha: Float, rtl: Boolean, viewWidth: Float, viewHeight: Float,
              glassTint: Float = 0f) {
+        if (!width.isFinite() || !height.isFinite() || width <= 0f || height <= 0f) return
         val unit = width / ToggleSpec.TRACK_W
         val thumbW = ToggleSpec.THUMB_W * unit
         val thumbH = ToggleSpec.THUMB_H * unit
@@ -80,7 +82,7 @@ internal class NativeToggleOptics {
                 ambient.setFloatUniform("falloff",1f)
                 val rim = canvas.save()
                 try {
-                    val path = android.graphics.Path().apply { addRoundRect(0f,0f,thumbW,thumbH,radius,radius,android.graphics.Path.Direction.CW) }
+                    val path = rimPath.apply { rewind(); addRoundRect(0f,0f,thumbW,thumbH,radius,radius,android.graphics.Path.Direction.CW) }
                     canvas.clipPath(path)
                     rimPaint.shader = ambient
                     rimPaint.color = Color.WHITE
