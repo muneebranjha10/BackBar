@@ -24,7 +24,10 @@ import com.backbar.crystal.ui.theme.OnInkMuted
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    PageScaffold("About", onBack) {
+    PageScaffold("About", onBack) { aboutItems(context) }
+}
+
+internal fun androidx.compose.foundation.lazy.LazyListScope.aboutItems(context: android.content.Context) {
         item(key = "creator") {
             Column(Modifier.fillMaxWidth().padding(vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -94,5 +97,4 @@ fun AboutScreen(onBack: () -> Unit) {
                     }.padding(8.dp))
             }
         }
-    }
 }
