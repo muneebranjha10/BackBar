@@ -352,7 +352,7 @@
     <string name="source_url" translatable="false">https://github.com/Mahmud0808/GlassLayer</string>
     <string name="support_url" translatable="false">https://buymeacoffee.com/drdisagree</string>
     <string name="launcher_popup_title">One UI Home popup</string>
-    <string name="launcher_popup_summary">Launcher effects are paused in this recovery build.</string>
+    <string name="launcher_popup_summary">Crystal app long-press menu. Scope One UI Home in LSPosed, then restart launcher.</string>
     <string name="optimizer_title">Liquid Glass Optimizer</string>
     <string name="optimizer_subtitle">Frame pacing and thermal protection</string>
     <string name="optimizer_apply">Apply adaptive preset</string>

@@ -133,7 +133,7 @@ half4 main(float2 p) {
 
     private fun dismiss(host: ViewGroup, detached: Boolean) {
         if (pending.get() === host) pending.clear()
-        if (active?.window === host) active?.stop(animate = !detached)
+        if (active?.window === host) active?.stop(animate = !detached, detached = detached)
     }
     private fun request(window: ViewGroup, readState: Method) {
         if (active?.window === window) {
@@ -212,6 +212,15 @@ half4 main(float2 p) {
         private val power = window.context.getSystemService(PowerManager::class.java)
         private val keyguard = window.context.getSystemService(KeyguardManager::class.java)
         private val started = SystemClock.uptimeMillis()
+        private var firstFrame = -1L
+        private var lastLease = -1L
+        private var lastStage = Stage.CLOSED
+        private var lastHeight = 0f
+        private var lastWidth = 0f
+        private var lastUnit = 0
+        private var lastAnchor = -1
+        private var lastCenter = -1
+        private var lastTop = -1
         private val placement = Placement(content,area,surface.economical)
         private val expand = View(window.context).apply {
             visibility = View.INVISIBLE
@@ -221,6 +230,7 @@ half4 main(float2 p) {
                 schedule(0L)
             }
         }
+        private val anchor = IntArray(2)
         private var attached = false
         var closing = false
             private set
@@ -278,6 +288,7 @@ half4 main(float2 p) {
                 val height = if (answering) placement.height(dim) else .52f
                 val width = if (answering) BixbyMotion.panelWidth(dim.width,dim.height,area.width) else .94f
                 surface.answerTop = placement.cardTop
+                if (firstFrame < 0L) firstFrame = now
                 surface.show(stage,height,now,width)
                 if (answering && placement.probe.lines != null) {
                     val params = expand.layoutParams
@@ -291,6 +302,25 @@ half4 main(float2 p) {
                     expand.y = placement.cardTop + unit*(height-.105f)
                     expand.visibility = View.VISIBLE
                 } else expand.visibility = View.INVISIBLE
+                val top = placement.cardTop.roundToInt()
+                dim.getLocationOnScreen(anchor)
+                // Insets can offset a landscape window on just one side.
+                // Send actual bounds so the launcher bends the same pixels.
+                val centerX = anchor[0]+dim.width/2
+                if (stage != lastStage || now-lastLease >= GlassTiming.leaseInterval(now-firstFrame) || lastHeight != height ||
+                    lastWidth != width || lastTop != top || lastUnit != unit || lastAnchor != anchor[1] ||
+                    lastCenter != centerX) {
+                    HomeLens.send(window.context,stage,now,anchor[1].coerceIn(0,unit/4),height,top,width,
+                        centerX=centerX,unit=unit,openedAt=firstFrame)
+                    lastCenter = centerX
+                    lastLease = now
+                    lastStage = stage
+                    lastHeight = height
+                    lastWidth = width
+                    lastTop = top
+                    lastUnit = unit
+                    lastAnchor = anchor[1]
+                }
                 schedule(if (answering) 85L else 40L)
             }.onFailure { report(it); stop() }
         }
@@ -322,7 +352,14 @@ half4 main(float2 p) {
             }
             return true
         }
-        fun stop(animate: Boolean = false) {
+        private fun releaseLens(detached: Boolean = false,cancel: Boolean = false) {
+            if (lastLease < 0L) return
+            lastStage = Stage.CLOSED
+            HomeLens.send(window.context,Stage.CLOSED,SystemClock.uptimeMillis(),anchor[1],
+                detached=detached,cancel=cancel)
+            if (detached || cancel) lastLease = -1L
+        }
+        fun stop(animate: Boolean = false, detached: Boolean = false) {
             if (active !== this) return
             window.removeCallbacks(this)
             listener = null
@@ -337,9 +374,11 @@ half4 main(float2 p) {
                 expand.visibility = View.INVISIBLE
                 closing = true
                 surface.show(Stage.CLOSED)
+                releaseLens()
                 window.postDelayed(reveal,BixbyMotion.MAX_CLOSE+32L)
                 return
             }
+            releaseLens(detached=detached && canAnimate,cancel=!detached || !canAnimate)
             runCatching { placement.restore() }
             active = null
             surface.failure = null

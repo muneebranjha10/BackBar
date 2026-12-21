@@ -214,7 +214,7 @@ half4 main(float2 p) {
                     val next = chooseTarget(host)
                     if (next !== target || (next != null && !surfaces.containsKey(next))) {
                         clearTarget()
-                        if (next != null && installDraw(next)) {
+                        if (next != null && (isHome(next) || installDraw(next))) {
                             target = next
                             if (!surfaces.containsKey(next)) surfaces[next] = Surface(next, host)
                             next.invalidate()
@@ -385,6 +385,8 @@ half4 main(float2 p) {
         }
     }
 
+    private fun isHome(view: View) = view.context.packageName == "com.sec.android.app.launcher"
+
     private class Surface(private val target: ViewGroup, val owner: ViewGroup) {
         private val finder = owner.javaClass.name.endsWith(".FinderSearchView") || isFinderPill(owner)
         private val field = if (owner.javaClass.name.endsWith(".FinderSearchView")) {
@@ -454,7 +456,52 @@ half4 main(float2 p) {
         private var renderedX = 0
         private var renderedY = 0
 
+        private val home = isHome(target)
+        private var original: Drawable? = null
+        private var installed: DrawableWrapper? = null
+
+        // Never hook the launcher's shared dispatchDraw or replay workspace
+        // children. Refract the current native Finder background behind its text.
+        private fun attachFinder() {
+            if (installed != null) return // yield if Samsung replaces our background
+            original = target.background
+            val wrapper = object : DrawableWrapper(original ?: android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)) {
+                override fun draw(canvas: Canvas) {
+                    if (!active || target.background !== this || !canvas.isHardwareAccelerated) {
+                        super.draw(canvas)
+                        return
+                    }
+                    val w = target.width
+                    val h = target.height
+                    ready = false
+                    if (!isResult && original != null && w > 0 && h > 0 && w.toLong()*h <= 700_000) {
+                        safe {
+                            node.setPosition(0,0,w,h)
+                            val layer = node.beginRecording(w,h)
+                            try { super.draw(layer) } finally { node.endRecording() }
+                            canvas.drawRenderNode(node)
+                            target.getLocationInWindow(location)
+                            renderedX = location[0]
+                            renderedY = location[1]
+                            renderedW = w
+                            renderedH = h
+                            ready = true
+                        }
+                    }
+                    if (!ready) super.draw(canvas)
+                    safe { this@Surface.draw(canvas) }
+                }
+            }
+            installed = wrapper
+            target.background = wrapper
+            original?.callback = wrapper
+        }
+
         fun update() {
+            if (home) {
+                attachFinder()
+                return
+            }
             if (isResult) return // no copying or sampling of search results
             if (!target.isAttachedToWindow || !target.isShown || !target.isHardwareAccelerated ||
                 !target.hasWindowFocus()) { ready = false; return }
@@ -641,6 +688,9 @@ half4 main(float2 p) {
         }
 
         fun release() {
+            if (installed != null && target.background === installed) target.background = original
+            installed = null
+            original = null
             if (appliedFace != null && field?.typeface === appliedFace) field?.typeface = originalFace
             ready = false
             renderer?.release()

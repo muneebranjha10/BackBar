@@ -1,6 +1,6 @@
 # LiquidBar — Crystal Liquid Glass (experimental)
 
-> **pin.45 recovery** — Leave One UI Home unchecked in LSPosed. This version skips the launcher even with an older saved scope. Fluid Unlock, Finder styling, launcher menus and live Home refraction are paused. Bixby still draws its own glass overlay. If icons disappear on an earlier build, remove One UI Home from LiquidBar’s scope and restart. Keep your launcher data intact. Older launcher setup notes below apply to earlier builds.
+**pin.46** restores One UI Home support. Select One UI Home in LSPosed for Finder glass, launcher menus, Fluid Unlock and live Bixby refraction. Unlock now animates the original tiles using temporary draw transforms. If another animation owns a tile, LiquidBar leaves it alone. To recover from a launcher issue, uncheck One UI Home for LiquidBar and restart without clearing launcher data.
 
 A Samsung SystemUI LSPosed module based on [GlassLayer v1.4.0](https://github.com/Mahmud0808/GlassLayer/tree/v1.4.0), with original credits and GPL license retained. BackBar changes the back indicator material only, not the gesture controller or its animations.
 

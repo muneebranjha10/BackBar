@@ -4,14 +4,11 @@ object ReportContract {
     const val APP_PACKAGE = "com.backbar.crystal"
     const val SYSTEMUI_PACKAGE = "com.android.systemui"
     const val BIXBY = "com.samsung.android.bixby.agent"
-    private const val HOME = "com.sec.android.app.launcher"
+    // Home effects belong only to the main launcher process.
+    fun mainHome(pkg: String, process: String?): Boolean =
+        pkg == "com.sec.android.app.launcher" && process == pkg
 
-    // A previous LSPosed selection can survive a change in scope.list.
-    // Reject the package and its processes before generic app hooks run.
-    fun isHomeHost(pkg: String, process: String?): Boolean =
-        pkg == HOME || process == HOME || process?.startsWith("$HOME:") == true
-
-    val APP_SCOPES = listOf(BIXBY, "com.android.settings", "com.samsung.android.lool", "com.android.settings.intelligence", "com.google.android.packageinstaller", "com.android.packageinstaller")
+    val APP_SCOPES = listOf(BIXBY, "com.android.settings", "com.samsung.android.lool", "com.android.settings.intelligence", "com.sec.android.app.launcher", "com.google.android.packageinstaller", "com.android.packageinstaller")
     fun restartCommand(scope: Collection<String>): String {
         val targets = APP_SCOPES.filter { it in scope }
         val restart = "killall $SYSTEMUI_PACKAGE"

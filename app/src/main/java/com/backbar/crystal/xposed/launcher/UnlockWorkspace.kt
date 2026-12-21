@@ -1,6 +1,9 @@
 package com.backbar.crystal.xposed.launcher
 
-import android.graphics.Matrix
+import android.view.animation.Animation
+import android.view.animation.AnimationUtils
+import android.view.animation.LinearInterpolator
+import android.view.animation.Transformation
 import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
@@ -10,19 +13,11 @@ import java.util.Locale
 /** Only the current page. Stop at a tile, never animate a widget's internal views. */
 internal class UnlockWorkspace(private val root: View, private val cell: Class<*>?) {
     private class Tile(val view: View, val kind: Kind, val x: Float, val y: Float) {
-        var changed = false
-        val original = view.animationMatrix?.let { Matrix(it) }
+        var motion: Animation? = null
         lateinit var pose: UnlockFlight.Pose
     }
 
-    private class Clip(val group: ViewGroup) {
-        val children = group.clipChildren
-        val padding = group.clipToPadding
-    }
-
     private val tiles = ArrayList<Tile>()
-    private val clips = LinkedHashMap<ViewGroup, Clip>()
-    private val matrix = Matrix()
     private val area = Rect()
     private val base = IntArray(2)
     private val xy = IntArray(2)
@@ -44,14 +39,7 @@ internal class UnlockWorkspace(private val root: View, private val cell: Class<*
         for (tile in tiles) {
             val row = if (tile.kind == Kind.ICON)
                 rows.indexOfFirst { kotlin.math.abs(it - tile.y) <= tolerance } else 0
-            val v = tile.view
             tile.pose = UnlockFlight.Pose(tile.kind, tile.x, tile.y, row.coerceAtLeast(0), rows.size)
-            // Hotseat and grid parents normally clip icons at the row edge.
-            var parent = v.parent as? ViewGroup
-            while (parent != null && parent !== root && !clips.containsKey(parent)) {
-                clips[parent] = Clip(parent)
-                parent = parent.parent as? ViewGroup
-            }
         }
         return true
     }
@@ -122,48 +110,45 @@ internal class UnlockWorkspace(private val root: View, private val cell: Class<*
     }
 
     private fun add(v: View, kind: Kind) {
-        if (!v.getGlobalVisibleRect(area)) return
+        if (v.animation != null || v.animationMatrix != null || !v.getGlobalVisibleRect(area)) return
         v.getLocationOnScreen(xy)
         val x = (xy[0] - base[0] + v.width * .5f) / width
         val y = (xy[1] - base[1] + v.height * .5f) / height
         if (x in 0f..1f && y in 0f..1f) tiles += Tile(v, kind, x, y)
     }
 
-    fun start() {
-        for (clip in clips.values) {
-            if (clip.children) clip.group.clipChildren = false
-            if (clip.padding) clip.group.clipToPadding = false
-        }
-        frame(0f)
-    }
-
-    fun frame(fraction: Float) {
-        check(root.width.toFloat() == width && root.height.toFloat() == height)
-        for (i in tiles.indices) {
-            val tile = tiles[i]
-            val v = tile.view
-            if (!v.isAttachedToWindow) continue
+    // Android composes this temporary transform at draw time. Never mutate
+    // launcher alpha, animationMatrix, clipping, icon visibility or layout.
+    fun start(durationMs: Long) {
+        val epoch = AnimationUtils.currentAnimationTimeMillis()
+        for (tile in tiles) {
+            val view = tile.view
+            if (!view.isAttachedToWindow || view.animation != null || view.animationMatrix != null) continue
+            val w = view.width.toFloat()
+            val h = view.height.toFloat()
             val pose = tile.pose
-            pose.sample(fraction)
-            matrix.setScale(pose.scale, pose.scale, v.width * .5f, v.height * .5f)
-            matrix.postTranslate(pose.dx * width, pose.dy * height)
-            tile.original?.let { matrix.preConcat(it) }
-            // The launcher owns visibility, including during interruption.
-            // Never replace a live tile with a copy or save a transient alpha.
-            tile.changed = true
-            v.setAnimationMatrix(matrix)
+            val motion = object : Animation() {
+                override fun applyTransformation(t: Float, out: Transformation) {
+                    pose.sample(t)
+                    out.matrix.setScale(pose.visibleScale(),pose.visibleScale(),w*.5f,h*.5f)
+                    out.matrix.postTranslate(pose.travelX(width,w),pose.travelY(height,h))
+                }
+            }.apply {
+                duration = durationMs
+                fillAfter = false
+                interpolator = LinearInterpolator()
+            }
+            tile.motion = motion
+            view.startAnimation(motion)
+            motion.startTime = epoch
         }
     }
 
     fun restore() {
         for (tile in tiles) {
-            if (tile.changed) runCatching { tile.view.setAnimationMatrix(tile.original) }
-        }
-        for (clip in clips.values) {
-            runCatching {
-                clip.group.clipChildren = clip.children
-                clip.group.clipToPadding = clip.padding
-            }
+            val own = tile.motion ?: continue
+            tile.motion = null
+            runCatching { if (tile.view.animation === own) tile.view.clearAnimation() }
         }
     }
 }

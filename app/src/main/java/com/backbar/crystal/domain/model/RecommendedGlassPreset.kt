@@ -7,14 +7,13 @@ import com.backbar.crystal.data.source.PrefKeys
 object RecommendedGlassPreset {
     fun values(): Map<String, Any> = buildMap {
         for (toggle in listOf(GlassToggle.BACK_GESTURE, GlassToggle.SWITCHES,
-            GlassToggle.SWITCH_SINGLE_TAP, GlassToggle.SEARCH_BARS,
+            GlassToggle.SWITCH_SINGLE_TAP, GlassToggle.SEARCH_BARS, GlassToggle.LAUNCHER_POPUP,
             GlassToggle.INSTALLER_DIALOGS)) {
             put(GlassPrefMapper.key(toggle),true)
         }
         // Never reactivate experimental PIN, retired notification glass,
         // or the legacy bouncer effect through the public beta preset.
-        for (toggle in listOf(GlassToggle.FLUID_UNLOCK, GlassToggle.LAUNCHER_POPUP,
-            GlassToggle.CRYSTAL_PIN_SURFACES, GlassToggle.BOUNCER,
+        for (toggle in listOf(GlassToggle.CRYSTAL_PIN_SURFACES, GlassToggle.BOUNCER,
             GlassToggle.NOTIFICATIONS, GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, GlassToggle.SHADE_BACKGROUND)) {
             put(GlassPrefMapper.key(toggle),false)
         }

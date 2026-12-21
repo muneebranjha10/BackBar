@@ -94,6 +94,12 @@ internal object UnlockFlight {
 
         private fun landing(w: Float) = smooth((w - points[2]) / widthRange)
 
+        // Keep the live tile inside its native clipping region even if
+        // rendering stalls before the next animation frame.
+        fun visibleScale() = scale.coerceIn(.68f,1.12f)
+        fun travelX(screen: Float, tile: Float) = (dx*screen).coerceIn(-tile*.22f,tile*.22f)
+        fun travelY(screen: Float, tile: Float) = (dy*screen).coerceIn(-tile*.28f,tile*.28f)
+
         fun sample(fraction: Float) {
             val u = fraction.coerceIn(0f, 1f)
             if (kind == Kind.INDICATOR) {

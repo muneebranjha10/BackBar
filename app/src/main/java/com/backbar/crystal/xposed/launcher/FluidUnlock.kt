@@ -35,7 +35,8 @@ internal object FluidUnlock {
     private val hooked = ConcurrentHashMap.newKeySet<Method>()
     private val items = ArrayList<Item>()
     private var animator: ValueAnimator? = null
-    private var workspace: WeakReference<UnlockWorkspace>? = null
+    private var workspace: UnlockWorkspace? = null
+    private val timeout = Runnable { if (workspace != null) finish() }
     private var lastStart = 0L
     private var runningRoot: WeakReference<View>? = null
     private val matrix = Matrix()
@@ -123,7 +124,7 @@ internal object FluidUnlock {
             HookEnv.log("$TAG: no visible home tiles, keeping stock animation")
             return
         }
-        workspace = WeakReference(grid)
+        workspace = grid
         runningRoot = WeakReference(root)
         root.addOnAttachStateChangeListener(detachListener)
         lastStart = now
@@ -245,16 +246,26 @@ internal object FluidUnlock {
         }
         animator = a
         try {
-            if (grid != null) grid.start() else frame(start)
+            if (grid == null) frame(start)
+            else main.postDelayed(timeout, delay + duration + 350L)
+            a.addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationStart(animation: Animator) {
+                    if (animator !== a || grid == null) return
+                    if (!root.isShown || !root.hasWindowFocus() || !enabled() ||
+                        runCatching { grid.start(duration) }.isFailure) finish()
+                }
+                override fun onAnimationCancel(animation: Animator) {
+                    if (animator === a) finish()
+                }
+            })
             a.addUpdateListener {
                 if (animator !== a) return@addUpdateListener
-                if (!sessionEnabled() || !root.isAttachedToWindow || (coverReveal && !root.hasWindowFocus())) {
+                if (!sessionEnabled() || !root.isAttachedToWindow || !root.hasWindowFocus() || !root.isShown) {
                     finish()
                     return@addUpdateListener
                 }
                 val ok = Guard.run("$TAG.frame", false) {
-                    if (grid != null) grid.frame(it.animatedFraction)
-                    else frame((it.animatedValue as Float).toLong())
+                    if (grid == null) frame((it.animatedValue as Float).toLong())
                     true
                 }
                 if (!ok) finish()
@@ -338,18 +349,17 @@ internal object FluidUnlock {
     }
 
     private fun finish() {
-        // Keep the session alive locally until restoring tile transforms. The
-        // update listener owns the grid strongly only while it is running.
-        val grid = workspace?.get()
+        main.removeCallbacks(timeout)
+        val grid = workspace
+        workspace = null
         val a = animator
         animator = null
         a?.removeAllUpdateListeners()
         a?.removeAllListeners()
-        a?.cancel()
+        runCatching { a?.cancel() }
         runningRoot?.get()?.removeOnAttachStateChangeListener(detachListener)
         runningRoot = null
         grid?.restore()
-        workspace = null
         for (item in items) {
             val view = item.view.get() ?: continue
             runCatching {

@@ -108,4 +108,19 @@ class UnlockFlightTest {
             }
         }
     }
+
+    @Test fun interruptedFramesStayVisibleAndSettleAtIdentity() {
+        for (kind in Kind.values()) for (col in 0..3) for (row in 0..4) {
+            val tile = Pose(kind,(col+.5f)/4,.85f-row*.15f,row,5)
+            for (step in 0..120) {
+                tile.sample(step/120f)
+                assertTrue(tile.visibleScale() in .68f..1.12f)
+                assertTrue(tile.travelX(1080f,200f) in -44f..44f)
+                assertTrue(tile.travelY(2340f,250f) in -70f..70f)
+            }
+            assertEquals(1f,tile.visibleScale(),0f)
+            assertEquals(0f,tile.travelX(1080f,200f),0f)
+            assertEquals(0f,tile.travelY(2340f,250f),0f)
+        }
+    }
 }
