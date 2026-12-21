@@ -44,11 +44,11 @@ import com.backbar.crystal.ui.components.LocalBackdrop
 import com.backbar.crystal.ui.components.PageScaffold
 import com.backbar.crystal.ui.components.liquid.LiquidSlider
 import com.backbar.crystal.ui.theme.GlassLayerTheme
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.highlight.Highlight
+import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.drawBackdrop
+import io.github.neoruaa.glasmio.glass.render.effects.lens
+import io.github.neoruaa.glasmio.glass.render.highlight.Highlight
 import com.kyant.shapes.Capsule
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -66,7 +66,7 @@ class GlassAppearanceActivity : ComponentActivity() {
                 val value = draft.roundToInt().coerceIn(0,100).toFloat()
                 lifecycleScope.launch { container.setLevel(GlassLevel.GLOBAL_GLASS_TINT,value) }
             }
-            GlassLayerTheme(dark = true) {
+            GlassLayerTheme(dark = true, glassTint = GlobalGlassTint.fraction(draft)) {
                 PageScaffold("Liquid Glass", onBack = { finish() }) {
                     item(key = "scene") {
                         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp)) {

@@ -15,8 +15,9 @@ fun MeshBackground(modifier: Modifier = Modifier) {
     val palette = LocalPalette.current
     val colors = palette.mesh
     val strength = if (palette.isDark) DARK_STRENGTH else LIGHT_STRENGTH
-    val shader = remember { RuntimeShader(GLOW_SHADER) }
+    val shader = remember { runCatching { RuntimeShader(GLOW_SHADER) }.getOrNull() }
     Canvas(modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+        if (shader == null || size.minDimension <= 0f) { drawRect(colors.first()); return@Canvas }
         shader.setFloatUniform("size", size.width, size.height)
         shader.setFloatUniform("strength", strength)
         colors.forEachIndexed { index, color ->
@@ -26,7 +27,7 @@ fun MeshBackground(modifier: Modifier = Modifier) {
     }
 }
 
-private const val DARK_STRENGTH = 0f
+private const val DARK_STRENGTH = 0.68f
 private const val LIGHT_STRENGTH = 0.9f
 
 private const val GLOW_SHADER = """

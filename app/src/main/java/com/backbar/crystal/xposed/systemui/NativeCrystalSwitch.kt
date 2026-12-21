@@ -703,11 +703,11 @@ object NativeCrystalSwitch {
         val base = if (Color.alpha(resolved) > 0) ColorUtils.setAlphaComponent(resolved, 255)
             else if (night) Color.BLACK else Color.WHITE
         val track = runCatching {
-            val palette = if (discover || night) DarkPalette else LightPalette
+            val palette = if (night) DarkPalette else LightPalette
             lerp(palette.toggleTrack, androidx.compose.ui.graphics.Color(if (green) ToggleSpec.GREEN_ON else ToggleSpec.BLUE_ON), fraction).toArgb()
         }.getOrElse {
             // Host Compose libraries may differ; use the same endpoint colors.
-            ColorUtils.blendARGB(if (discover || night) 0x5C787880 else 0x33787878,
+            ColorUtils.blendARGB(if (night) 0xFF59595E.toInt() else 0xFFC5C5C7.toInt(),
                 if (green) ToggleSpec.GREEN_ON else ToggleSpec.BLUE_ON, fraction)
         }
         val tintedTrack = ColorUtils.setAlphaComponent(track,

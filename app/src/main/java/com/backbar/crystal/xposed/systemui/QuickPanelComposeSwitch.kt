@@ -257,7 +257,7 @@ internal object QuickPanelComposeSwitch {
             val sample=motion.sample()
             val f=if(animate)sample.value.coerceIn(0f,1f) else if(checked)1f else 0f
             val tint=NativeCrystalSwitch.glassTintAmount()
-            val color=ColorUtils.blendARGB(0x5C787880,
+            val color=ColorUtils.blendARGB(0xFF59595E.toInt(),
                 if(NativeCrystalSwitch.greenSwitches())ToggleSpec.GREEN_ON else ToggleSpec.BLUE_ON,f)
             val track=ColorUtils.setAlphaComponent(color,
                 (255f*GlobalGlassTint.opacity(Color.alpha(color)/255f,tint)).roundToInt().coerceIn(0,255))

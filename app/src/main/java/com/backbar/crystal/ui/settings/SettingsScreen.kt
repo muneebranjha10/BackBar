@@ -358,7 +358,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             }
         }
         item(key = "switch_single_tap") {
-            RootedMenuRow("Single-tap activation", "Tap once to toggle; dragging still works",
+            RootedMenuRow("Single-tap activation", "Extra tap handling for native Samsung switches",
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SWITCH_SINGLE_TAP),
                 onToggle = { viewModel.onToggle(GlassToggle.SWITCH_SINGLE_TAP, it) })
         }

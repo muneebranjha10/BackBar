@@ -11,7 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.semantics.Role
@@ -19,11 +18,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceAtMost
 import androidx.compose.ui.util.lerp
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
+import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.glass.navigationGlassBackground
+import io.github.neoruaa.glasmio.glass.rememberNavigationInnerShadows
+import io.github.neoruaa.glasmio.glass.NavigationGlassMaterial
+import io.github.neoruaa.glasmio.core.LocalGlassAppearance
+import io.github.neoruaa.glasmio.core.LocalGlassColors
 import com.kyant.shapes.Capsule
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -48,15 +48,20 @@ fun LiquidButton(
 
     Row(
         modifier
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { Capsule() },
-                effects = {
-                    vibrancy()
-                    blur(LENS_BLUR.toPx())
-                    lens(12f.dp.toPx(), 24f.dp.toPx())
+            .navigationGlassBackground(
+                backdrop = backdrop, shape = { Capsule() },
+                containerColor = LocalGlassColors.current.container,
+                navigationMaterial = true, isDark = LocalGlassColors.current.isDark,
+                appearance = LocalGlassAppearance.current,
+                innerShadows = rememberNavigationInnerShadows(LocalGlassAppearance.current.usesRefraction),
+                material = NavigationGlassMaterial.RegularSmall,
+                materialTint = when {
+                    tint.isSpecified -> tint.copy(alpha = tint.alpha * if (enabled) 1f else DISABLED_TINT)
+                    surfaceColor.isSpecified -> surfaceColor
+                    else -> null
                 },
                 layerBlock = {
+                    if (size.minDimension <= 0f) return@navigationGlassBackground
                     val width = size.width
                     val heightPx = size.height
                     val progress = highlight.pressProgress
@@ -72,14 +77,6 @@ fun LiquidButton(
                     scaleY = scale + maxDragScale * abs(sin(angle) * offset.y / size.maxDimension) *
                             (heightPx / width).fastCoerceAtMost(1f)
                 },
-                onDrawSurface = {
-                    if (tint.isSpecified) {
-                        val strength = tint.alpha * if (enabled) 1f else DISABLED_TINT
-                        drawRect(tint.copy(alpha = HUE_ALPHA * strength), blendMode = BlendMode.Hue)
-                        drawRect(tint.copy(alpha = FILL_ALPHA * strength))
-                    }
-                    if (surfaceColor.isSpecified) drawRect(surfaceColor)
-                }
             )
             .clickable(interactionSource = null, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .then(highlight.modifier)
@@ -92,7 +89,4 @@ fun LiquidButton(
     )
 }
 
-private const val HUE_ALPHA = 0.6f
-private val LENS_BLUR = 2.dp
-private const val FILL_ALPHA = 0.45f
 private const val DISABLED_TINT = 0.35f

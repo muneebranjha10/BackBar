@@ -11,7 +11,7 @@ val LightPalette = Palette(
     container = Color.White.copy(alpha = 0.5f),
     hairline = Color(0x1F000000),
     accent = Color(0xFF0088FF),
-    toggleTrack = Color(0xFF787878).copy(alpha = 0.2f),
+    toggleTrack = Color(0xFFC5C5C7),
     toggleOn = Color(0xFF34C759),
     mesh = listOf(Color(0xFFF5F6F8), Color(0xFFCFE8EC), Color(0xFFD6E2F3), Color(0xFFD2EEE0))
 )
@@ -25,7 +25,7 @@ val DarkPalette = Palette(
     container = Color(0xFFB9D9FF).copy(alpha = 0.065f),
     hairline = Color(0x1FFFFFFF),
     accent = Color(0xFFB5C8E8),
-    toggleTrack = Color(0xFF787880).copy(alpha = 0.36f),
+    toggleTrack = Color(0xFF59595E),
     toggleOn = Color(0xFF8397B8),
-    mesh = listOf(Color.Black, Color.Black, Color.Black, Color.Black)
+    mesh = listOf(Color(0xFF040609), Color(0xFF264D73), Color(0xFF342B58), Color(0xFF125157))
 )

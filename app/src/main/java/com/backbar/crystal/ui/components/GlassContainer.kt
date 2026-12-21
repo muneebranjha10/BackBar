@@ -22,8 +22,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
+
+internal val LocalControlsEnabled = androidx.compose.runtime.compositionLocalOf { true }
 
 @Composable
 fun GlassContainer(
@@ -51,7 +53,8 @@ fun GlassContainer(
                 .fillMaxWidth()
                 .then(if (enabled) Modifier else Modifier.semantics { disabled() })
         ) {
-            CompositionLocalProvider(LocalBackdrop provides (if (exportForControls) surface else parent)) {
+            CompositionLocalProvider(LocalControlsEnabled provides (enabled && LocalControlsEnabled.current),
+                LocalBackdrop provides (if (exportForControls) surface else parent)) {
                 content()
             }
         }

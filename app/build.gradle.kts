@@ -18,8 +18,8 @@ android {
         applicationId = "com.backbar.crystal"
         minSdk = 36
         targetSdk = 37
-        versionCode = 119
-        versionName = "2.9.0-pin.48"
+        versionCode = 120
+        versionName = "2.9.0-pin.49"
         // Disable the Home notification service and both hosts together.
         // A restored preference must not reactivate the unfinished slide.
         val homeSlideAvailable = false
@@ -131,7 +131,7 @@ dependencies {
     implementation(libs.androidx.navigation3.ui)
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)
     implementation(libs.kotlinx.serialization.core)
-    implementation(libs.kyant.backdrop)
+    implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.7")
     implementation(libs.kyant.shapes)
     implementation(libs.libxposed.service)
     compileOnly(libs.libxposed.api)

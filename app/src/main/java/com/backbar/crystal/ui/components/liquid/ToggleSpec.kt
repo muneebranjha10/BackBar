@@ -3,13 +3,13 @@ package com.backbar.crystal.ui.components.liquid
 /** Shared exact dimensions and optics for the Compose toggle and native adapter. */
 internal object ToggleSpec {
     const val BLUE_ON = -8153160
-    const val GREEN_ON = -13318311
-    const val TRACK_W = 64f
+    const val GREEN_ON = 0xFF30D158.toInt()
+    const val TRACK_W = 63f
     const val TRACK_H = 28f
-    const val THUMB_W = 40f
+    const val THUMB_W = 37f
     const val THUMB_H = 24f
-    const val TRAVEL = 20f
     const val PADDING = 2f
+    const val TRAVEL = TRACK_W - THUMB_W - 2f * PADDING
     const val PRESS_SCALE = 1.5f
     const val LENS_HEIGHT = 5f
     const val LENS_AMOUNT = 10f
