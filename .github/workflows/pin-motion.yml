@@ -346,8 +346,8 @@ jobs:
           fi
       - name: Install compile SDK for Glasmio 0.1.7
         uses: android-actions/setup-android@v3
-      - name: Install Android 37.1 and build tools
-        run: sdkmanager "platforms;android-37.1" "build-tools;36.0.0"
+        with:
+          packages: 'platform-tools platforms;android-37.1 build-tools;36.0.0'
       - name: Run regression tests, Android lint and the test build
         id: gradle-checks
         run: bash gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleBeta --continue --stacktrace
