@@ -14,6 +14,14 @@ class GlasmioGeometryTest {
         assertEquals(1.5f, ToggleSpec.PRESS_SCALE, 0f)
     }
 
+    @Test fun switchColorsFollowHostAppearance() {
+        assertEquals(0xFF59595E.toInt(), ToggleSpec.trackOff(true))
+        assertEquals(0xFFC5C5C7.toInt(), ToggleSpec.trackOff(false))
+        assertEquals(0xFF30D158.toInt(), ToggleSpec.trackOn(true, true))
+        assertEquals(0xFF34C759.toInt(), ToggleSpec.trackOn(false, true))
+        assertEquals(ToggleSpec.BLUE_ON, ToggleSpec.trackOn(false, false))
+    }
+
     @Test fun mirroredThumbKeepsEqualEndInsets() {
         for (scale in listOf(.5f, 1f, 1.5f, 2.625f, 3f, 4f)) {
             for (step in 0..100) {

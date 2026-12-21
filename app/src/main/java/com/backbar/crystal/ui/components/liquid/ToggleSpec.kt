@@ -4,6 +4,12 @@ package com.backbar.crystal.ui.components.liquid
 internal object ToggleSpec {
     const val BLUE_ON = -8153160
     const val GREEN_ON = 0xFF30D158.toInt()
+    fun trackOff(dark: Boolean) = if (dark) 0xFF59595E.toInt() else 0xFFC5C5C7.toInt()
+    fun trackOn(dark: Boolean, green: Boolean) = when {
+        !green -> BLUE_ON
+        dark -> GREEN_ON
+        else -> 0xFF34C759.toInt()
+    }
     const val TRACK_W = 63f
     const val TRACK_H = 28f
     const val THUMB_W = 37f

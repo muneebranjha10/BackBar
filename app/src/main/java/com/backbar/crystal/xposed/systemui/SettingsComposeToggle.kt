@@ -186,10 +186,9 @@ internal object SettingsComposeToggle {
             e.compose.setContent {
                 val dark = AndroidColor.luminance(e.backdropColor.value) < .35f
                 val palette = if (dark) DarkPalette else com.backbar.crystal.ui.theme.LightPalette
-                val green = if (dark) ToggleSpec.GREEN_ON else 0xFF34C759.toInt()
                 val backdrop = rememberCanvasBackdrop(Color(e.backdropColor.value))
                 CompositionLocalProvider(
-                    LocalPalette provides palette.copy(toggleOn = Color(if (e.green.value) green else ToggleSpec.BLUE_ON)),
+                    LocalPalette provides palette.copy(toggleOn = Color(ToggleSpec.trackOn(dark, e.green.value))),
                     io.github.neoruaa.glasmio.core.LocalGlassColors provides io.github.neoruaa.glasmio.core.defaultGlassColors(dark),
                     io.github.neoruaa.glasmio.core.LocalGlassAppearance provides
                         io.github.neoruaa.glasmio.core.GlassAppearance(glassDiffusion = e.glassTint.value),
