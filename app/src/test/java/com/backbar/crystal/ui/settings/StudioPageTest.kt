@@ -8,7 +8,7 @@ class StudioPageTest {
     @Test fun everyEffectHasOneDestination() {
         val expected = setOf(IOS_NAV_BAR, FACE_UNLOCK_MOTION, PIN_KEY_MOTION, FLUID_UNLOCK,
             IOS_LOCKSCREEN_GESTURES, STACK_NOTIFICATIONS,
-            PHONE_TABS, CLOCK_TABS, VOICEMAIL_TAB, BACK_GESTURE, SWITCHES, SEARCH_BARS, CHARGING_RIPPLE, BIXBY_GLASS, ASSISTANT_LIGHT,
+            PHONE_TABS, CLOCK_TABS, BACK_GESTURE, SWITCHES, SEARCH_BARS, CHARGING_RIPPLE, BIXBY_GLASS, ASSISTANT_LIGHT,
             LAUNCHER_POPUP, INSTALLER_DIALOGS)
         assertTrue(STACK_NOTIFICATIONS in EffectGroup.LOCK.effects)
         val mapped = EffectGroup.entries.flatMap { it.effects.asList() }

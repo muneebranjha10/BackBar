@@ -62,7 +62,6 @@ object PrefKeys {
     const val PIN_DESIGN = "liquid_pin_design"
     const val PHONE_TABS = "phone_glasmio_tabs"
     const val CLOCK_TABS = "clock_glasmio_tabs"
-    const val VOICEMAIL_TAB = "phone_voicemail_slot"
     const val PIN_KEY_MOTION = "pin_key_motion"
     const val CRYSTAL_PIN_SURFACES = "crystal_pin_surfaces"
     const val CRYSTAL_LOCKSCREEN_CARDS = "crystal_lockscreen_cards"

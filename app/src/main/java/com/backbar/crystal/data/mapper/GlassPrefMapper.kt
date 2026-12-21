@@ -30,7 +30,6 @@ object GlassPrefMapper {
         GlassToggle.SEARCH_BARS -> PrefKeys.SEARCH_BARS
         GlassToggle.PHONE_TABS -> PrefKeys.PHONE_TABS
         GlassToggle.CLOCK_TABS -> PrefKeys.CLOCK_TABS
-        GlassToggle.VOICEMAIL_TAB -> PrefKeys.VOICEMAIL_TAB
         GlassToggle.PIN_KEY_MOTION -> PrefKeys.PIN_KEY_MOTION
         GlassToggle.CRYSTAL_PIN_SURFACES -> PrefKeys.CRYSTAL_PIN_SURFACES
         GlassToggle.CRYSTAL_LOCKSCREEN_CARDS -> PrefKeys.CRYSTAL_LOCKSCREEN_CARDS
@@ -69,7 +68,7 @@ object GlassPrefMapper {
         GlassToggle.SETTINGS_PHOTO -> false
         GlassToggle.BIXBY_GLASS -> false
         GlassToggle.ASSISTANT_LIGHT -> false
-        GlassToggle.PHONE_TABS, GlassToggle.CLOCK_TABS, GlassToggle.VOICEMAIL_TAB, GlassToggle.PIN_KEY_MOTION -> false
+        GlassToggle.PHONE_TABS, GlassToggle.CLOCK_TABS, GlassToggle.PIN_KEY_MOTION -> false
         GlassToggle.CRYSTAL_PIN_SURFACES, GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, GlassToggle.IOS_LOCKSCREEN_GESTURES, GlassToggle.IOS_NAV_BAR, GlassToggle.FLUID_UNLOCK, GlassToggle.FACE_UNLOCK_MOTION, GlassToggle.HOME_COVER_GLASS, GlassToggle.IOS_NOTIFICATION_CENTER, GlassToggle.STACK_NOTIFICATIONS -> false
         GlassToggle.SEARCH_BARS, GlassToggle.SWITCH_COLOR_GREEN, GlassToggle.SWITCHES, GlassToggle.LAUNCHER_POPUP, GlassToggle.NOTIFICATIONS,
         GlassToggle.SHADE_BACKGROUND, GlassToggle.INSTALLER_DIALOGS -> false

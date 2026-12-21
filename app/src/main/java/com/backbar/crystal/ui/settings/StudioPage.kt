@@ -11,7 +11,7 @@ internal enum class EffectGroup(val label: String, val title: String, val descri
     LOCK("Lock", "Lock screen", "PIN, gestures and notification stack",
         IOS_NAV_BAR, FACE_UNLOCK_MOTION, PIN_KEY_MOTION, FLUID_UNLOCK, IOS_LOCKSCREEN_GESTURES, STACK_NOTIFICATIONS),
     SYSTEM("System", "System effects", "Switches, apps and assistant",
-        PHONE_TABS, CLOCK_TABS, VOICEMAIL_TAB, BACK_GESTURE, SWITCHES, SEARCH_BARS, CHARGING_RIPPLE, BIXBY_GLASS, ASSISTANT_LIGHT, LAUNCHER_POPUP, INSTALLER_DIALOGS)
+        PHONE_TABS, CLOCK_TABS, BACK_GESTURE, SWITCHES, SEARCH_BARS, CHARGING_RIPPLE, BIXBY_GLASS, ASSISTANT_LIGHT, LAUNCHER_POPUP, INSTALLER_DIALOGS)
 }
 
 internal data class StudioPage(val tab: StudioTab, val group: EffectGroup) {
