@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 app=io.github.muneebranjha10.orbitunlock
-apk=dist/OrbitUnlock-1.0.0-test.3.apk
+apk=dist/OrbitUnlock-1.0.0-test.4.apk
 adb install -r -t "$apk"
 adb install -r -t app/build/outputs/apk/androidTest/debug/*.apk
 adb shell wm size 900x1920

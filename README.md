@@ -2,6 +2,10 @@
 
 Standalone Android app and LSPosed module for Samsung One UI Home. The in-app demo works without LSPosed. The live animation runs in the launcher only. It never authenticates the user, dismisses the keyguard, changes the wallpaper or supplies its own lock screen.
 
+## Test 4
+
+Choose Quick (450 ms), Classic (650 ms) or Cinema (900 ms), or use the slider. Switch off Motion trails to skip the two extra icon passes. Replay starts immediately. The launcher waits for the vendor delay before capturing icons and retries briefly when Home is still loading after unlock. Screen off cancels pending work.
+
 ## Test 3
 
 The launcher uses page-relative layout coordinates while the workspace zooms, checks the current page and reconciles the landing position with the live cell before restoring it. Dense pages use staggered tracks. A two-icon dock and a bottom search bar have separate timing. The independent Android test adds three pages, six rows and a changing parent scale. It also checks restoration when a page scroll interrupts the effect.

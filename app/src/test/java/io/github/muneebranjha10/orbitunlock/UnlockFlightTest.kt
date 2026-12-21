@@ -142,4 +142,30 @@ class UnlockFlightTest {
             assertTrue(bar.dy in 0f..0.02f && bar.dx==0f)
         }
     }
+
+    @Test fun wakeRetriesExpireAndCanBeCancelled() {
+        val window = WakeWindow()
+        assertFalse(window.active(0))
+        window.open(1000)
+        assertTrue(window.active(1200))
+        assertFalse(window.active(1440))
+        window.open(1500)
+        window.clear()
+        assertFalse(window.active(1501))
+    }
+
+    @Test fun disablingTrailsPreservesThePathAndCaption() {
+        val pose = Pose(Kind.ICON, .4f, .7f, 0, 4)
+        var exposed = false
+        for (frame in 0..160) {
+            val t = frame / 160f
+            pose.sample(t)
+            exposed = exposed || pose.exposure > 0f
+            val original = listOf(pose.dx, pose.dy, pose.scale, pose.alpha, pose.labelAlpha)
+            pose.sample(t, false)
+            assertEquals(0f, pose.exposure, 0f)
+            assertEquals(original, listOf(pose.dx, pose.dy, pose.scale, pose.alpha, pose.labelAlpha))
+        }
+        assertTrue(exposed)
+    }
 }

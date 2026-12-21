@@ -36,23 +36,34 @@ class OrbitModule : XposedModule() {
     private var lastStart = -5000L
     private var foreground = WeakReference<Activity>(null)
     private var registered = false
-    private var pendingWake = false
+    private val wake = WakeWindow()
+    private val retry = object : Runnable {
+        override fun run() {
+            if (!wake.active(SystemClock.uptimeMillis())) return
+            runCatching { tryHome() }
+            if (wake.active(SystemClock.uptimeMillis())) ui.postDelayed(this, 55L)
+        }
+    }
+
+    private fun clearWake() {
+        wake.clear()
+        ui.removeCallbacks(retry)
+    }
     private var focusRoot = WeakReference<View>(null)
     private val focusListener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { focused ->
-        if (focused && pendingWake) runCatching { tryHome() }
+        if (focused && wake.active(SystemClock.uptimeMillis())) runCatching { tryHome() }
     }
 
     private fun tryHome() {
         val activity = foreground.get() ?: return
         val root = activity.window.decorView
-        if (!pendingWake || activity.isFinishing || activity.isDestroyed ||
+        if (!wake.active(SystemClock.uptimeMillis()) || activity.isFinishing || activity.isDestroyed ||
             !root.isShown || !root.hasWindowFocus() ||
             activity.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false) return
-        pendingWake = false
         begin(root, 0)
     }
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        ui.post { if (!enabled()) finish() }
+        ui.post { if (!enabled()) { clearWake(); finish() } }
     }
 
     override fun onModuleLoaded(param: ModuleLoadedParam) { process = param.processName }
@@ -129,15 +140,13 @@ class OrbitModule : XposedModule() {
             if (intent.action == Intent.ACTION_SCREEN_OFF) {
                 finish()
                 lastStart = -5000L
-                pendingWake = foreground.get()?.window?.decorView?.isShown == true
+                clearWake()
                 return
             }
             if (intent.action != Intent.ACTION_USER_PRESENT) return
-            pendingWake = true
-            runCatching { tryHome() }
-            if (pendingWake) {
-                ui.postDelayed({ runCatching { tryHome() }; pendingWake = false }, 110L)
-            }
+            clearWake()
+            wake.open(SystemClock.uptimeMillis())
+            retry.run()
         }
     }
 
@@ -183,15 +192,10 @@ class OrbitModule : XposedModule() {
                 !root.isAttachedToWindow || root.display?.displayId != 0 ||
                 !ValueAnimator.areAnimatorsEnabled()) return
             val ms = prefs?.getInt(OrbitConfig.SPEED, UnlockFlight.DEFAULT_MS) ?: UnlockFlight.DEFAULT_MS
-            val next = Session(root)
+            val next = Session(root, UnlockFlight.duration(ms.toFloat()))
             session = next
-            if (!next.grid.prepare()) {
-                finish()
-                return
-            }
-            pendingWake = false
-            lastStart = now
-            next.start(delay, UnlockFlight.duration(ms.toFloat()))
+            root.addOnAttachStateChangeListener(next)
+            if (delay > 0) ui.postDelayed(next, delay) else next.run()
         }.onFailure {
             finish()
             Log.w("OrbitUnlock", "Skipped an unsupported Home layout", it)
@@ -201,28 +205,44 @@ class OrbitModule : XposedModule() {
     private fun finish() {
         val old = session ?: return
         session = null
+        ui.removeCallbacks(old)
         old.root.removeOnAttachStateChangeListener(old)
         old.animator.removeAllUpdateListeners()
         old.animator.removeAllListeners()
         old.animator.cancel()
-        old.grid.restore()
+        old.grid?.restore()
     }
 
-    private inner class Session(val root: View) : View.OnAttachStateChangeListener {
-        val grid = UnlockWorkspace(root, cell)
+    private inner class Session(val root: View, val ms: Long) : View.OnAttachStateChangeListener, Runnable {
+        var grid: UnlockWorkspace? = null
         val animator = ValueAnimator.ofFloat(0f, 1f)
 
         override fun onViewAttachedToWindow(v: View) = Unit
         override fun onViewDetachedFromWindow(v: View) { if (session === this) finish() }
 
-        fun start(delay: Long, ms: Long) {
-            root.addOnAttachStateChangeListener(this)
-            grid.start()
+        override fun run() {
+            if (session !== this) return
+            runCatching { start() }.onFailure {
+                finish()
+                Log.w("OrbitUnlock", "Skipped an unavailable workspace", it)
+            }
+        }
+
+        private fun start() {
+            // Capture the current page only after the vendor delay has elapsed.
+            if (!enabled() || !root.isAttachedToWindow || !root.isShown ||
+                !ValueAnimator.areAnimatorsEnabled()) return finish()
+            val scene = UnlockWorkspace(root, cell,
+                motionTrails = prefs?.getBoolean(OrbitConfig.TRAILS, true) ?: true)
+            grid = scene
+            if (!scene.prepare()) return finish()
+            scene.start()
+            clearWake()
+            lastStart = SystemClock.uptimeMillis()
             animator.duration = ms
-            animator.startDelay = delay
             animator.interpolator = LinearInterpolator()
             animator.addUpdateListener { animation ->
-                if (session === this) runCatching { grid.frame(animation.animatedFraction) }
+                if (session === this) runCatching { scene.frame(animation.animatedFraction) }
                     .onFailure { finish() }
             }
             animator.addListener(object : android.animation.AnimatorListenerAdapter() {

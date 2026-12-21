@@ -11,6 +11,7 @@ internal object OrbitConfig {
     const val HOME = "com.sec.android.app.launcher"
     const val GROUP = "orbit_motion"
     const val ENABLED = "enabled"
+    const val TRAILS = "motion_trails"
     const val SPEED = "duration_ms"
 }
 
@@ -20,6 +21,7 @@ class OrbitApp : Application(), XposedServiceHelper.OnServiceListener {
     private val local by lazy { getSharedPreferences(OrbitConfig.GROUP, Context.MODE_PRIVATE) }
     var changed: (() -> Unit)? = null
     val enabled get() = local.getBoolean(OrbitConfig.ENABLED, false)
+    val trails get() = local.getBoolean(OrbitConfig.TRAILS, true)
     val speed get() = local.getInt(OrbitConfig.SPEED, UnlockFlight.DEFAULT_MS)
     var status = "Connect LSPosed to apply on unlock"
         private set
@@ -39,8 +41,8 @@ class OrbitApp : Application(), XposedServiceHelper.OnServiceListener {
         ui.post { if (this.service === service) { this.service = null; sync() } }
     }
 
-    fun save(on: Boolean, ms: Int) {
-        local.edit().putBoolean(OrbitConfig.ENABLED, on)
+    fun save(on: Boolean, ms: Int, motionTrails: Boolean = trails) {
+        local.edit().putBoolean(OrbitConfig.TRAILS, motionTrails).putBoolean(OrbitConfig.ENABLED, on)
             .putInt(OrbitConfig.SPEED, ms.coerceIn(UnlockFlight.MIN_MS, UnlockFlight.MAX_MS)).apply()
         sync()
     }
@@ -50,7 +52,8 @@ class OrbitApp : Application(), XposedServiceHelper.OnServiceListener {
         ready = false
         status = if (link == null) "Preview only  ·  LSPosed disconnected" else runCatching {
             link.getRemotePreferences(OrbitConfig.GROUP).edit()
-                .putBoolean(OrbitConfig.ENABLED, enabled).putInt(OrbitConfig.SPEED, speed).apply()
+                .putBoolean(OrbitConfig.ENABLED, enabled).putInt(OrbitConfig.SPEED, speed)
+                .putBoolean(OrbitConfig.TRAILS, trails).apply()
             ready = OrbitConfig.HOME in link.scope
             if (ready) "One UI Home selected" else "Select One UI Home in LSPosed"
         }.getOrElse { "Sync failed  ·  Reopen after enabling LSPosed" }

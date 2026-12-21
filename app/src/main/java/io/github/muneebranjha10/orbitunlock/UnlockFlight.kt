@@ -105,7 +105,7 @@ internal object UnlockFlight {
 
         private fun landing(w: Float) = smooth((w - points[2]) / widthRange)
 
-        fun sample(fraction: Float) {
+        fun sample(fraction: Float, motionTrails: Boolean = true) {
             val raw = fraction.coerceIn(0f, 1f)
             if (kind == Kind.BAR) {
                 val t = smooth((raw-.35f)/.30f)
@@ -136,7 +136,7 @@ internal object UnlockFlight {
                 scale = 1f
             }
             exposure = 0f
-            if (widget || alpha <= 0f || u >= 1f) return
+            if (!motionTrails || widget || alpha <= 0f || u >= 1f) return
             // The visible trailing edge spans about two source frames in
             // the fast part of the drop. Keep the exposed area off captions.
             val previous = (key - .95f).coerceAtLeast(0f)

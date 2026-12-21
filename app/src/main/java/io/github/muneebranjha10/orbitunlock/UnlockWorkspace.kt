@@ -15,7 +15,8 @@ import java.util.Locale
 internal class UnlockWorkspace(
     private val root: View,
     private val cell: Class<*>?,
-    private val includeOffscreen: Boolean = false
+    private val includeOffscreen: Boolean = false,
+    private val motionTrails: Boolean = true
 ) {
     private class Tile(val view: View, val kind: Kind, val x: Float, var y: Float) {
         val alpha = view.transitionAlpha
@@ -263,9 +264,9 @@ internal class UnlockWorkspace(
         for (i in tiles.indices) {
             val tile = tiles[i]
             val v = tile.view
-            if (!v.isAttachedToWindow) continue
+            check(v.isAttachedToWindow && v.rootView === root.rootView)
             val pose = tile.pose
-            pose.sample(fraction)
+            pose.sample(fraction, motionTrails)
             if (tile.sprite != null) {
                 v.transitionAlpha = 0f
                 continue

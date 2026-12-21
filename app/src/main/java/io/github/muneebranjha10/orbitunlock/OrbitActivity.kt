@@ -76,7 +76,7 @@ class OrbitActivity : Activity() {
             setOnClickListener { play(app.speed) }
         }
         val screenHeight = resources.configuration.screenHeightDp
-        stack.addView(preview, -1, dp((screenHeight - 421).coerceIn(260, 488)))
+        stack.addView(preview, -1, dp((screenHeight - 488).coerceIn(260, 488)))
 
         val controls = column().apply {
             background = panel(Color.rgb(20, 29, 49), 24)
@@ -93,7 +93,7 @@ class OrbitActivity : Activity() {
         controls.addView(toggle, -1, -2)
         controls.addView(View(this).apply { setBackgroundColor(0x20FFFFFF) }, -1, dp(1))
         val line = row().apply { setPadding(0, dp(14), 0, 0) }
-        line.addView(text("Animation speed", 16f, bold = true), fill())
+        line.addView(text("Duration", 16f, bold = true), fill())
         readout = text("${app.speed} ms", 17f, accent, true)
         line.addView(readout)
         controls.addView(line)
@@ -109,9 +109,33 @@ class OrbitActivity : Activity() {
             app.save(toggle.isChecked, ms)
             preview.play(ms)
         }
+        controls.addView(slider, -1, dp(48))
+        val presets = row()
+        val chips = listOf("Quick" to 450, "Classic" to 650, "Cinema" to 900).map { (label, ms) ->
+            val chip = text(label, 14f, bold = true).apply {
+                gravity = Gravity.CENTER
+                minHeight = dp(48)
+                contentDescription = "$label, $ms milliseconds"
+                setOnClickListener {
+                    slider.progress = (ms - UnlockFlight.MIN_MS) / UnlockFlight.STEP_MS
+                    setDuration(ms)
+                }
+            }
+            presets.addView(chip, fill().apply { setMargins(dp(2), 0, dp(2), 0) })
+            chip to ms
+        }
+        fun highlight(ms: Int) {
+            chips.forEach { (chip, value) ->
+                chip.isSelected = value == ms
+                chip.background = panel(if (chip.isSelected) accent else Color.rgb(34, 47, 72), 18)
+                chip.setTextColor(if (chip.isSelected) night else Color.WHITE)
+            }
+        }
+        highlight(app.speed)
         slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(view: SeekBar, progress: Int, fromUser: Boolean) {
                 val ms = UnlockFlight.MIN_MS + progress * UnlockFlight.STEP_MS
+                highlight(ms)
                 readout.text = "$ms ms"
                 if (fromUser && !dragging) setDuration(ms)
             }
@@ -121,7 +145,7 @@ class OrbitActivity : Activity() {
                 setDuration(UnlockFlight.MIN_MS + view.progress * UnlockFlight.STEP_MS)
             }
         })
-        controls.addView(slider, -1, dp(48))
+        controls.addView(presets)
         val marks = row()
         marks.addView(text("Faster", 13f, quiet))
         marks.addView(text("Reset  ·  650 ms", 14f, accent, true).apply {
@@ -134,6 +158,17 @@ class OrbitActivity : Activity() {
         }, fill())
         marks.addView(text("Slower", 13f, quiet))
         controls.addView(marks)
+        controls.addView(Switch(this).apply {
+            text = "Motion trails"
+            textSize = 16f
+            minHeight = dp(48)
+            setTextColor(Color.WHITE)
+            isChecked = app.trails
+            setOnCheckedChangeListener { _, on ->
+                app.save(toggle.isChecked, app.speed, on)
+                preview.play(app.speed)
+            }
+        }, -1, -2)
         stack.addView(controls, -1, -2)
         val replay = Button(this).apply {
             text = "Replay preview"
@@ -170,6 +205,7 @@ class OrbitActivity : Activity() {
     }
 
     override fun onPause() {
+        preview.cancelReplay()
         app.changed = null
         super.onPause()
     }

@@ -89,7 +89,7 @@ internal class OrbitPreview(context: Context) : FrameLayout(context) {
     internal fun prepare() {
         stop()
         sky.position=0f
-        val scene=UnlockWorkspace(screen,Grid::class.java,includeOffscreen=true)
+        val scene=UnlockWorkspace(screen,Grid::class.java,includeOffscreen=true, motionTrails=(context.applicationContext as OrbitApp).trails)
         if(scene.prepare()) {
             workspace=scene
             scene.start()
@@ -103,16 +103,17 @@ internal class OrbitPreview(context: Context) : FrameLayout(context) {
         if(!isAttachedToWindow || screen.width<=0) return@Runnable
         runCatching {
             prepare()
-            animator=ValueAnimator.ofFloat(0f,1f).apply {
+            val next=ValueAnimator.ofFloat(0f,1f).apply {
                 duration=UnlockFlight.duration(speed.toFloat())
-                startDelay=350L
+                startDelay=0L
                 interpolator=LinearInterpolator()
                 addUpdateListener { a -> runCatching { seek(a.animatedFraction) }.onFailure { stop() } }
                 addListener(object : android.animation.AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation:android.animation.Animator) { stop() }
                 })
-                start()
             }
+            animator=next
+            next.start()
         }.onFailure { stop() }
     }
     private var speed=UnlockFlight.DEFAULT_MS
@@ -120,6 +121,11 @@ internal class OrbitPreview(context: Context) : FrameLayout(context) {
         speed=ms
         removeCallbacks(launch)
         if(isLaidOut) launch.run() else post(launch)
+    }
+    fun cancelReplay() {
+        removeCallbacks(launch)
+        stop()
+        sky.position=1f
     }
     override fun onDetachedFromWindow() {
         removeCallbacks(launch)

@@ -63,6 +63,17 @@ class Capture : Instrumentation() {
         check(app.speed == 350)
         repeat(13) { advance(KeyEvent.KEYCODE_DPAD_RIGHT) }
         check(app.speed == 1000)
+        for ((label, ms) in listOf("Classic" to 650, "Cinema" to 900, "Quick" to 450)) {
+            val chip = views.filterIsInstance<TextView>().single { it.text.toString() == label }
+            chip.performClick()
+            check(chip.isSelected && app.speed == ms && slider.progress == (ms - 350) / 50)
+        }
+        val trails = views.filterIsInstance<android.widget.Switch>().single { it.text.toString() == "Motion trails" }
+        check(app.trails)
+        trails.performClick()
+        check(!app.trails && !prefs.getBoolean(OrbitConfig.TRAILS, true))
+        trails.performClick()
+        check(app.trails)
         reset.performClick()
         check(slider.progress == 6 && app.speed == 650 && prefs.getInt(OrbitConfig.SPEED,-1) == 650)
         sendStatus(1,Bundle().apply { putString("stream","ORBIT_SPEED 350..1000 step 50 reset 650 OK\n") })
