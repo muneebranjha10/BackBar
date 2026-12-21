@@ -1,7 +1,7 @@
 name: LiquidBar PIN motion test
 on:
   push:
-    branches: [test/liquidbar-pin53, test/liquidbar-pin-motion, fix/siri-pin41, feature/glasmio-017]
+    branches: [test/liquidbar-pin54, test/liquidbar-pin-motion, fix/siri-pin41, feature/glasmio-017]
     paths:
       - '.github/workflows/pin-motion.yml'
       - 'app/**'
@@ -366,7 +366,7 @@ jobs:
               print('Gradle did not reach the tests. See the build step for the failure.')
               raise SystemExit(0)
           assert any('PinKeyFramesTest' in s.get('name','') and int(s.get('tests','0')) >= 10 for s in suites), 'PIN regression XML missing'
-          for expected in ('UnlockFlightTest', 'SwipeVisualPolicyTest', 'BannerMotionTest', 'PinBetaFeaturesTest', 'PinKeyFramesTest', 'PinMeasureRetryTest', 'IosPinTest', 'PinReferenceTest', 'PinLayoutSpecTest', 'PinVisibilityTest', 'StackPlacementTest', 'CrystalStackTest', 'StackContinuityTest', 'SettingsPhotoTest', 'PhotoSectionTest', 'WindowPhotoLayoutTest', 'DashboardPhotoMarginsTest', 'ThermalWatchFallbackTest', 'EclipseMotionTest', 'AssistantMotionTest', 'BixbyMotionTest', 'GlassTimingTest', 'WallpaperPolicyTest', 'GlassRecoveryTest', 'StackPullTest', 'StackSwipeTest', 'NotificationStackPreviewTest', 'LockscreenGesturePolicyTest', 'CoverGestureGateTest', 'CoverSheetMotionTest', 'StackGeometryTest', 'IosNotificationGeometryTest', 'CoverNotificationPolicyTest'):
+          for expected in ('SamsungTabsTest','UnlockFlightTest', 'SwipeVisualPolicyTest', 'BannerMotionTest', 'PinBetaFeaturesTest', 'PinKeyFramesTest', 'PinMeasureRetryTest', 'IosPinTest', 'PinReferenceTest', 'PinLayoutSpecTest', 'PinVisibilityTest', 'StackPlacementTest', 'CrystalStackTest', 'StackContinuityTest', 'SettingsPhotoTest', 'PhotoSectionTest', 'WindowPhotoLayoutTest', 'DashboardPhotoMarginsTest', 'ThermalWatchFallbackTest', 'EclipseMotionTest', 'AssistantMotionTest', 'BixbyMotionTest', 'GlassTimingTest', 'WallpaperPolicyTest', 'GlassRecoveryTest', 'StackPullTest', 'StackSwipeTest', 'NotificationStackPreviewTest', 'LockscreenGesturePolicyTest', 'CoverGestureGateTest', 'CoverSheetMotionTest', 'StackGeometryTest', 'IosNotificationGeometryTest', 'CoverNotificationPolicyTest'):
               tested = next((s for s in suites if s.get('name', '').endswith('.'+expected)), None)
               assert tested is not None, 'Missing regression suite: ' + expected
               print(tested.attrib)
@@ -379,12 +379,12 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
           cp glasmio-check.npz bixby-check.npz orb-check.npz dist/
-          apk=LiquidBar-2.9.0-pin.53.apk
+          apk=LiquidBar-2.9.0-pin.54.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='124' versionName='2.9.0-pin.53'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='125' versionName='2.9.0-pin.54'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -395,7 +395,9 @@ jobs:
           unzip -p "$apk" META-INF/xposed/scope.list | grep -Fx 'com.android.systemui'
           unzip -p "$apk" META-INF/xposed/scope.list | grep -Fx 'com.sec.android.app.launcher'
           unzip -p "$apk" META-INF/xposed/scope.list | grep -Fx 'com.samsung.android.bixby.agent'
-          unzip -p "$apk" META-INF/xposed/scope.list | grep -Fx 'com.android.settings'
+          for package in com.android.settings com.samsung.android.dialer com.sec.android.app.clockpackage; do
+            unzip -p "$apk" META-INF/xposed/scope.list | grep -Fx "$package"
+          done
           unzip -p "$apk" assets/liquidbar/DMSans_400Regular.ttf | cmp - ../app/src/main/assets/liquidbar/DMSans_400Regular.ttf
           unzip -p "$apk" assets/liquidbar/OFL.txt | cmp - ../app/src/main/assets/liquidbar/OFL.txt
           unzip -p "$apk" assets/notifications/s23_hype.webp | cmp - ../app/src/main/assets/notifications/s23_hype.webp
@@ -406,6 +408,6 @@ jobs:
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.53
+          name: LiquidBar-2.9.0-pin.54
           path: dist/*
           if-no-files-found: error

@@ -104,6 +104,14 @@ class ModuleMain : XposedModule() {
                 }
                 ModulePrefs.addListener { NativeCrystalSwitch.refresh() }
             }
+            SamsungTabs.PHONE, SamsungTabs.CLOCK -> {
+                if (processName != null && processName != param.packageName) return
+                HookEnv.init(this, param.classLoader)
+                runCatching {
+                    ModulePrefs.init(this, param.applicationInfo?.deviceProtectedDataDir)
+                    SamsungTabs.install(param.packageName)
+                }.onFailure { HookEnv.log("Samsung sliding tabs unavailable", it) }
+            }
             in AppModule.PACKAGES -> {
                 if (processName != null && processName != param.packageName) return
                 if (!AppModule.claim()) return

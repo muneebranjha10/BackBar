@@ -378,6 +378,21 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                         }
                     }
                     EffectGroup.SYSTEM -> {
+                        item(key = "phone_tabs") {
+                            RootedMenuRow("Phone · Sliding tabs", "Select Phone in LSPosed. Drag the glass capsule and release to switch tabs.",
+                                R.drawable.ic_section_navigation, state.settings.isOn(GlassToggle.PHONE_TABS), enabled,
+                                { viewModel.onToggle(GlassToggle.PHONE_TABS, it) })
+                        }
+                        if (state.settings.isOn(GlassToggle.PHONE_TABS)) item(key = "voicemail_tab") {
+                            RootedMenuRow("Voicemail shortcut", "Add a fourth button when Samsung Visual Voicemail is available. Existing tabs stay in place.",
+                                R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.VOICEMAIL_TAB), enabled,
+                                { viewModel.onToggle(GlassToggle.VOICEMAIL_TAB, it) })
+                        }
+                        item(key = "clock_tabs") {
+                            RootedMenuRow("Clock · Sliding tabs", "Select Clock in LSPosed. Slide between Alarm, World Clock, Stopwatch and Timer.",
+                                R.drawable.ic_section_navigation, state.settings.isOn(GlassToggle.CLOCK_TABS), enabled,
+                                { viewModel.onToggle(GlassToggle.CLOCK_TABS, it) })
+                        }
                         item(key = "back") {
                             RootedMenuRow("Back gesture", "Choose the material for the side swipe arrow", R.drawable.ic_section_navigation,
                                 state.settings.isOn(GlassToggle.BACK_GESTURE), enabled, { viewModel.onToggle(GlassToggle.BACK_GESTURE, it) }) { onOpen(GlassPage.BACK_GESTURE) }
