@@ -241,3 +241,16 @@ internal object CompactAssistantState {
         ("IDLE" in names || "NONE" in names) &&
         ("PROCESSING" in names || "RESPONDING" in names)
 }
+
+/** The optical lease and the foreground must use exactly the same dimensions.
+ * The renderer keeps its real size. Only the visible slice is limited. */
+internal object ReplyViewport {
+    fun limit(unit: Int, available: Int) =
+        (available.toFloat()/unit).coerceIn(.29f,1.10f)
+
+    fun extent(unit: Int, card: Float, result: Int) =
+        ((card-.162f)*unit).roundToInt().coerceIn(1,result.coerceAtLeast(1))
+
+    fun offset(scroll: Int, result: Int, extent: Int) =
+        scroll.coerceIn(0,(result-extent).coerceAtLeast(0))
+}

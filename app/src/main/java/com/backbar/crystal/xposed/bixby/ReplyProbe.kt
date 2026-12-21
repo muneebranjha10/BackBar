@@ -3,6 +3,7 @@ package com.backbar.crystal.xposed.bixby
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
 import com.backbar.crystal.assistant.ReplyRows
 import kotlin.math.ceil
@@ -32,10 +33,20 @@ internal class ReplyProbe(private val area: View) {
         expanded = false
     }
 
+    // Samsung may place a scrollable WebView inside a stationary result area.
+    // Never compact the first screen of such a reply and hide its remaining rows.
+    private fun scrollable(view: View): Boolean {
+        if (!view.isShown) return false
+        if (view.canScrollVertically(1) || view.canScrollVertically(-1)) return true
+        if (view is ViewGroup) for (i in 0 until view.childCount)
+            if (scrollable(view.getChildAt(i))) return true
+        return false
+    }
+
     fun measure(now: Long, streaming: Boolean) {
         if (expanded || area.width <= 0 || area.height <= 0) return
         if (accessibility?.isTouchExplorationEnabled == true ||
-            area.canScrollVertically(1) || area.canScrollVertically(-1)) {
+            scrollable(area)) {
             measured = null
             return
         }

@@ -67,6 +67,9 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
         if (animate) requestedFrameRate = GlassTiming.frameRate(economical)
     }
 
+    fun replyFrame(now: Long): Bubble? =
+        if (motion.stage == Stage.ANSWER) motion.sample(now) else null
+
     fun show(stage: Stage, answerHeight: Float = .52f, now: Long = SystemClock.uptimeMillis(),
              answerWidth: Float = .94f) {
         val was = motion.stage

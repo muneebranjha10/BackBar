@@ -241,4 +241,44 @@ class BixbyMotionTest {
                     PinMaterialPolicy.canDecorate(panel,portrait,n,labels))
             }
     }
+
+    @Test fun oversizedRepliesHaveReachableEndsInBothOrientations() {
+        for (unit in listOf(360,720,1080,1440)) for (available in listOf(unit*2,unit*4/5,unit*2/3)) {
+            val cap = ReplyViewport.limit(unit,available)
+            for (height in listOf(1,unit/3,unit,unit*2,unit*100,1_000_000)) {
+                val card = minOf(cap,BixbyMotion.answerHeight(unit,height))
+                assertTrue(card in .29f..1.12f)
+                assertTrue(card*unit <= available+.01f)
+                val viewport = ReplyViewport.extent(unit,card,height)
+                assertTrue(viewport in 1..height)
+                assertTrue(viewport + .162f*unit <= card*unit+.51f)
+                assertEquals(0,ReplyViewport.offset(-1,height,viewport))
+                assertEquals(height,ReplyViewport.offset(Int.MAX_VALUE,height,viewport)+viewport)
+                val foreground = BixbyMotion()
+                foreground.show(Stage.ANSWER,0L,card)
+                assertEquals(card,foreground.sample(500).h,0f)
+            }
+        }
+    }
+
+    @Test fun growingReplyKeepsReadingPositionAndClampsOnShrink() {
+        val extent = ReplyViewport.extent(1080,1.10f,3200)
+        val reading = 1380
+        for (h in 3200..10000 step 17)
+            assertEquals(reading,ReplyViewport.offset(reading,h,extent))
+        assertEquals(40,ReplyViewport.offset(reading,extent+40,extent))
+        assertEquals(0,ReplyViewport.offset(reading,200,extent))
+    }
+
+    @Test fun streamingPastLoadingBudgetStaysInAnswer() {
+        val stages = BixbyStages()
+        stages.update("PROCESSING","Loading",true,0L)
+        stages.update("RESPONDING","Streaming",true,16000L)
+        for (t in 16100L..180000L step 85L) {
+            assertEquals(Stage.ANSWER,stages.update("RESPONDING","Streaming",true,t))
+            assertFalse(stages.timedOut(t))
+        }
+        assertEquals(Stage.ANSWER,stages.update("IDLE","Completed",true,200000L))
+        assertEquals(Stage.LISTENING,stages.update("LISTENING","Empty",false,200020L))
+    }
 }

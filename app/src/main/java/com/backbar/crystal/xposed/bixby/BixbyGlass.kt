@@ -4,6 +4,8 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.content.Context
+import android.graphics.Rect
+import android.widget.ScrollView
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.RuntimeShader
@@ -65,6 +67,19 @@ half4 main(float2 p) {
     float trim = smoothstep(.12,.34,max(c.r,c.g));
     float fade = 1.-plate*(1.-smoothstep(.76,1.,reveal));
     // Let lower content emerge after the headline without moving its hit targets.
+    // Full-height text uses the same top-down ink timing as a compact answer.
+    if (lines.y < 0.) {
+        float row = smoothstep(metric*.04,min(panelHeight,metric),at.y);
+        float progress = smoothstep(.36*row,.72+.28*row,reveal);
+        // Preserve small blue action glyphs, suppress continuous loading plates.
+        if (plate > .1) {
+            half4 a = resultLayer.eval(float2(panelWidth*.15,at.y));
+            half4 b = resultLayer.eval(float2(panelWidth*.85,at.y));
+            float delta = max(length(float3(a.rgb-s.rgb)),length(float3(b.rgb-s.rgb)));
+            fade *= smoothstep(.015,.09,delta);
+        }
+        return s * half(progress * (1.-paper) * trim * fade);
+    }
     float row = smoothstep(.17,.61,p.y/panelHeight);
     float progress = smoothstep(.42*row,.77+.23*row,reveal);
     return s * half(progress * (1.0-paper) * trim * fade);
@@ -221,7 +236,8 @@ half4 main(float2 p) {
         private var lastAnchor = -1
         private var lastCenter = -1
         private var lastTop = -1
-        private val placement = Placement(content,area,surface.economical)
+        private val scroll = ReplyScroll(area)
+        private val placement = Placement(content,area,surface,scroll)
         private val expand = View(window.context).apply {
             visibility = View.INVISIBLE
             contentDescription = "Show Bixby actions"
@@ -259,6 +275,7 @@ half4 main(float2 p) {
                     surface.failure = { stop() }
                     dim.addView(surface,0,FrameLayout.LayoutParams(-1,-1))
                     attached = true
+                    dim.addView(scroll,FrameLayout.LayoutParams(1,1))
                     dim.addView(expand,FrameLayout.LayoutParams((unit*.32f).roundToInt(),
                         (unit*.105f).roundToInt()))
                     dim.viewTreeObserver.addOnPreDrawListener(this)
@@ -267,7 +284,10 @@ half4 main(float2 p) {
                 val phase = model.field("D0")?.javaClass?.simpleName.orEmpty()
                 val result = area.isShown && area.alpha > .04f && area.width>0 && area.height>0
                 // Silence isn't a dismissal. Only the window owns that lifecycle.
-                val stage = route.update(state,phase,result,now)
+                val routed = route.update(state,phase,result,now)
+                // Never give up the glass lease just because a placeholder is slow.
+                val stage = if (route.timedOut(now) && result && routed == Stage.LISTENING &&
+                    state != "LISTENING") Stage.ANSWER else routed
                 // Silence and recognition gaps must not create fabricated peaks.
                 val listen = stage == Stage.LISTENING && (state == "LISTENING" || state == "STREAMING")
                 if (listen && listener == null) listener = SpeechLight()
@@ -280,12 +300,11 @@ half4 main(float2 p) {
                     if (!placement.applyFrame(dim,false,preserveReveal = true)) return stop()
                     return schedule(32L)
                 }
-                if (route.timedOut(now)) return stop()
                 if (answering) placement.measure(now,phase == "Streaming")
                 else placement.probe.reset()
                 if (!placement.applyFrame(dim,answering)) return stop()
                 surface.visibility = View.VISIBLE
-                val height = if (answering) placement.height(dim) else .52f
+                val height = if (answering) placement.height() else .52f
                 val width = if (answering) BixbyMotion.panelWidth(dim.width,dim.height,area.width) else .94f
                 surface.answerTop = placement.cardTop
                 if (firstFrame < 0L) firstFrame = now
@@ -385,14 +404,95 @@ half4 main(float2 p) {
             window.removeCallbacks(reveal)
             runCatching {
                 if (dim.viewTreeObserver.isAlive) dim.viewTreeObserver.removeOnPreDrawListener(this)
+                if (scroll.parent === dim) dim.removeView(scroll)
                 if (expand.parent === dim) dim.removeView(expand)
                 if (surface.parent === dim) dim.removeView(surface)
             }
         }
     }
 
+    // A scrollable touch surface over the visible slice. The WebView stays
+    // in its native hierarchy. ScrollView cancels the forwarded gesture on drag.
+    private class ReplyScroll(private val result: View) : ScrollView(result.context) {
+        private val child = object : View(result.context) {
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    downY = event.y
+                    native = false
+                }
+                // Dispatch a local copy. A renderer may offset its event for nested scrolling.
+                val copy = MotionEvent.obtain(event)
+                try { result.dispatchTouchEvent(copy) } finally { copy.recycle() }
+                return true
+            }
+        }
+        private var downY = 0f
+        private var native = false
+        private val slop = ViewConfiguration.get(context).scaledTouchSlop
+        init {
+            visibility = INVISIBLE
+            isVerticalScrollBarEnabled = false
+            overScrollMode = OVER_SCROLL_NEVER
+            contentDescription = "Scroll reply"
+            addView(child,FrameLayout.LayoutParams(-1,1))
+        }
+        private fun canMove(view: View, direction: Int): Boolean {
+            if (!view.isShown) return false
+            if (view.canScrollVertically(direction)) return true
+            if (view is ViewGroup) for (i in 0 until view.childCount)
+                if (canMove(view.getChildAt(i),direction)) return true
+            return false
+        }
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) native = false
+            if (ev.actionMasked == MotionEvent.ACTION_MOVE) {
+                val delta = downY - (ev.y + scrollY)
+                if (!native && abs(delta) > slop) {
+                    val dir = if (delta > 0) 1 else -1
+                    if (!canScrollVertically(dir) && canMove(result,dir)) native = true
+                }
+                if (native) return false
+            }
+            return super.onInterceptTouchEvent(ev)
+        }
+        fun hideReply() {
+            if (visibility != INVISIBLE) {
+                visibility = INVISIBLE
+                fling(0)
+                scrollTo(0,0)
+            }
+        }
+        fun bind(left: Int, top: Int, extent: Int): Int {
+            if (extent >= result.height) { hideReply(); return 0 }
+            val lp = layoutParams
+            if (lp.width != result.width || lp.height != extent) {
+                lp.width = result.width
+                lp.height = extent
+                layoutParams = lp
+            }
+            if (child.layoutParams.height != result.height)
+                child.layoutParams = FrameLayout.LayoutParams(-1,result.height)
+            if (x != left.toFloat()) x = left.toFloat()
+            if (y != top.toFloat()) y = top.toFloat()
+            visibility = VISIBLE
+            return ReplyViewport.offset(scrollY,result.height,extent)
+        }
+    }
+
     /** Keep the native card and its real hit targets together. Never reparent the WebView. */
-    private class Placement(val content: ViewGroup, val area: View, val economical: Boolean) {
+    private class Placement(val content: ViewGroup, val area: View,
+                            val surface: BixbySurface, val scroll: ReplyScroll) {
+        private val economical = surface.economical
+        private var previousClip: Rect? = null
+        private val slice = Rect()
+        private var clipping = false
+        private var longReply = false
+        private var lastLong = false
+        private fun resetSlice() {
+            scroll.hideReply()
+            if (clipping && content.clipBounds == slice) content.clipBounds = previousClip
+            clipping = false
+        }
         // Offset real bounds so touch dispatch follows the card. Samsung can
         // lay children out again between frames, so never accumulate deltas.
         private class Shift(val view: View, val horizontal: Boolean) {
@@ -460,26 +560,13 @@ half4 main(float2 p) {
             clippedHeight = if (bottom == null) -1 else height
         }
 
-        fun height(dim: View): Float {
-            val unit = BixbyMotion.unit(dim.width,dim.height)
-            val lines = probe.lines ?: return BixbyMotion.answerHeight(unit,area.height)
-            return BixbyMotion.compactHeight(unit,lines.end-lines.first)
-        }
-        private fun fits(dim: View): Boolean {
-            val unit = BixbyMotion.unit(dim.width,dim.height)
-            val insets = dim.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars() or
-                WindowInsets.Type.displayCutout())
-            dim.getLocationOnScreen(xy)
-            val top = max(.028f*unit,(insets?.top ?: 0)-xy[1]+.009f*unit)
-            val bottom = dim.height-(insets?.bottom ?: 0)
-            val h = height(dim)
-            return area.height > 0 && area.width <= dim.width && h <= 1.10f &&
-                top+h*unit <= bottom && (dim.width >= dim.height || area.height < dim.height*.55f)
-        }
+        private var cardHeight = .52f
+        fun height() = cardHeight
+
         fun applyFrame(dim: View, answering: Boolean, preserveReveal: Boolean = false): Boolean {
             if (content.parent !== dim || area.parent !== content || dim.width <= 0) return false
             if (notification?.let { it.isShown && it.alpha > .1f && it.height > 0 } == true) return false
-            if (answering && (!area.isHardwareAccelerated || !fits(dim) || !area.isShown || area.width <= 0)) return false
+            if (answering && (!area.isHardwareAccelerated || area.height <= 0 || !area.isShown || area.width <= 0)) return false
             val iterator = hidden.entries.iterator()
             while (iterator.hasNext()) {
                 val (child,shift) = iterator.next()
@@ -496,6 +583,8 @@ half4 main(float2 p) {
                 hidden.getOrPut(child) { Shift(child,true) }.to(-2*dim.width-child.width)
             }
             if (!answering) {
+                resetSlice()
+                if (!preserveReveal) longReply = false
                 backing.forEach { it.reset() }
                 trimParent(null)
                 vertical.reset()
@@ -512,13 +601,44 @@ half4 main(float2 p) {
             val inset = dim.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars() or
                 WindowInsets.Type.displayCutout())?.top ?: 0
             cardTop = max(unit*.028f,inset-origin+unit*.009f)
+            val bottomInset = dim.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars() or
+                WindowInsets.Type.displayCutout())?.bottom ?: 0
+            val limit = ReplyViewport.limit(unit,dim.height-bottomInset-ceil(cardTop).toInt())
+            val compact = probe.lines?.let { BixbyMotion.compactHeight(unit,it.end-it.first) }
+            val full = BixbyMotion.answerHeight(unit,area.height)
+            if ((compact ?: full) > limit) {
+                longReply = true
+                probe.expanded = true
+            }
             val lines = probe.lines
+            cardHeight = (if (lines == null) full else compact ?: full).coerceAtMost(limit)
             val textOffset = if (lines == null) unit*.040f
                 else unit*BixbyMotion.TEXT_TOP - lines.first
             val top = origin + (cardTop+textOffset).roundToInt()
             area.getLocationOnScreen(xy)
             horizontal.to(content.left + center - (xy[0]+area.width/2))
-            vertical.to(content.top + top - xy[1])
+            val extent = ReplyViewport.extent(unit,cardHeight,area.height)
+            val offset = if (lines == null && extent < area.height) {
+                scroll.bind(dim.width/2-area.width/2,top-origin,extent)
+            } else {
+                scroll.hideReply()
+                0
+            }
+            vertical.to(content.top + top - xy[1] - offset)
+            if (lines == null) {
+                // Clip after the reply shader and blur. Follow the actual animated
+                // shell while the answer grows, including streaming relayouts.
+                val frame = surface.replyFrame(SystemClock.uptimeMillis())
+                val visible = min(extent,(((frame?.h ?: 0f)-.15f)*unit).toInt().coerceAtLeast(0))
+                val half = min(area.width/2,(((frame?.w ?: 0f)*.5f-.025f)*unit).toInt().coerceAtLeast(0))
+                val cx = area.left+area.width/2
+                val y = area.top+offset
+                val current = content.clipBounds
+                if (!clipping || current != slice) previousClip = current
+                slice.set(cx-half,y,cx+half,y+visible)
+                if (current != slice) content.clipBounds = slice
+                clipping = true
+            } else resetSlice()
             trimParent(lines?.let {
                 top-origin + (it.first + (it.end-it.first)*BixbyMotion.TEXT_SCALE + .030f*unit).roundToInt()
             })
@@ -534,14 +654,14 @@ half4 main(float2 p) {
             // Reuse the transparent effect during the initial delay and
             // avoid rebuilding identical effects twice in one frame.
             if (lastOpacity == opacity && effectWidth == area.width && effectHeight == area.height &&
-                effectLines == lines && effectUnit == unit) {
+                effectLines == lines && effectUnit == unit && lastLong == longReply) {
                 if (opacity < 1f) area.postInvalidateOnAnimation()
                 return
             }
             ink.setFloatUniform("panelWidth",area.width.toFloat())
             ink.setFloatUniform("panelHeight",area.height.toFloat())
             ink.setFloatUniform("shortSide",unit.toFloat())
-            ink.setFloatUniform("lines",lines?.first ?: 0f,lines?.end ?: 0f)
+            ink.setFloatUniform("lines",lines?.first ?: 0f,lines?.end ?: if (longReply) -1f else 0f)
             ink.setFloatUniform("textScale",BixbyMotion.TEXT_SCALE)
             ink.setFloatUniform("reveal",opacity)
             val effect = RenderEffect.createRuntimeShaderEffect(ink,"resultLayer")
@@ -552,6 +672,7 @@ half4 main(float2 p) {
             effectWidth = area.width
             effectHeight = area.height
             effectUnit = unit
+            lastLong = longReply
             effectLines = lines
             lastOpacity = opacity
             if (opacity < 1f) area.postInvalidateOnAnimation()
@@ -563,6 +684,7 @@ half4 main(float2 p) {
             lastOpacity = -1f
         }
         fun restore() {
+            resetSlice()
             trimParent(null)
             probe.reset()
             clearReplyEffect()
