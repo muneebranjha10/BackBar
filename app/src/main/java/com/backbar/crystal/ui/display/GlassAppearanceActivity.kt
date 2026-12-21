@@ -13,7 +13,6 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import com.backbar.crystal.R
-import com.backbar.crystal.ui.theme.LocalGlassTint
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -27,11 +26,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
@@ -46,10 +42,9 @@ import com.backbar.crystal.ui.components.liquid.LiquidSlider
 import com.backbar.crystal.ui.theme.GlassLayerTheme
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
-import io.github.neoruaa.glasmio.glass.render.drawBackdrop
-import io.github.neoruaa.glasmio.glass.render.effects.lens
-import io.github.neoruaa.glasmio.glass.render.highlight.Highlight
 import com.kyant.shapes.Capsule
+import com.backbar.crystal.ui.components.glass
+import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -70,37 +65,29 @@ class GlassAppearanceActivity : ComponentActivity() {
                 PageScaffold("Liquid Glass", onBack = { finish() }) {
                     item(key = "scene") {
                         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp)) {
-                            AppearancePreview(GlobalGlassTint.fraction(draft))
+                            AppearancePreview()
                         }
                     }
                     item(key = "amount") {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                            // Same component, spring driver, track, lens and palette
-                            // as the Installer dialogs reference. Do not tint this
-                            // control with the value it edits.
                             Row(Modifier.fillMaxWidth().height(48.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 AppearanceIcon(R.drawable.ic_glass_clear, "Clear") {
                                     draft=0f; save()
                                 }
-                                Box(Modifier.weight(1f).padding(horizontal=7.dp)
-                                    .semantics {
-                                        contentDescription = "Liquid Glass tint"
-                                        progressBarRangeInfo = ProgressBarRangeInfo(draft,0f..100f)
-                                        setProgress { next -> draft=next.coerceIn(0f,100f); save(); true }
-                                    }, contentAlignment=Alignment.Center) {
-                                    CompositionLocalProvider(LocalGlassTint provides 0f) {
-                                        LiquidSlider(value=draft, onValueChange={ draft=it },
-                                            valueRange=0f..100f, backdrop=LocalBackdrop.current,
-                                            onValueChangeFinished={ save() })
-                                    }
-                                }
+                                LiquidSlider(
+                                    value = draft, onValueChange = { draft = it },
+                                    valueRange = 0f..100f, backdrop = LocalBackdrop.current,
+                                    modifier = Modifier.weight(1f).padding(horizontal = 7.dp)
+                                        .semantics { contentDescription = "Liquid Glass tint" },
+                                    onValueChangeFinished = { save() }
+                                )
                                 AppearanceIcon(R.drawable.ic_glass_tinted, "Tinted") {
                                     draft=100f; save()
                                 }
                             }
-                            Text("Clear is more transparent and tinted increases opacity, adding contrast to content and controls.",
+                            Text("Drag the slider to adjust tint. Try the preview switch above without changing any settings.",
                                 color=Color(0xFF8E8E93),fontSize=13.sp,lineHeight=18.sp,
                                 modifier=Modifier.padding(top=7.dp))
                         }
@@ -122,7 +109,8 @@ private fun AppearanceIcon(icon: Int, label: String, onClick: () -> Unit) {
 
 /** Original illustrative landscape; live lens samples this actual preview layer. */
 @Composable
-private fun AppearancePreview(amount: Float) {
+private fun AppearancePreview() {
+    var demoOn by rememberSaveable { mutableStateOf(true) }
     val backdrop = rememberLayerBackdrop()
     Box(Modifier.fillMaxWidth().aspectRatio(1.04f).clip(RoundedCornerShape(30.dp))) {
         Canvas(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
@@ -146,20 +134,19 @@ private fun AppearancePreview(amount: Float) {
             }
             drawRect(Brush.verticalGradient(listOf(Color.Transparent,Color(0x99000000)),startY=h*.65f,endY=h),Offset(0f,h*.65f),Size(w,h*.35f))
         }
+        GlasmioSwitch(
+            checked = demoOn, onCheckedChange = { demoOn = it }, backdrop = backdrop,
+            modifier = Modifier.align(Alignment.TopEnd).padding(24.dp)
+                .semantics { contentDescription = "Preview switch" }
+        )
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp),
             horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-            Box(Modifier.size(46.dp).drawBackdrop(backdrop=backdrop,shape={ Capsule() },
-                effects={ lens(10.dp.toPx(),16.dp.toPx(),chromaticAberration=true) },
-                highlight={ Highlight.Ambient },
-                onDrawSurface={drawRect(Color.Black.copy(alpha=GlobalGlassTint.opacity(.12f,amount)))}),
+            Box(Modifier.size(46.dp).glass(backdrop, Capsule()),
                 contentAlignment=Alignment.Center) {
                 Image(painterResource(R.drawable.ic_glass_preview_menu),null,
                     colorFilter=ColorFilter.tint(Color.White),modifier=Modifier.size(20.dp))
             }
-            Box(Modifier.weight(1f).height(46.dp).drawBackdrop(backdrop=backdrop,shape={ Capsule() },
-                effects={ lens(10.dp.toPx(),16.dp.toPx(),chromaticAberration=true) },
-                highlight={ Highlight.Ambient },
-                onDrawSurface={drawRect(Color.Black.copy(alpha=GlobalGlassTint.opacity(.12f,amount)))}),
+            Box(Modifier.weight(1f).height(46.dp).glass(backdrop, Capsule()),
                 contentAlignment=Alignment.CenterStart) {
                 Row(Modifier.padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically,
                     horizontalArrangement=Arrangement.spacedBy(7.dp)) {
