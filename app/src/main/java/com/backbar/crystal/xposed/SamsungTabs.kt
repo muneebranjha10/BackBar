@@ -83,7 +83,7 @@ internal object SamsungTabs {
                 if (!enabled() || !old.alive()) parent.removeView(old) else { old.refresh(); return }
             }
             if (enabled()) {
-                parent.addView(Bar(v,phone), FrameLayout.LayoutParams(-1,-1))
+                parent.addView(Bar(v,phone), FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL))
             }
         }.onFailure { HookEnv.log("Tab bar kept native",it) }
     }
@@ -92,6 +92,7 @@ internal object SamsungTabs {
         ViewTreeObserver.OnPreDrawListener, Choreographer.FrameCallback {
         private val d = resources.displayMetrics.density
         private val access = context.getSystemService(AccessibilityManager::class.java)
+        private val countMethod = host.javaClass.getMethod("getTabCount")
         private val selectedMethod = host.javaClass.getMethod("getSelectedTabPosition")
         private val choreographer = Choreographer.getInstance()
         private val clock = BroadcastFrameClock { choreographer.postFrameCallback(this@Bar) }
@@ -119,6 +120,9 @@ internal object SamsungTabs {
         private val ink = Paint(Paint.ANTI_ALIAS_FLAG)
         private val node = RenderNode("Glasmio tab content")
         private val optics = RuntimeShader(OPTICS)
+        private val radiusGradient = Matrix()
+        private var gradient: LinearGradient? = null
+        private var gradientNight = false
         private val dark get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
         init {
@@ -144,6 +148,13 @@ internal object SamsungTabs {
                 if (id != 0) label = resources.getString(id)
             }
             invalidate()
+        }
+
+        // Both vendors use a wrap-content FrameLayout. A MATCH_PARENT sibling
+        // can force it to consume the entire display instead of the native strip.
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            setMeasuredDimension(resolveSize(host.measuredWidth,widthMeasureSpec),
+                resolveSize(host.measuredHeight,heightMeasureSpec))
         }
 
         override fun onAttachedToWindow() {
@@ -178,10 +189,12 @@ internal object SamsungTabs {
                 abs(host.x-x)>1f || abs(host.y-y)>1f || host.childCount != 1) return false
             val row = host.getChildAt(0) as? ViewGroup ?: return false
             val n = row.childCount
-            if (if (dialer) n !in 3..6 else n != 4) return false
+            if ((dialer && n !in 3..6) || (!dialer && n != 4)) return false
+            if (countMethod.invoke(host) != n) return false
             for (i in 0 until n) {
                 val tab = row.getChildAt(i)
                 if (!tab.isShown || !tab.isEnabled || tab.width <= 0 || tab.height <= 0) return false
+                if (tab.isDirty) invalidate()
             }
             val selected = selectedMethod.invoke(host) as? Int ?: return false
             if (selected !in 0 until n) return false
@@ -217,6 +230,7 @@ internal object SamsungTabs {
         }
         override fun onPreDraw(): Boolean {
             runCatching {
+                if (host.parent !== parent) { disable(); return true }
                 val ok = usable()
                 if (!ok && tracking) finish(-1)
                 val next = if (ok) VISIBLE else INVISIBLE
@@ -235,7 +249,11 @@ internal object SamsungTabs {
                 shortcut?.let { runCatching { context.startActivity(it) }.onFailure { shortcut = null; invalidate() } }
             } else {
                 val child = strip?.getChildAt(index) ?: return
-                if (child.isShown && child.isEnabled && child.parent === strip) child.performClick()
+                if (child.isShown && child.isEnabled && child.parent === strip) {
+                    child.performClick()
+                    // Re-read Samsung's final selection even if a click was declined.
+                    invalidate()
+                }
             }
         }
         @SuppressLint("ClickableViewAccessibility")
@@ -315,6 +333,7 @@ internal object SamsungTabs {
                 val cy=height*.5f
                 val rx=m.widthPx*.5f*m.scaleX*(1f+.055f*p)
                 val ry=(cy-4*d)*m.scaleY*(1f+.12f*p)
+                if (rx <= 0 || ry <= 0 || !cx.isFinite()) return
                 record(row)
                 optics.setFloatUniform("center",cx,cy)
                 optics.setFloatUniform("halfSize",rx,ry)
@@ -326,9 +345,17 @@ internal object SamsungTabs {
                 ink.color=if(night) 0xff191b21.toInt() else 0xfff5f6fa.toInt()
                 canvas.drawRoundRect(box,cy,cy,ink)
                 box.set(cx-rx,cy-ry,cx+rx,cy+ry)
-                ink.shader=LinearGradient(0f,box.top,0f,box.bottom,
-                    if(night) 0xff515961.toInt() else 0xffffffff.toInt(),
-                    if(night) 0xff30343c.toInt() else 0xffe2e8f3.toInt(),Shader.TileMode.CLAMP)
+                if (gradient == null || night != gradientNight) {
+                    gradientNight = night
+                    gradient = LinearGradient(0f,0f,0f,1f,
+                        if (night) intArrayOf(0xff8994a4.toInt(),0xff464e59.toInt(),0xff323943.toInt(),0xff596675.toInt())
+                        else intArrayOf(Color.WHITE,0xfffdfdff.toInt(),0xffdee5ef.toInt(),0xfff9fcff.toInt()),
+                        floatArrayOf(0f,.09f,.84f,1f),Shader.TileMode.CLAMP)
+                }
+                radiusGradient.setScale(1f,box.height())
+                radiusGradient.postTranslate(0f,box.top)
+                gradient?.setLocalMatrix(radiusGradient)
+                ink.shader=gradient
                 canvas.drawRoundRect(box,ry,ry,ink)
                 ink.shader=null
                 ink.style=Paint.Style.STROKE
@@ -352,7 +379,12 @@ half4 main(float2 p) {
     float2 a = abs(q)-halfSize+r;
     float depth = r-length(max(a,0.))-min(max(a.x,a.y),0.);
     float edge = smoothstep(0.,max(1.,r*.68),depth);
-    return content.eval(p-q*(.138*lift*edge));
+    float2 v = q / max(halfSize,float2(1.));
+    float bevel = smoothstep(0.,2.,depth)*(1.-edge);
+    float2 ray = p-q*(.138*lift*edge)-v*(.055*r*bevel);
+    half4 color = content.eval(ray);
+    float shine = lift * bevel * (.08+.13*abs(v.x-v.y));
+    return half4(mix(float4(color),float4(1.),shine));
 }
 """
 }
