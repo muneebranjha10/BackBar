@@ -1,5 +1,7 @@
 # LiquidBar — Crystal Liquid Glass (experimental)
 
+**pin.48** revises the listening lens and reply material. The colour ribbon stays visible between words and responds to voice levels. Real backdrop refraction requires an eligible One UI Home window.
+
 **pin.47** keeps oversized compact Bixby answers in a scrollable glass panel. Swipe inside the answer to read more. The renderer remains in Bixby. Full-screen activities, the keyboard and unsupported Samsung windows can still use native UI.
 
 **pin.46** restores One UI Home support. Select One UI Home in LSPosed for Finder glass, launcher menus, Fluid Unlock and live Bixby refraction. Unlock now animates the original tiles using temporary draw transforms. If another animation owns a tile, LiquidBar leaves it alone. To recover from a launcher issue, uncheck One UI Home for LiquidBar and restart without clearing launcher data.
