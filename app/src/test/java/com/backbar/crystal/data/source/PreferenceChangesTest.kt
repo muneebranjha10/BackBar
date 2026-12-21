@@ -28,10 +28,27 @@ class PreferenceChangesTest {
         assertTrue(changes.enqueue(null))
         assertNull(changes.drain())
     }
+    @Test fun staleScopeCannotEnableHomeOrItsSecondaryProcesses() {
+        val home = "com.sec.android.app.launcher"
+        assertTrue(ReportContract.isHomeHost(home,null))
+        assertTrue(ReportContract.isHomeHost(home,home))
+        assertTrue(ReportContract.isHomeHost("android",home))
+        assertTrue(ReportContract.isHomeHost("android","$home:search"))
+        assertFalse(ReportContract.isHomeHost(ReportContract.BIXBY,ReportContract.BIXBY))
+        assertFalse(ReportContract.isHomeHost("com.android.settings",null))
+        assertFalse(ReportContract.isHomeHost("com.example.app","$home.other"))
+    }
+    @Test fun recoveryPresetDisablesLauncherEffects() {
+        val values = RecommendedGlassPreset.values()
+        assertEquals(false,values[PrefKeys.FLUID_UNLOCK])
+        assertEquals(false,values[PrefKeys.LAUNCHER_POPUP])
+    }
     @Test fun restartTargetsOnlySupportedScopedApps() {
         val home = "com.sec.android.app.launcher"
-        val command = ReportContract.restartCommand(listOf(home, "com.example.other", "ignored; junk"))
-        assertTrue(command.contains(home))
+        val command = ReportContract.restartCommand(listOf(home, ReportContract.BIXBY, "com.example.other", "ignored; junk"))
+        assertFalse(command.contains(home))
+        assertTrue(command.contains(ReportContract.BIXBY))
+        assertEquals("killall com.android.systemui",ReportContract.restartCommand(listOf(home)))
         assertFalse(command.contains("junk"))
         assertFalse(command.contains("com.example.other"))
         assertFalse(command.contains("com.android.settings"))

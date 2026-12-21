@@ -1,9 +1,5 @@
 package com.backbar.crystal.xposed.launcher
 
-import android.graphics.Canvas
-import android.graphics.ColorFilter
-import android.graphics.PixelFormat
-import android.graphics.drawable.Drawable
 import android.graphics.Matrix
 import android.graphics.Rect
 import android.view.View
@@ -13,10 +9,9 @@ import java.util.Locale
 
 /** Only the current page. Stop at a tile, never animate a widget's internal views. */
 internal class UnlockWorkspace(private val root: View, private val cell: Class<*>?) {
-    private class Tile(val view: View, val kind: Kind, val x: Float, var y: Float) {
-        val alpha = view.transitionAlpha
+    private class Tile(val view: View, val kind: Kind, val x: Float, val y: Float) {
+        var changed = false
         val original = view.animationMatrix?.let { Matrix(it) }
-        var sprite: UnlockSprite? = null
         lateinit var pose: UnlockFlight.Pose
     }
 
@@ -34,35 +29,6 @@ internal class UnlockWorkspace(private val root: View, private val cell: Class<*
     private val width = root.width.toFloat()
     private val height = root.height.toFloat()
 
-    private var layerAdded = false
-    private var layerFailed = false
-    private val overlay = object : Drawable() {
-        override fun draw(canvas: Canvas) {
-            if (layerFailed || !canvas.isHardwareAccelerated) {
-                layerFailed = true
-                return
-            }
-            try {
-                for (i in tiles.indices) {
-                    val tile = tiles[i]
-                    val sprite = tile.sprite ?: continue
-                    if (!tile.view.isAttachedToWindow) continue
-                    val pose = tile.pose
-                    sprite.draw(canvas, pose, (tile.x + pose.dx) * this@UnlockWorkspace.width,
-                        (tile.y + pose.dy) * this@UnlockWorkspace.height,
-                        this@UnlockWorkspace.width, this@UnlockWorkspace.height,
-                        tile.alpha * tile.view.alpha)
-                }
-            } catch (_: Throwable) {
-                layerFailed = true
-            }
-        }
-        override fun setAlpha(alpha: Int) = Unit
-        override fun setColorFilter(colorFilter: ColorFilter?) = Unit
-        @Deprecated("Deprecated in Android")
-        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-    }
-
     fun prepare(): Boolean {
         if (width <= 0f || height <= 0f) return false
         root.getLocationOnScreen(base)
@@ -79,15 +45,9 @@ internal class UnlockWorkspace(private val root: View, private val cell: Class<*
             val row = if (tile.kind == Kind.ICON)
                 rows.indexOfFirst { kotlin.math.abs(it - tile.y) <= tolerance } else 0
             val v = tile.view
-            if (tile.kind == Kind.ICON || tile.kind == Kind.DOCK) {
-                val sprite = UnlockSprite.record(v, tile.kind == Kind.ICON)
-                tile.sprite = sprite
-                if (sprite != null) tile.y += (sprite.pivotY - v.height * .5f) / height
-            }
             tile.pose = UnlockFlight.Pose(tile.kind, tile.x, tile.y, row.coerceAtLeast(0), rows.size)
-            if (tile.sprite != null) continue
             // Hotseat and grid parents normally clip icons at the row edge.
-            var parent = tile.view.parent as? ViewGroup
+            var parent = v.parent as? ViewGroup
             while (parent != null && parent !== root && !clips.containsKey(parent)) {
                 clips[parent] = Clip(parent)
                 parent = parent.parent as? ViewGroup
@@ -174,45 +134,30 @@ internal class UnlockWorkspace(private val root: View, private val cell: Class<*
             if (clip.children) clip.group.clipChildren = false
             if (clip.padding) clip.group.clipToPadding = false
         }
-        if (tiles.any { it.sprite != null }) {
-            overlay.setBounds(0, 0, root.width, root.height)
-            root.overlay.add(overlay)
-            layerAdded = true
-        }
         frame(0f)
     }
 
     fun frame(fraction: Float) {
-        check(!layerFailed && root.width.toFloat() == width && root.height.toFloat() == height)
+        check(root.width.toFloat() == width && root.height.toFloat() == height)
         for (i in tiles.indices) {
             val tile = tiles[i]
             val v = tile.view
             if (!v.isAttachedToWindow) continue
             val pose = tile.pose
             pose.sample(fraction)
-            if (tile.sprite != null) {
-                v.transitionAlpha = 0f
-                continue
-            }
             matrix.setScale(pose.scale, pose.scale, v.width * .5f, v.height * .5f)
             matrix.postTranslate(pose.dx * width, pose.dy * height)
             tile.original?.let { matrix.preConcat(it) }
+            // The launcher owns visibility, including during interruption.
+            // Never replace a live tile with a copy or save a transient alpha.
+            tile.changed = true
             v.setAnimationMatrix(matrix)
-            v.transitionAlpha = tile.alpha * pose.alpha
         }
-        if (layerAdded) overlay.invalidateSelf()
     }
 
     fun restore() {
-        if (layerAdded) {
-            runCatching { root.overlay.remove(overlay) }
-            layerAdded = false
-        }
         for (tile in tiles) {
-            if (tile.sprite == null) runCatching { tile.view.setAnimationMatrix(tile.original) }
-            runCatching { tile.sprite?.dispose() }
-            tile.sprite = null
-            runCatching { tile.view.transitionAlpha = tile.alpha }
+            if (tile.changed) runCatching { tile.view.setAnimationMatrix(tile.original) }
         }
         for (clip in clips.values) {
             runCatching {

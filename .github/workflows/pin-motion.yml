@@ -359,12 +359,12 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
           cp glasmio-check.npz bixby-check.npz orb-check.npz dist/
-          apk=LiquidBar-2.9.0-pin.44.apk
+          apk=LiquidBar-2.9.0-pin.45.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='115' versionName='2.9.0-pin.44'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='116' versionName='2.9.0-pin.45'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -373,7 +373,7 @@ jobs:
           done
           unzip -p "$apk" META-INF/xposed/java_init.list | grep -Fx 'com.backbar.crystal.xposed.ModuleMain'
           unzip -p "$apk" META-INF/xposed/scope.list | grep -Fx 'com.android.systemui'
-          unzip -p "$apk" META-INF/xposed/scope.list | grep -Fx 'com.sec.android.app.launcher'
+          if unzip -p "$apk" META-INF/xposed/scope.list | grep -Fx 'com.sec.android.app.launcher'; then exit 1; fi
           unzip -p "$apk" META-INF/xposed/scope.list | grep -Fx 'com.samsung.android.bixby.agent'
           unzip -p "$apk" META-INF/xposed/scope.list | grep -Fx 'com.android.settings'
           unzip -p "$apk" assets/liquidbar/DMSans_400Regular.ttf | cmp - ../app/src/main/assets/liquidbar/DMSans_400Regular.ttf
@@ -386,6 +386,6 @@ jobs:
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.44
+          name: LiquidBar-2.9.0-pin.45
           path: dist/*
           if-no-files-found: error

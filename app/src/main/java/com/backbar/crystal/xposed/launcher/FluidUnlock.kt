@@ -45,7 +45,7 @@ internal object FluidUnlock {
         ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS,false)
     private fun sessionEnabled() = if (coverReveal) coverEnabled() else enabled()
     private data class Item(val view: WeakReference<View>, val anchorX: Float, val anchorY: Float,
-        val delay: Long, val alpha: Float, val dock: Boolean)
+        val delay: Long, val dock: Boolean)
     private fun enabled() = ModulePrefs.boolean(PrefKeys.ENABLED, false) &&
         ModulePrefs.boolean(PrefKeys.FLUID_UNLOCK, false)
 
@@ -166,7 +166,6 @@ internal object FluidUnlock {
                 val scale=CoverSheetMotion.iconScale(wallpaperAlpha)
                 matrix.setScale(scale,scale,item.anchorX,item.anchorY)
             }
-            view.transitionAlpha=item.alpha
             view.setAnimationMatrix(matrix)
         }
     }
@@ -227,7 +226,7 @@ internal object FluidUnlock {
                 (root.width / 2f).coerceAtLeast(1f)
             // Preserve ordinary view alpha, scale, translations and pivots.
             items += Item(WeakReference(v), centerX - xy[0], centerY - xy[1],
-                if (v in dock) 0L else FluidUnlockMotion.delay(row, column), v.transitionAlpha, v in dock)
+                if (v in dock) 0L else FluidUnlockMotion.delay(row, column), v in dock)
         }
         root.addOnAttachStateChangeListener(detachListener)
         return true
@@ -330,18 +329,16 @@ internal object FluidUnlock {
             if (item.dock) {
                 val d = FluidUnlockMotion.dockProgress(time - item.delay)
                 matrix.setTranslate(0f, view.height * (if(coverReveal) .65f else 3f) * (1f-d))
-                view.transitionAlpha = item.alpha * (d*2.5f).coerceIn(0f,1f)
             } else {
                 val scale = if(coverReveal) (1f+.48f*(1f-p)).coerceIn(.96f,1.48f) else FluidUnlockMotion.scale(p)
                 matrix.setScale(scale, scale, item.anchorX, item.anchorY)
-                view.transitionAlpha = item.alpha * FluidUnlockMotion.alpha(p)
             }
             view.setAnimationMatrix(matrix)
         }
     }
 
     private fun finish() {
-        // Keep the session alive locally until restoring the overlay. The
+        // Keep the session alive locally until restoring tile transforms. The
         // update listener owns the grid strongly only while it is running.
         val grid = workspace?.get()
         val a = animator
@@ -357,7 +354,6 @@ internal object FluidUnlock {
             val view = item.view.get() ?: continue
             runCatching {
                 view.setAnimationMatrix(null)
-                view.transitionAlpha = item.alpha
             }
         }
         items.clear()

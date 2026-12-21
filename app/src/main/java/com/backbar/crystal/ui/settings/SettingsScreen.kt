@@ -288,40 +288,10 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 Column(Modifier.padding(16.dp)) { PreviewButtons(PreviewSurface.STACK) }
             }
         }
-        item(key = "fluid_unlock") {
-            RootedMenuRow("Fluid unlock animation",
-                if (status.launcherScoped) "Dock first, then apps and widgets. Uses your current wallpaper."
-                else "Select One UI Home in LSPosed and restart the launcher.",
-                R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FLUID_UNLOCK), enabled,
-                { viewModel.onToggle(GlassToggle.FLUID_UNLOCK, it) })
-        }
-        if (enabled && state.settings.isOn(GlassToggle.FLUID_UNLOCK)) item(key = "unlock_speed") {
-            val level = GlassLevel.FLUID_UNLOCK_DURATION
-            val saved = state.settings.level(level).coerceIn(level.min, level.max)
-            var draft by remember(saved) { mutableStateOf(saved) }
-            GlassContainer(Panel, Modifier.fillMaxWidth(), exportForControls = false) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(levelLabel(level)), color = Color.White, fontSize = 16.sp,
-                            modifier = Modifier.weight(1f))
-                        Text("${draft.roundToInt()} ms", color = Silver, fontWeight = FontWeight.Medium)
-                    }
-                    androidx.compose.material3.Slider(
-                        value = draft, valueRange = level.min..level.max, steps = 12,
-                        onValueChange = { draft = (it / 50f).roundToInt() * 50f },
-                        onValueChangeFinished = { viewModel.onLevelChange(level, draft) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Faster", color = Muted, fontSize = 13.sp)
-                        TextButton(onClick = { viewModel.onLevelReset(level) }) {
-                            Text("Reset to 650 ms", color = Silver)
-                        }
-                        Text("Slower", color = Muted, fontSize = 13.sp)
-                    }
-                }
-            }
+        item(key = "home_recovery") {
+            RootedMenuRow("One UI Home protection",
+                "Launcher effects are paused to keep icons visible. Leave One UI Home unchecked in LSPosed.",
+                R.drawable.ic_section_system_apps)
         }
         item(key = "ios_lockscreen_gestures") {
             RootedMenuRow("iPhone-style lock screen gestures", if (state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS))
@@ -363,7 +333,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                 onToggle = { viewModel.onToggle(GlassToggle.SWITCH_SINGLE_TAP, it) })
         }
         item(key = "search_bars") {
-            RootedMenuRow("Liquid Glass search bars", "Finder input and results, One UI Home and Settings search",
+            RootedMenuRow("Liquid Glass search bars", "Settings search only. Finder is paused.",
                 R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.SEARCH_BARS), enabled,
                 { viewModel.onToggle(GlassToggle.SEARCH_BARS, it) }, onOpenStatus)
         }
@@ -383,8 +353,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
             val root = androidx.compose.ui.platform.LocalView.current.rootView
             val note = when {
                 !status.bixbyScoped -> "Select Bixby in LSPosed, then restart Bixby. Tap here to preview."
-                !status.launcherScoped -> "Select One UI Home in LSPosed for live icon refraction. Tap to preview."
-                else -> "Up to 120 Hz in portrait and landscape. Hold the Side button for Bixby on One UI Home. The glow follows speech on supported versions. Tap for a weather demo."
+                else -> "Voice glow runs inside Bixby. Live Home refraction is paused. Tap for a weather demo."
             }
             RootedMenuRow("Bixby Liquid Glass", note, R.drawable.ic_section_glass, bixbyGlass, enabled,
                 { viewModel.onToggle(GlassToggle.BIXBY_GLASS, it) }) {
@@ -405,10 +374,6 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                     Toast.makeText(context,"Preview unavailable on this display",Toast.LENGTH_SHORT).show()
                 }
             }
-        }
-        item(key = "launcher") {
-            RootedMenuRow("Launcher menus", "Long-press app shortcuts", R.drawable.ic_section_system_apps,
-                state.settings.isOn(GlassToggle.LAUNCHER_POPUP), enabled, { viewModel.onToggle(GlassToggle.LAUNCHER_POPUP, it) }, null)
         }
         item(key = "dialogs") {
             RootedMenuRow("Installer dialogs", "Install and uninstall prompts", R.drawable.ic_section_dialogs,

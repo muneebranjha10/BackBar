@@ -1,16 +1,11 @@
 package com.backbar.crystal.xposed
 
-import com.backbar.crystal.BuildConfig
 import com.backbar.crystal.data.source.ReportContract
 import com.backbar.crystal.xposed.bixby.BixbyGlass
-import com.backbar.crystal.xposed.bixby.HomeLens
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.apps.AppModule
 import com.backbar.crystal.xposed.apps.SearchBarGlass
 import com.backbar.crystal.xposed.apps.DisplayGlassPreference
-import com.backbar.crystal.xposed.launcher.LauncherPopupGlass
-import com.backbar.crystal.xposed.launcher.FluidUnlock
-import com.backbar.crystal.xposed.launcher.LauncherCoverSheet
 import com.backbar.crystal.xposed.systemui.SystemUiModule
 import com.backbar.crystal.xposed.systemui.LockFrost
 import com.backbar.crystal.xposed.systemui.SamsungWallpaperProvider
@@ -24,7 +19,7 @@ import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 class ModuleMain : XposedModule() {
 
     private var processName: String? = null
-    private val switchSettingsPackages = setOf("com.android.settings", "com.samsung.android.lool", LauncherPopupGlass.PACKAGE)
+    private val switchSettingsPackages = setOf("com.android.settings", "com.samsung.android.lool")
     private var deviceCareStarted = false
 
     override fun onModuleLoaded(param: ModuleLoadedParam) {
@@ -32,6 +27,7 @@ class ModuleMain : XposedModule() {
     }
 
     override fun onPackageReady(param: PackageReadyParam) {
+        if (ReportContract.isHomeHost(param.packageName, processName)) return
         if (!param.isFirstPackage && !(processName == param.packageName && param.packageName in switchSettingsPackages)) return
         when (param.packageName) {
             // Optional manual LSPosed scope, separate from SystemUI.
@@ -109,28 +105,6 @@ class ModuleMain : XposedModule() {
                 if (!AppModule.claim()) return
                 HookEnv.init(this, param.classLoader)
                 AppModule.start(param.applicationInfo)
-            }
-            LauncherPopupGlass.PACKAGE -> {
-                if (processName != null && processName != param.packageName) return
-                if (!LauncherPopupGlass.claim()) return
-                HookEnv.init(this, param.classLoader)
-                ModulePrefs.init(this, param.applicationInfo?.deviceProtectedDataDir)
-                runCatching { HomeLens.install() }
-                    .onFailure { HookEnv.log("Home lens unavailable", it) }
-                if (BuildConfig.HOME_SLIDE_AVAILABLE) {
-                    runCatching { LauncherCoverSheet.install() }
-                        .onFailure { HookEnv.log("LauncherCoverSheet install failed", it) }
-                }
-                runCatching { FluidUnlock.install() }
-                    .onFailure { HookEnv.log("FluidUnlock install failed", it) }
-                runCatching { LauncherPopupGlass.start() }
-                    .onFailure { HookEnv.log("LauncherPopupGlass install failed", it) }
-                SearchBarGlass.install()
-                NativeCrystalSwitch.install(discoverSettingsViews = true, useOriginalCompose = false) {
-                    ModulePrefs.boolean(PrefKeys.ENABLED, false) &&
-                        ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false)
-                }
-                ModulePrefs.addListener { NativeCrystalSwitch.refresh() }
             }
             else -> {
                 // Only packages explicitly selected by the user in LSPosed reach this path.
