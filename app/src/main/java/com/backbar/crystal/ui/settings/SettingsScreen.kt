@@ -354,42 +354,18 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.IOS_LOCKSCREEN_GESTURES), enabled,
                                 { viewModel.onToggle(GlassToggle.IOS_LOCKSCREEN_GESTURES, it) })
                         }
-                    }
-                    EffectGroup.ALERTS -> {
-                        item(key = "liquid_banners") {
-                            RootedMenuRow("Liquid notifications",
-                                "Home and apps · Use detailed pop-ups. Tap a collapsed banner for available actions.",
-                                R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.HEADS_UP), enabled,
-                                { viewModel.onToggle(GlassToggle.HEADS_UP, it) })
-                        }
-                        if (state.settings.isOn(GlassToggle.HEADS_UP)) item(key = "liquid_banner_modes") {
-                            val mode = state.settings.level(GlassLevel.NOTIFICATION_STYLE).toInt().coerceIn(0, 3)
-                            GlassContainer(Panel, Modifier.fillMaxWidth(), exportForControls = false) {
-                                Column(Modifier.padding(16.dp)) {
-                                    GlassStyleMenu("Banner style", listOf("Live Glass", "Prism", "Droplet", "Liquid Bloom"),
-                                        mode, enabled) { viewModel.onLevelChange(GlassLevel.NOTIFICATION_STYLE, it.toFloat()) }
-                                    PreviewButtons()
-                                }
-                            }
-                        }
-                        item(key = "ios_notification_center") {
-                            RootedMenuRow("iOS Notification Center",
-                                "Glass for Samsung’s visible cards. Choose detailed lock screen notifications in Settings.",
-                                R.drawable.ic_section_glass, state.settings.isOn(GlassToggle.IOS_NOTIFICATION_CENTER), enabled,
-                                { viewModel.onToggle(GlassToggle.IOS_NOTIFICATION_CENTER, it) })
-                        }
                         item(key = "stack_notifications") {
                             val summary = when {
                                 !enabled -> "Enable LiquidBar first"
                                 !active -> connection
                                 status.stackHooks == 0 -> "Lock screen stack unavailable. See Diagnostics."
                                 !state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS) ->
-                                    "Show full-size glass cards on the lock screen."
+                                    "Stack detailed lock screen notifications above the shortcuts."
                                 status.stackHooks == null -> "Waiting for the System UI report"
                                 !status.stackEnabled -> "Waiting for System UI to apply the stack setting"
                                 !status.stackDrawn ->
-                                    "Cards open at full size. Samsung manages grouped notifications."
-                                else -> "Tap × to fold separate cards. Tap the stack to reopen."
+                                    "Waiting for two separate, detailed notifications."
+                                else -> "Tap the stack to expand. Tap × to fold it again."
                             }
                             RootedMenuRow("Stack notifications", summary,
                                 R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS), enabled,

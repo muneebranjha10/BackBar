@@ -434,12 +434,13 @@ internal object LockNotificationStack {
 
         fun apply(index: Int, target: Float, open: Float, previousBottom: Float, arrival: Float, moving: Boolean): Float {
             val next = StackArrival.mix(startTop, target, arrival)
-            y = if (open >= 1f && arrival >= 1f) baseY else next - view.top
+            y = next - view.top
             val cut = if (open >= 1f && arrival >= 1f) 0 else StackGeometry.reveal(index, next, previousBottom, height)
-            // Preserve Samsung's own lateral insets throughout the reveal.
+            // Taper only the exposed rear strips, preserving native scale and text.
+            val inset = StackGeometry.inset(index, width, open)
             clip = if (cut == 0) baseClip else revealClip.apply {
-                set(maxOf(0, baseClip?.left ?: 0), maxOf(cut, baseClip?.top ?: 0),
-                    minOf(this@Row.width, baseClip?.right ?: this@Row.width),
+                set(maxOf(inset, baseClip?.left ?: 0), maxOf(cut, baseClip?.top ?: 0),
+                    minOf(this@Row.width - inset, baseClip?.right ?: this@Row.width),
                     minOf(this@Row.height, baseClip?.bottom ?: this@Row.height))
             }
             if (view.translationY != y) view.translationY = y
@@ -496,6 +497,7 @@ internal object LockNotificationStack {
         private var arrival = 1f
         private var arriving: ValueAnimator? = null
         private var foldedBottom = 0f
+        private var openOffset = 0f
         private var anchorHostY = 0
         private var anchorScreenHeight = 0
         private var nextRowTop: Float? = null
@@ -525,8 +527,6 @@ internal object LockNotificationStack {
             return StackSwipe.canHandoff(expanded, dy,
                 readyDeck = { dragReady(group) }, nativeList = { canOpenList(group) })
         }
-        // A newly visible host has no user fold intent. Wake, rebind, PIN
-        // dismissal and arrivals must keep the original Samsung list open.
         private var expanded = StackPresentation.OPEN_ON_WAKE
         private var revealUntil = 0L
         private var pendingPull: StackPull? = null
@@ -771,6 +771,7 @@ internal object LockNotificationStack {
         private fun applyPlacement(p: StackPlacement) {
             anchor = p.front
             foldedBottom = p.bottom
+            openOffset = p.offset
             anchorWindowBottom = foldedBottom + anchorHostY
         }
 
@@ -788,10 +789,10 @@ internal object LockNotificationStack {
             var previousBottom = 0f
             for ((i, row) in rows.withIndex()) {
                 val y = StackGeometry.top(i, rows.first().height.toFloat(), row.height.toFloat(),
-                    anchor, row.top, d, progress)
+                    anchor, row.top + openOffset, d, progress)
                 previousBottom = row.apply(i, y, progress, previousBottom, arrival, moving)
             }
-            if (progress >= 1f) {
+            if (progress >= 1f && openOffset == 0f) {
                 shelf?.let { if (it.translationY == assignedShelfY) it.translationY = nativeShelfY }
                 assignedShelfY = Float.NaN
             } else followShelf(previousBottom, d)
@@ -873,7 +874,7 @@ internal object LockNotificationStack {
             // gesture controls the open fraction.
             val d = group.resources.displayMetrics.density
             pendingPull = null
-            pull = StackPull(progress, d, slop, anchor - rows.first().top, downTime, openDownward = true)
+            pull = StackPull(progress, d, slop, anchor - rows.first().top - openOffset, downTime, openDownward = true)
             return true
         }
 

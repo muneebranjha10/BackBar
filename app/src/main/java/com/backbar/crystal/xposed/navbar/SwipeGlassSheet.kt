@@ -282,9 +282,9 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                         val lens = sheetLens ?: BackdropV2Lens().also { sheetLens = it }
                         lens.draw(canvas, path, f, sampleX, sampleY,
                             width.toFloat(), height.toFloat(), radii,
-                            (if(homeLens) 18f else 34f)*density,(if(homeLens) 8f else 23f)*density,
+                            (if(homeLens) 18f else 43f)*density,(if(homeLens) 8f else 31f)*density,
                             continuousEdge = true, fast = fast, opacity = opacity,
-                            dispersionOverride=if(homeLens) .18f else null,clearCover=homeLens)
+                            dispersionOverride=if(homeLens) .18f else .62f,clearCover=homeLens)
                     }.getOrElse {
                         shaderRetryAt = now + 5000L
                         sheetLens = null
@@ -303,7 +303,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 val save = canvas.save()
                 try {
                     canvas.clipPath(path)
-                    val strength = appearance * (if (refracted) .54f else 1f)
+                    val strength = appearance * (if (refracted) .68f else 1f)
                     paint.style = Paint.Style.FILL
                     paint.shader = fallbackGradient ?: android.graphics.LinearGradient(0f,
                         height - minOf(height.toFloat(),42f*density),0f,height.toFloat(),
@@ -378,8 +378,8 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
                 if (!canvas.isHardwareAccelerated) return@run false
                 val lens = pillLens ?: BackdropV2Lens().also { pillLens = it }
                 lens.draw(canvas, pillPath, f, sampleX, sampleY, w, h, pillRadii,
-                    h * .5f, minOf(h * .46f, 6f * density),
-                    fast = fast, opacity = opacity, dispersionOverride = .42f, pill = true,
+                    h * .5f, minOf(h * .62f, 8f * density),
+                    fast = fast, opacity = opacity, dispersionOverride = .56f, pill = true,
                     liveBlur = com.backbar.crystal.xposed.prefs.ModulePrefs.float(
                         com.backbar.crystal.data.source.PrefKeys.NAV_BAR_STYLE,0f).toInt() == 2)
             }.let { rendered ->
@@ -389,7 +389,7 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
             }.also { ok ->
                 if (ok) {
                     pillPaint.style = Paint.Style.STROKE
-                    pillPaint.strokeWidth = 1.25f
+                    pillPaint.strokeWidth = maxOf(1f, .56f*density)
                     pillPaint.color = 0x70FFFFFF
                     canvas.drawPath(pillPath, pillPaint)
                 }

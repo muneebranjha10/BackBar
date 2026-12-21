@@ -56,7 +56,7 @@ float4 profile(float2 pos) {
 """
     const val SHELL = PROFILE + """
 uniform float voice;
-float4 panel(float d, float y) {
+float4 panel(float d, float y, float x) {
     float folded = .14+.26*smoothstep(.48,1.,y);
     float3 ink = float3(.019,.019,.027)*(1.-.8*card)+float3(.05,.04,.09)*folded;
     float transmit = mix(smoothstep(.07,.96,y), smoothstep(-.23,1.,y),card);
@@ -73,6 +73,13 @@ float4 panel(float d, float y) {
     float shine = rim*clamp(.58+.38*y,.24,1.)*.73 + (.043+.012*card)*halo;
     shine += card*.11*exp(-max(0.,d)*19./size.y)*smoothstep(.35,1.,y);
     ink = mix(ink,mix(float3(.8,.87,1.),float3(1.),rim),shine);
+    // Carry a spectral reflection through processing and into the reply rim.
+    // The effect is independent of speech events and stays outside the text bed.
+    float phase = 3.2*x + 3.8*time + 1.15*y;
+    float3 prism = .52 + .46*cos(phase + float3(0.,2.1,4.2));
+    float lip = exp(-max(0.,d)/max(1.,unit*6.));
+    float ribbon = ga((y-.67-.085*sin(phase))*6.)*(1.-card);
+    ink = addlight(ink,prism*(.52*lip + .43*ribbon));
     a += (1.-a)*shine;
     return float4(ink*a,a);
 }
@@ -81,7 +88,7 @@ half4 main(float2 p) {
     float2 uv = pos/size;
     if (wave < .0001) {
         float d = cardDistance(pos);
-        return half4(panel(d,uv.y)*smoothstep(-.8,.8,d));
+        return half4(panel(d,uv.y,uv.x)*smoothstep(-.8,.8,d));
     }
     float4 surface = profile(pos);
     float sd = surface.x/unit;
@@ -120,7 +127,7 @@ half4 main(float2 p) {
     col += float3(.15,.16,.22)*(ga((v+.04)*4.2)*.41*openT);
     float closing = smoothstep(.055,.327,releaseT);
     float throat = ga((releaseT-.265)/.075);
-    float beam = smoothstep(.065,.259,age)*(1.-smoothstep(.06,.36,releaseT));
+    float beam = (.64+.36*smoothstep(.00,.155,age))*(1.-smoothstep(.06,.36,releaseT));
     float face=(.53+.47*cos(theta-2.12+.17*speed));
     float under=smoothstep(-.55,.5,v);
     float ramp=smoothstep(-.96,.60,v);
@@ -168,7 +175,7 @@ half4 main(float2 p) {
     float dz=v-h0;
     float roll=sin(phase+1.6+.42*u);
     float seam=dz-(.052+.070*amp)*curve*sin(4.2*u-phase);
-    float spread=(.077+.123*amp)*curve*(1.+.21*sin(7.*t+3.1*u))+.012*gate;
+    float spread=(.094+.115*amp)*curve*(1.+.21*sin(7.*t+3.1*u))+.012*gate;
     float wide=1.-smoothstep(max(0.,spread-.026),spread+.028,abs(dz));
     float m=.50+.54*u+.19*sin(phase+.7);
     float3 cold=mix(float3(.28,.055,1.),float3(.015,.25,1.),smoothstep(.08,.38,m));
@@ -203,7 +210,7 @@ half4 main(float2 p) {
     col = min(col,float3(.82))+.18*(1.-exp(-5.5555*max(col-.82,0.)));
     float a = 1.-pass*dim*(1.-polish)*(1.-sat(spec))*(1.-.96*core);
     a = max(a,max(col.r,max(col.g,col.b)));
-    return half4(mix(outside,mix(panel(surface.x,v),float4(col,a),wave),edge));
+    return half4(mix(outside,mix(panel(surface.x,v,u),float4(col,a),wave),edge));
 }
 """
     // Bound exclusively to the launcher's own content, never a screen capture.

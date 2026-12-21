@@ -5,24 +5,19 @@ import com.backbar.crystal.xposed.notifications.StackGeometry
 import org.junit.Test
 
 class StackContinuityTest {
-    @Test fun wakePreservesNativeRowsWhileClockAndWallpaperSettle() {
+    @Test fun wakeStaysFoldedWhileClockAndWallpaperSettle() {
         val open = StackPresentation.fraction(StackPresentation.OPEN_ON_WAKE)
-        assertEquals(1f, open, 0f)
+        assertEquals(0f, open, 0f)
         for (frame in 0..120) {
-            var top = 630.33f + frame * .187f
-            var previous = 0f
+            val top = 630.33f + frame * .187f
             for ((i, h) in listOf(196, 209, 250).withIndex()) {
                 val y = StackGeometry.top(i,196f,h.toFloat(),1400f,top,3f,open)
-                assertEquals(top, y, 0f)
-                assertEquals(0, StackGeometry.reveal(i,y,previous,h))
-                assertEquals(1f, StackGeometry.scale(i,open), 0f)
-                previous = top + h
-                top = previous + 12.5f
+                assertEquals(1596f + 48f*i, y+h, .001f)
             }
         }
     }
 
-    @Test fun groupsBelongToSamsungAndOnlyExplicitFoldShowsPeeks() {
+    @Test fun groupsBelongToSamsungAndIndependentRowsFold() {
         assertFalse(StackPresentation.independent(true,false,false))
         assertFalse(StackPresentation.independent(false,true,false))
         assertFalse(StackPresentation.independent(false,true,true))
@@ -30,7 +25,7 @@ class StackContinuityTest {
         assertTrue(StackPresentation.independent(false,false,false))
         val closed = StackPresentation.fraction(false)
         val y = StackGeometry.top(1,205f,170f,1320f,620f,3f,closed)
-        assertEquals(21, 170 - StackGeometry.reveal(1,y,1525f,170))
+        assertEquals(48, 170 - StackGeometry.reveal(1,y,1525f,170))
         for (i in 0..8) for (step in 0..100)
             assertEquals(1f,StackGeometry.scale(i,step/100f),0f)
     }
@@ -60,7 +55,7 @@ class StackContinuityTest {
     }
 
     @Test fun animateDelayedFirstFoldAndMembershipChangesOnlyWhenIdle() {
-        assertTrue(StackContinuity.animate(0, 2, false, true))
+        assertFalse(StackContinuity.animate(0, 2, false, true))
         assertTrue(StackContinuity.animate(2, 3, true, true))
         assertTrue(StackContinuity.animate(3, 2, true, true))
         assertFalse(StackContinuity.animate(2, 2, true, true))

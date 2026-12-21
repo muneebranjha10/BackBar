@@ -143,7 +143,6 @@ internal fun StudioShell(
 
 internal fun EffectGroup.icon() = when (this) {
     EffectGroup.LOCK -> R.drawable.ic_section_lockscreen
-    EffectGroup.ALERTS -> R.drawable.ic_section_notifications
     EffectGroup.SYSTEM -> R.drawable.ic_section_controls
 }
 

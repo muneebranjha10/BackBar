@@ -16,16 +16,23 @@ class StackGeometryTest {
         assertNotEquals(PrefKeys.IOS_NOTIFICATION_CENTER, PrefKeys.STACK_NOTIFICATIONS)
     }
 
+    @Test fun rearStripsTaperUntilExpanded() {
+        assertEquals(0, StackGeometry.inset(0,1000,0f))
+        assertEquals(32, StackGeometry.inset(1,1000,0f))
+        assertEquals(64, StackGeometry.inset(2,1000,0f))
+        assertEquals(0, StackGeometry.inset(2,1000,1f))
+    }
+
     @Test fun twoRearPeeksSurviveUnequalHeights() {
         val heights = listOf(201, 380, 164, 244, 195)
         var previousBottom = 0f
         for ((i, h) in heights.withIndex()) {
             val y = StackGeometry.top(i, 201f, h.toFloat(), 500f, 0f, 3f, 0f)
             val cut = StackGeometry.reveal(i, y, previousBottom, h)
-            assertEquals(listOf(201, 21, 21, 0, 0)[i], h - cut)
+            assertEquals(listOf(201, 48, 48, 0, 0)[i], h - cut)
             previousBottom = y + h
         }
-        assertEquals(743f, previousBottom, 0f)
+        assertEquals(797f, previousBottom, 0f)
     }
 
     @Test fun nativeGeometryIsRestoredAtSpringEnd() {
@@ -110,7 +117,7 @@ class StackGeometryTest {
             var top = 0f
             val native = heights.map { h -> top.also { top += h + random.nextInt(0, 16) * density } }
             val end = native.last() + heights.last()
-            val anchor = end - heights.first() - StackGeometry.depth(heights.lastIndex) * 7f * density
+            val anchor = end - heights.first() - StackGeometry.depth(heights.lastIndex) * StackGeometry.STEP_DP * density
             for (frame in 0..60) {
                 val open = frame / 60f
                 var bottom = 0f

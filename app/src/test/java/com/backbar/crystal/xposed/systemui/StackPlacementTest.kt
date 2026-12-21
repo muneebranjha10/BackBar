@@ -8,7 +8,7 @@ class StackPlacementTest {
     @Test fun bottomEdgeIsSharedByFoldedAndOpenRows() {
         val placement = StackPlacement.fit(2416, 0, 2416, 2416, 540f, 203, 1197f, 3, null, 3f)!!
         assertEquals(1947.296f, placement.bottom, .01f)
-        assertEquals(1702.296f, placement.front, .01f)
+        assertEquals(1648.296f, placement.front, .01f)
         assertEquals(750.296f, placement.offset, .01f)
         for (step in 0..20) {
             val last = StackGeometry.top(2, 203f, 185f, placement.front,
@@ -23,7 +23,7 @@ class StackPlacementTest {
             val p = StackPlacement.fit(2340, 320, 1800, 1713, 185f, 176, last, count, null, 3f)!!
             assertEquals(1713f, 320f + p.bottom, .01f)
             assertEquals(p.bottom, last + p.offset, .01f)
-            assertEquals(p.bottom, p.front + 176 + minOf(count-1, 2)*21, .01f)
+            assertEquals(p.bottom, p.front + 176 + minOf(count-1, 2)*48, .01f)
         }
     }
 

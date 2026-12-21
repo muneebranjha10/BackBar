@@ -19,9 +19,9 @@ internal object SwipeVisualPolicy {
 
     // Retain contrast without painting over the refracted wallpaper.
     fun pillTint(style: Int, hasTexture: Boolean): Int = when {
-        style !in 2..3 -> if (hasTexture) 147 else 255
-        hasTexture && style == 2 -> 86
-        hasTexture -> 40
+        style !in 2..3 -> if (hasTexture) 92 else 255
+        hasTexture && style == 2 -> 62
+        hasTexture -> 30
         else -> 164
     }
 

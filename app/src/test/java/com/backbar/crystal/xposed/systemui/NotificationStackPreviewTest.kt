@@ -81,7 +81,7 @@ class NotificationStackPreviewTest {
         assertFalse(StackMaterial.refresh(false, true, true, true))
         assertFalse(StackMaterial.refresh(true, false, false, false))
         assertTrue(StackMaterial.STOCK_INK in 1..80)
-        assertTrue(StackMaterial.EDGE_OPACITY in .2f..0.4f)
+        assertTrue(StackMaterial.EDGE_OPACITY in .65f..0.85f && StackMaterial.TRANSMISSION in .50f..0.70f)
     }
 
     @Test fun smallNativeClipsDoNotMakeTheEntireGlassDisappear() {

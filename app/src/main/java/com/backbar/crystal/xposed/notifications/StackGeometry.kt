@@ -4,7 +4,10 @@ package com.backbar.crystal.xposed.notifications
 internal object StackGeometry {
     const val MAX_CARDS = 5
     const val REAR_LAYERS = 2
-    const val STEP_DP = 7f
+    const val STEP_DP = 16f
+
+    fun inset(index: Int, width: Int, open: Float): Int =
+        (width.coerceAtLeast(0) * .032f * depth(index) * (1f - unit(open))).toInt()
     const val GAP_DP = 8f
 
     fun depth(index: Int) = index.coerceIn(0, REAR_LAYERS)

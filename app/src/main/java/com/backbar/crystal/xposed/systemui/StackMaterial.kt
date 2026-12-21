@@ -12,11 +12,11 @@ internal object StackMaterial {
     fun linkedChild(containerOwner: Boolean, summaryContainer: Boolean, childOwner: Boolean) =
         containerOwner && summaryContainer && childOwner
 
-    const val STOCK_INK = 49
+    const val STOCK_INK = 30
     const val COINCIDENT_INK = 13
     // Keep the live wallpaper visible through the sampled glass layer.
-    const val EDGE_OPACITY = .40f
-    const val TRANSMISSION = .40f
+    const val EDGE_OPACITY = .76f
+    const val TRANSMISSION = .62f
 
     data class Clip(val top: Int, val bottom: Int)
 

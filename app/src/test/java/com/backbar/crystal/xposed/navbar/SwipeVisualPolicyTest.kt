@@ -90,7 +90,7 @@ class SwipeVisualPolicyTest {
         }
         for (style in 0..1) {
             assertEquals(255,SwipeVisualPolicy.pillTint(style,false))
-            assertEquals(147,SwipeVisualPolicy.pillTint(style,true))
+            assertEquals(92,SwipeVisualPolicy.pillTint(style,true))
         }
     }
     @Test fun softStartAndEnd() {

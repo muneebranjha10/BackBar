@@ -67,7 +67,7 @@ object GlassConfig {
         private set
     var notificationFooterTint = PrefKeys.DEFAULT_NOTIFICATION_FOOTER_TINT / 100f
         private set
-    var headsUp = PrefKeys.DEFAULT_MODULE
+    var headsUp = false
         private set
     @Volatile var notificationStyle = 0
         private set
@@ -343,14 +343,14 @@ object GlassConfig {
         iosPin = ModulePrefs.float(PrefKeys.PIN_DESIGN, 0f) == 1f
         pinKeyMotion = ModulePrefs.boolean(PrefKeys.PIN_KEY_MOTION, false)
         stackNotifications = ModulePrefs.boolean(PrefKeys.STACK_NOTIFICATIONS, false)
-        iosNotificationCenter = ModulePrefs.boolean(PrefKeys.IOS_NOTIFICATION_CENTER, false)
+        iosNotificationCenter = false
         useNativeHomeClock = ModulePrefs.float(PrefKeys.COVER_CLOCK_STYLE, 0f).toInt() == 0
         homeCoverGlass = ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS, false)
         notifications = ModulePrefs.boolean(PrefKeys.NOTIFICATIONS, false)
         notificationTint = percent(PrefKeys.NOTIFICATION_TINT, PrefKeys.DEFAULT_NOTIFICATION_TINT)
         notificationFooterTint =
             percent(PrefKeys.NOTIFICATION_FOOTER_TINT, PrefKeys.DEFAULT_NOTIFICATION_FOOTER_TINT)
-        headsUp = ModulePrefs.boolean(PrefKeys.HEADS_UP, PrefKeys.DEFAULT_MODULE)
+        headsUp = false
         notificationStyle = ModulePrefs.float(PrefKeys.NOTIFICATION_STYLE, 0f).toInt().coerceIn(0, 3)
         headsUpTint = percent(PrefKeys.HEADS_UP_TINT, PrefKeys.DEFAULT_HEADS_UP_TINT)
         lockscreenNotifications =
