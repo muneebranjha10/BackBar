@@ -567,10 +567,10 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     restoreReadableLayout()
                     return@safe
                 }
-                if (footer != null) {
+                footer?.let { actions ->
                     runCatching {
-                        if (keys.size == 10) footer.update() else footer.clear()
-                    }.onFailure { runCatching { footer.clear() } }
+                        if (keys.size == 10) actions.update() else actions.clear()
+                    }.onFailure { runCatching { actions.clear() } }
                 }
                 if (generation != LockWallpaperTracker.generation) {
                     generation = LockWallpaperTracker.generation
