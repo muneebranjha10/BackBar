@@ -191,14 +191,14 @@ internal class PinGlassKey(
                 if (glow > 0f) {
                     sweep.setTranslate(glow * radius * .55f, glow * radius * .24f)
                     pool.shader?.setLocalMatrix(sweep)
-                    pool.alpha = (opacity * glow * .32f).roundToInt()
+                    pool.alpha = (opacity * glow * .17f).roundToInt()
                     canvas.drawCircle(cx, cy, radius, pool)
                 }
                 if (darkInk) {
                     contrast.alpha = opacity
                     canvas.drawCircle(cx, cy, radius, contrast)
                 }
-                rim.alpha = (opacity * (.34f + .60f * glow)).roundToInt()
+                rim.alpha = (opacity * (.19f + .34f * glow)).roundToInt()
                 canvas.drawCircle(cx, cy, radius - rim.strokeWidth*.5f, rim)
                 reportDrawn()
                 return
