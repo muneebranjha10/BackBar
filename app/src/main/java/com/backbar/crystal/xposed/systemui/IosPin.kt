@@ -48,8 +48,18 @@ internal object IosPin {
         264f, 292f, 320f, 348f, 376f, 403f, 431f, 459f, 487f, 514f, 580f)
     private val recoil = PinKeyFrames.Track(fallMs, 1f, .95f, .85f, .75f, .60f, .45f, .30f,
         .20f, .05f, 0f, -.10f, -.15f, -.15f, -.15f, -.15f, -.10f, -.05f, -.05f, 0f, 0f)
-    private val radiance = PinKeyFrames.Track(fallMs, 1f, .95f, .89f, .82f, .71f, .59f,
-        .48f, .41f, .36f, .30f, .25f, .20f, .20f, .16f, .11f, .07f, .05f, .02f, 0f, 0f)
+    private val radiance = PinKeyFrames.Track(fallMs, 1f, .97f, .91f, .83f, .74f, .64f,
+        .55f, .47f, .42f, .39f, .35f, .32f, .29f, .26f, .20f, .16f, .11f, .06f, .03f, 0f)
+
+    // Continue the same time track across UP. Inferring time from scale
+    // shortens the attack on a quick tap because inflation is nonlinear.
+    fun release(origin: PinPose, elapsedDown: Float, progress: Float, growth: Float): PinPose {
+        val elapsed = elapsedDown.coerceIn(0f, DOWN.toFloat()) + progress * UP
+        if (!elapsed.isFinite() || elapsed >= UP) return PinKeyFrames.rest
+        if (elapsed < DOWN) return contact(origin, true, elapsed / DOWN, growth)
+        val age = elapsed - DOWN
+        return PinPose(scale = 1f + growth * recoil(age), light = radiance(age))
+    }
 
     fun contact(from: PinPose, pressed: Boolean, progress: Float, growth: Float = GROWTH): PinPose {
         val t = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 1f

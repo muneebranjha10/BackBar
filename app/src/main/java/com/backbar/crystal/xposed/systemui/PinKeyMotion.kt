@@ -575,6 +575,8 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         var growth = 0f
         private var pose = PinKeyFrames.rest
         private var pressed = false
+        private var pressOrigin = PinKeyFrames.rest
+        private var downTimeMs = 0f
         private var material: PinGlassKey? = null
         private var original: Drawable? = null
         private var recoil: Drawable? = null
@@ -610,7 +612,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     view.background = it
                 }
             }
-            if (ios && !nativePad && !deleting) glass.extraRoom = ((.18f - growth) / 1.18f).coerceIn(0f, .12f)
+            if (ios && !nativePad && !deleting) glass.extraRoom = ((IosPin.GROWTH - growth) / 1.20f).coerceIn(0f, .12f)
             glass.setBounds(0, 0, view.width, view.height)
             val down = view.isEnabled && (view.isPressed ||
                 view.background?.state?.contains(android.R.attr.state_pressed) == true)
@@ -623,6 +625,11 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             val phase = PinKeyFrames.phase(entering, pressed, down, pulse)
             if (phase == PinKeyFrames.Phase.KEEP) return
             if (phase == PinKeyFrames.Phase.PRESS || pulse) drop.stop()
+            val continuePress = ios && pressed && !down && !deleting
+            if (ios && down) {
+                pressOrigin = pose
+                downTimeMs = 0f
+            }
             pressed = down
             val arriving = phase == PinKeyFrames.Phase.ARRIVE
             // The Samsung panel already owns the entrance when its animator
@@ -639,8 +646,15 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 else -> PinKeyFrames.RELEASE_MS
             }
             if (!deleting) rate.request(view,length)
+            val reach = if (nativePad && !deleting) IosPin.GROWTH else growth
+            val origin = pressOrigin
+            val elapsed = downTimeMs
             fun sample(t: Float) = if (ios && arriving) IosPin.entrance(row, column, t)
-                else if (ios) IosPin.contact(from, down, t, if (nativePad && !deleting) .16f else growth)
+                else if (continuePress) IosPin.release(origin, elapsed, t, reach)
+                else if (ios) {
+                    if (down) downTimeMs = t * IosPin.DOWN
+                    IosPin.contact(from, down, t, reach)
+                }
                 else if (arriving) PinKeyFrames.entrance(t, nativeArrival)
                 else if (down && !deleting) PinKeyFrames.sustain(from, t, false, topRow)
                 else if (down) PinKeyFrames.contact(from, true, t, true)
@@ -670,6 +684,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     if (motion !== this) return
                     val frame = sample(time)
                     if (ios && material === glass) {
+                        if (!deleting) glass.lensScale(frame.scale)
                         pose = frame
                         glass.illuminate(frame.light)
                     }
@@ -702,6 +717,8 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             material = null
             original = null
             pose = PinKeyFrames.rest
+            pressOrigin = pose
+            downTimeMs = 0f
             pressed = false
         }
     }

@@ -239,13 +239,15 @@ half4 main(float2 p) {
         // Keep the radial sampling continuous. A folded ray repeats strips
         // of wallpaper around the perimeter of the small fingerprint keys.
         float t = clamp(len / extent, 0.0, 1.0);
-        ray = p - v * (.045 + .105 * contact + (.19 + .012 * contact) * t*t*t);
+        // Compress the outer rays without folding them back across the rim.
+        float bendT = .10 + .14 * contact + (.32 - .08 * contact) * t*t;
+        ray = p - v * bendT;
     }
     float opacity = nativeAtlasBlurOpacity(sd + shift, dp, float3(-extent / dp, 1.0, .5));
     // A soft edge during compression, with the digit drawn separately.
     opacity *= 1.0 + contact * (.20 + .58 * edgeWeight);
     // iOS reference: retain local texture, especially during contact.
-    float softRadius = min(.34 * dp, .018 * extent) * (1.0 - .28 * contact);
+    float softRadius = min(.13 * dp, .007 * extent) * (1.0 - .65 * contact);
     float blur = mix(.75 * dp * opacity, softRadius, frost);
     float3 sampled = float3(glassBlur(ray, blur).rgb);
     if (frost > .5) {
@@ -254,18 +256,24 @@ half4 main(float2 p) {
         // Use the filtered texture directly, avoiding the Clear press matrix.
         float3 rgb = clamp(sampled, 0.0, 1.0);
         float lum = dot(rgb, float3(.2126, .7152, .0722));
-        // A translucent lift on shadows and a soft shoulder on bright wallpaper.
-        float tone = .114 + .34 * (1.0 - pow(1.0 - lum, 2.4));
-        tone += contact * .074 * (1.0 - lum);
-        float3 body = float3(tone) + (rgb - lum) * (.80 + .18 * contact);
+        // Use the wallpaper hue rather than a fixed accent. Keep a shoulder
+        // for bright, neutral images so the native white digits stay legible.
+        float pulse = clamp(press, 0.0, 1.0);
+        float chroma = max(rgb.r, max(rgb.g,rgb.b)) - min(rgb.r, min(rgb.g,rgb.b));
+        float saturation = smoothstep(.015,.16,chroma);
+        float tone = .115 + .339 * (1.0 - pow(max(1.0 - lum,0.0), 2.15));
+        float gain = 1.0 - exp(-5.4 * lum);
+        float energy = gain * (1.0 - smoothstep(.46, .97, lum));
+        tone += pulse * (.042 * (1.0-lum) + energy * (.25 + .31*saturation));
+        float3 body = float3(tone) + (rgb - lum) * (1.03 + pulse * (1.22 + 1.06 * energy));
         float sky = clamp(.5 + .5 * dot(normal, float2(-.42, -.9075)), 0.0, 1.0);
         float3 pearl = float3(.96, .985, 1.0);
-        float3 edge = mix(rgb, pearl, .08 + .23 * sky * sky);
-        float3 color = mix(body, edge, smoothstep(.66, .98, t));
-        float band = (t - (.93 - .105 * contact)) / (.068 + .045 * contact);
-        float light = smoothstep(.64, .79, t) * exp(-band * band) *
-            (.19 + .32 * contact) * sky * sky;
-        color = mix(color, pearl, light + (.14 + .16 * sky) * smoothstep(.945, 1.0, t));
+        float3 edge = mix(rgb, pearl, .06 + .13 * sky * sky);
+        float3 color = mix(body, edge, smoothstep(.77, 1.0, t) * (1.0 - .68*pulse));
+        float band = (t - (.963 - .04 * contact)) / (.049 + .023 * contact);
+        float light = smoothstep(.76,.88,t) * exp(-band * band) *
+            (.23 + .20 * contact) * sky * sky;
+        color = mix(color, pearl, light + (.18 + .16 * sky) * smoothstep(.938, 1.0, t));
         return half4(clamp(color, 0.0, 1.0), 1.0);
     }
     float3 face = clearFace(sampled);

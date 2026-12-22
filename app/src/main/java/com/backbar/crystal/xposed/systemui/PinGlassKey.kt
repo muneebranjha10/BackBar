@@ -148,7 +148,7 @@ internal class PinGlassKey(
         if (ios && !deleting && (nativePad || extraRoom > 0f)) {
             // Leave space inside the OEM key for expansion, even for rapid taps.
             val save = canvas.save()
-            val size = if (nativePad) (.86f * localScale).coerceIn(.80f, 1f)
+            val size = if (nativePad) (localScale / 1.20f).coerceIn(.79f, 1f)
                 else 1f - extraRoom * (1f - glow)
             try {
                 canvas.scale(size, size, bounds.exactCenterX(), bounds.exactCenterY())
@@ -156,7 +156,7 @@ internal class PinGlassKey(
             } finally { canvas.restoreToCount(save) }
             return
         }
-        if (!localPress || glow <= 0f) return drawKey(canvas)
+        if (ios || !localPress || glow <= 0f) return drawKey(canvas)
         val save = canvas.save()
         try {
             canvas.scale(1f - .065f * glow, 1f - .11f * glow,

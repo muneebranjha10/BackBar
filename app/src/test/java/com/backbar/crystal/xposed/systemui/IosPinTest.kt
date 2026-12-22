@@ -139,10 +139,21 @@ class IosPinTest {
                 278 to 1.15f, 333 to 1.09f, 417 to 1.01f, 500 to .97f, 694 to 1f)) {
             assertEquals(ratio, pulse(ms).scale, .003f)
         }
-        assertEquals(.59f, pulse(333).light, .005f)
+        assertEquals(.64f, pulse(333).light, .005f)
         assertTrue(pulse(500).light > .18f)
-        assertEquals(0f, pulse(694).light, .001f)
+        assertEquals(.03f, pulse(694).light, .001f)
         assertEquals(PinKeyFrames.rest, pulse(760))
+    }
+
+    @Test fun earlyLiftKeepsTheOriginalTimeline() {
+        for (down in listOf(0f, 8f, 42f, 86f, 111f, 167f, 180f)) {
+            for (ms in listOf(0f, 16f, 55f, 110f, 180f, 360f, 600f, 760f)) {
+                val expected = IosPin.contact(PinKeyFrames.rest, false, (down + ms) / IosPin.UP)
+                val actual = IosPin.release(PinKeyFrames.rest, down, ms / IosPin.UP, .20f)
+                assertEquals(expected.scale, actual.scale, .0001f)
+                assertEquals(expected.light, actual.light, .0001f)
+            }
+        }
     }
 
     @Test fun rapidRetapsStayContinuousAndBounded() {
