@@ -37,6 +37,9 @@ internal object TabSlots {
             kotlin.math.abs(y-height/2f) <= SURFACE_DP*density/2f
     }
 
+    fun refreshRate(rates: FloatArray): Float =
+        rates.filter { it.isFinite() && it in 1f..120.5f }.maxOrNull()?.coerceAtMost(120f) ?: 0f
+
     // Don't guess at carrier-specific Phone layouts or manufacture destinations.
     fun supports(phone: Boolean, count: Int, selected: Int) =
         count == (if (phone) 3 else 4) && selected in 0 until count
@@ -47,6 +50,11 @@ internal class TabCaptureGate {
     private var busy = false
     private var next = 0L
     private var failures = 0
+    // Backoff belongs to the old page/window, not to a new visible session.
+    fun resume() {
+        failures = 0
+        next = 0L
+    }
     fun delay(now: Long) = (next-now).coerceAtLeast(0L)
     fun begin(now: Long): Boolean {
         if (busy || now < next) return false
@@ -72,8 +80,12 @@ internal class TabCaptureGate {
         failures = if (success) 0 else minOf(failures+1,4)
         next = now + when {
             !success -> 250L shl (failures-1)
-            cost > 8 -> 250L
-            else -> 48L
+            // Scheduling is already coalesced to one callback per vsync.
+            // Protect scrolling if software replay uses too much of an 8.3ms frame.
+            cost >= 8 -> 64L
+            cost >= 4 -> 16L
+            cost >= 3 -> 8L
+            else -> 0L
         }
     }
 }
@@ -112,7 +124,18 @@ internal object SamsungTabs {
             if (!type.isInstance(v)) return
             hosts.removeAll { it.get() == null }
             if (hosts.none { it.get() === v }) hosts.add(WeakReference(v))
-            v.post { sync(v) }
+            // Setup may precede attachment. Join the first global layout rather
+            // than posting the entire mount until after the first rendered frame.
+            if (!v.isAttachedToWindow) return
+            if (!v.isLaidOut || v.isLayoutRequested) {
+                v.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
+                    override fun onGlobalLayout() {
+                        val tree = v.viewTreeObserver
+                        if (tree.isAlive) tree.removeOnGlobalLayoutListener(this)
+                        if (v.isAttachedToWindow) sync(v)
+                    }
+                })
+            } else v.post { sync(v) }
         }
         // Both vendor hosts inherit their attach callback from a Material tab strip.
         base.hookAllAfter("onAttachedToWindow") { chain,_ ->
@@ -149,6 +172,14 @@ internal object SamsungTabs {
                 val bar = Bar(v,phone,page)
                 parent.addView(bar, FrameLayout.LayoutParams(-1,canvasHeight,Gravity.TOP))
                 bar.prepare()
+                // A child inserted during global layout otherwise starts at 0x0.
+                val w = parent.width - parent.paddingLeft - parent.paddingRight
+                if (w > 0 && v.height > 0) {
+                    bar.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(canvasHeight,View.MeasureSpec.EXACTLY))
+                    bar.layout(parent.paddingLeft,parent.paddingTop,parent.paddingLeft+w,parent.paddingTop+canvasHeight)
+                    bar.onPreDraw()
+                }
             }
         }.onFailure { HookEnv.log("Tab bar kept native",it) }
     }
@@ -204,6 +235,23 @@ internal object SamsungTabs {
         private var pageFrame by mutableIntStateOf(0)
         private val gate = TabCaptureGate()
         private var pending = false
+        private val cleanupHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        private val expire = Runnable { if (!isAttachedToWindow) disposeBar() }
+        private val scrollListener = ViewTreeObserver.OnScrollChangedListener { requestSample() }
+        private var rate = 0f
+        private fun refreshHint() {
+            val screen = display ?: return
+            val mode = screen.mode
+            val rates = screen.supportedModes.filter {
+                it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight
+            }.map { it.refreshRate }.toFloatArray()
+            rate = TabSlots.refreshRate(rates)
+            if (rate > 0f) {
+                setRequestedFrameRate(rate)
+                surface?.setRequestedFrameRate(rate)
+                surface?.getChildAt(0)?.setRequestedFrameRate(rate)
+            }
+        }
         private var front: android.graphics.Bitmap? = null
         private var spare: android.graphics.Bitmap? = null
         private val destination = android.graphics.Rect()
@@ -223,7 +271,7 @@ internal object SamsungTabs {
         }
 
         private fun position(): Boolean {
-            if (!host.getGlobalVisibleRect(visibleArea) || visibleArea.height() < host.height*.9f) return false
+            if (!host.getGlobalVisibleRect(visibleArea) || visibleArea.isEmpty) return false
             host.getLocationInWindow(nativeLocation)
             getLocationInWindow(layerLocation)
             val target = TabSlots.top(nativeLocation[1],host.height,height)
@@ -235,8 +283,10 @@ internal object SamsungTabs {
 
         private fun requestSample() {
             if (pending || failed || !hidden || !isAttachedToWindow || !isShown ||
-                windowVisibility != VISIBLE || touching) return
-            pending = postDelayed(sampleTask,gate.delay(android.os.SystemClock.uptimeMillis()))
+                windowVisibility != VISIBLE) return
+            pending = true
+            val wait = gate.delay(android.os.SystemClock.uptimeMillis())
+            if (wait == 0L) postOnAnimation(sampleTask) else postOnAnimationDelayed(sampleTask,wait)
         }
 
         private fun clearSample() {
@@ -251,7 +301,7 @@ internal object SamsungTabs {
         // being recorded. Only draw the sibling on a software canvas, from a
         // separate main queue task, never from Glasmio's layer recording.
         private fun sampleStrip() {
-            if (!hidden || failed || touching || !isAttachedToWindow || !isShown ||
+            if (!hidden || failed || !isAttachedToWindow || !isShown ||
                 windowVisibility != VISIBLE || !page.isShown || page.parent !== parent ||
                 width <= 0 || height <= 0 || host.parent == null) return
             gate.capture(android.os.SystemClock::uptimeMillis, render = {
@@ -287,7 +337,16 @@ internal object SamsungTabs {
         override fun onWindowVisibilityChanged(visibility: Int) {
             super.onWindowVisibilityChanged(visibility)
             if (!isAttachedToWindow) return
-            if (visibility == VISIBLE) requestSample() else clearSample()
+            if (visibility == VISIBLE) {
+                gate.resume()
+                refreshHint()
+                requestSample()
+                invalidate()
+            } else {
+                touching = false
+                removeCallbacks(reconcile)
+                clearSample()
+            }
         }
 
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -298,6 +357,7 @@ internal object SamsungTabs {
                 touching = true
                 parent?.requestDisallowInterceptTouchEvent(true)
             }
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) requestSample()
             val consumed = super.dispatchTouchEvent(event)
             if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP ||
                 (action == MotionEvent.ACTION_DOWN && !consumed)) {
@@ -363,7 +423,7 @@ internal object SamsungTabs {
             view.setViewTreeViewModelStoreOwner(owner)
             view.setViewTreeSavedStateRegistryOwner(owner)
             view.setParentCompositionContext(engine)
-            view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnLifecycleDestroyed(owner.lifecycle))
             view.clipChildren = false
             view.setContent {
                 SamsungTabGlass(items, selected, ::select, revision = revision) {
@@ -373,10 +433,14 @@ internal object SamsungTabs {
                 SideEffect { if (!ready) { ready = true; invalidate() } }
             }
             addView(view,LayoutParams(-1,-1))
+            refreshHint()
         }
 
         private fun showBar(show: Boolean) {
-            if (show == hidden) return
+            if (show == hidden) {
+                if (show && host.transitionAlpha != 0f) host.transitionAlpha = 0f
+                return
+            }
             if (!show) {
                 removeCallbacks(reconcile)
                 if (touching) parent?.requestDisallowInterceptTouchEvent(false)
@@ -386,22 +450,44 @@ internal object SamsungTabs {
             if (!show) clearSample()
             host.transitionAlpha = if (show) 0f else 1f
             visibility = if (show) VISIBLE else INVISIBLE
-            if (show) requestSample()
+            if (show) { gate.resume(); requestSample() }
         }
 
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
+            cleanupHandler.removeCallbacks(expire)
+            if (failed) return
+            gate.resume()
+            owners?.lifecycle?.currentState = Lifecycle.State.RESUMED
             viewTreeObserver.addOnPreDrawListener(this)
+            viewTreeObserver.addOnScrollChangedListener(scrollListener)
+            refreshHint()
         }
         override fun onDetachedFromWindow() {
-            if (viewTreeObserver.isAlive) viewTreeObserver.removeOnPreDrawListener(this)
+            if (viewTreeObserver.isAlive) {
+                viewTreeObserver.removeOnPreDrawListener(this)
+                viewTreeObserver.removeOnScrollChangedListener(scrollListener)
+            }
             showBar(false)
+            removeCallbacks(reconcile)
+            clearSample()
+            mountPending = false
+            // Preserve the composition only across a short same-window reattach.
+            // Never retain a page sample or move Views between activities.
+            if (!failed && parent != null && page.parent === parent && enabled()) {
+                owners?.lifecycle?.currentState = Lifecycle.State.CREATED
+                cleanupHandler.postDelayed(expire,3000L)
+            } else disposeBar()
+            super.onDetachedFromWindow()
+        }
+        private fun disposeBar() {
+            cleanupHandler.removeCallbacks(expire)
             failed = true
             runCatching { surface?.disposeComposition() }
             recomposer?.cancel()
             scope?.cancel()
             owners?.close()
-            super.onDetachedFromWindow()
+            owners = null
         }
         private fun disable(t: Throwable) {
             if (failed) return
@@ -412,10 +498,10 @@ internal object SamsungTabs {
         }
 
         private fun update(): Boolean {
-            if (failed || !host.isShown || !host.isEnabled || host.alpha < .98f ||
+            if (failed || !host.isShown || host.alpha <= 0f ||
                 !isHardwareAccelerated || access?.isTouchExplorationEnabled == true ||
                 width <= 0 || height <= 0 || host.width == 0 || host.height == 0 || !position() ||
-                host.childCount != 1 || (!hidden && host.transitionAlpha != 1f)) return false
+                host.childCount != 1 || (!hidden && host.transitionAlpha <= 0f)) return false
             val strip = host.getChildAt(0) as? ViewGroup ?: return false
             val n = strip.childCount
             val current = selectedMethod.invoke(host) as? Int ?: return false
@@ -423,14 +509,14 @@ internal object SamsungTabs {
                 width < (n * 46 + 2 * TabSlots.MARGIN_DP) * density) return false
             for (i in 0 until n) {
                 val tab = strip.getChildAt(i)
-                if (!tab.isShown || !tab.isEnabled || tab.width <= 0) return false
+                if (!tab.isShown || tab.width <= 0) return false
             }
             if (row !== strip) {
                 removeCallbacks(reconcile)
                 row = strip
                 items = destinations(strip)
             }
-            if (selected != current) { clearSample(); requestSample() }
+            if (selected != current) { clearSample(); gate.resume(); requestSample() }
             selected = current
             if (surface == null) {
                 if (!mountPending) mountPending = post { mountPending = false; prepare() }
@@ -443,7 +529,10 @@ internal object SamsungTabs {
             runCatching {
                 if (page.parent !== parent || !host.isAttachedToWindow || host.rootView !== rootView) {
                     showBar(false)
-                    post { (parent as? ViewGroup)?.removeView(this) }
+                    post {
+                        if (page.parent !== parent || !host.isAttachedToWindow || host.rootView !== rootView)
+                            (parent as? ViewGroup)?.removeView(this)
+                    }
                 } else showBar(update())
             }.onFailure { disable(it) }
             return true

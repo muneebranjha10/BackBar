@@ -108,7 +108,7 @@ class SamsungTabsTest {
         now += 250
         gate.capture({now},{frames++},{fail()})
         assertEquals(1,frames)
-        assertEquals(48L,gate.delay(now))
+        assertEquals(0L,gate.delay(now))
     }
 
     @Test fun nestedBackdropReplayNeverEntersTheRendererTwice() {
@@ -125,7 +125,7 @@ class SamsungTabsTest {
         val gate = TabCaptureGate()
         var now = 0L
         gate.capture({now},{now+=12},{fail()})
-        assertEquals(250L,gate.delay(now))
+        assertEquals(64L,gate.delay(now))
         for (delay in listOf(250L,500L,1000L,2000L,2000L)) {
             now += gate.delay(now)
             gate.capture({now},{throw IllegalArgumentException("hardware bitmap")},{})
@@ -146,6 +146,56 @@ class SamsungTabsTest {
                 assertEquals("Native ${tab.key}",tab.label)
                 assertTrue(TabSlots.supports(phone,actual.size,tab.key))
             }
+        }
+    }
+
+    @Test fun fastBackdropCanRunAtEveryDisplayTick() {
+        for (hz in listOf(60,90,120)) {
+            val gate = TabCaptureGate()
+            var frames = 0
+            repeat(hz*5) { i ->
+                var now = i*1000L/hz
+                gate.capture({now},{frames++; now+=2},{fail()})
+            }
+            assertEquals(hz*5,frames)
+        }
+    }
+
+    @Test fun reopeningClearsEvenTheLongestRetryDelay() {
+        val gate = TabCaptureGate()
+        var now = 0L
+        repeat(4) {
+            now += gate.delay(now)
+            gate.capture({now},{throw IllegalStateException()},{})
+        }
+        assertEquals(2000L,gate.delay(now))
+        gate.resume()
+        assertEquals(0L,gate.delay(now))
+        var rendered = false
+        gate.capture({now},{rendered = true},{fail()})
+        assertTrue(rendered)
+    }
+
+    @Test fun requestHighestCompatibleRateUpTo120() {
+        assertEquals(120f,TabSlots.refreshRate(floatArrayOf(60f,120f,90f)),0f)
+        assertEquals(119.88f,TabSlots.refreshRate(floatArrayOf(119.88f,60f)),0f)
+        assertEquals(90f,TabSlots.refreshRate(floatArrayOf(60f,90f)),0f)
+        assertEquals(60f,TabSlots.refreshRate(floatArrayOf(60f)),0f)
+        assertEquals(0f,TabSlots.refreshRate(floatArrayOf(Float.NaN,0f)),0f)
+    }
+
+    @Test fun coldStartAndRepeatedReturnsAllowAnImmediateFirstSample() {
+        for (mode in listOf("new process", "same window")) {
+            var gate = TabCaptureGate()
+            var firstSamples = 0
+            repeat(30) { pass ->
+                val now = pass * 30L
+                if (mode == "new process") gate = TabCaptureGate() else gate.resume()
+                gate.capture({now},{firstSamples++},{fail()})
+                gate.capture({now+8},{throw IllegalStateException()},{})
+                assertTrue(gate.delay(now+10) > 0L)
+            }
+            assertEquals(30,firstSamples)
         }
     }
 }
