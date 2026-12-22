@@ -49,6 +49,42 @@ internal object TabSlots {
         count == (if (phone) 3 else 4) && selected in 0 until count
 }
 
+// Snapshot failures are local to the optional background and never change routing.
+internal class TabCaptureGate {
+    private var busy = false
+    private var next = 0L
+    private var failures = 0
+    fun delay(now: Long) = (next-now).coerceAtLeast(0L)
+    fun begin(now: Long): Boolean {
+        if (busy || now < next) return false
+        busy = true
+        return true
+    }
+    fun capture(clock: () -> Long, render: () -> Unit, fallback: () -> Unit) {
+        val start = clock()
+        if (!begin(start)) return
+        var ok = false
+        try {
+            render()
+            ok = true
+        } catch (_: RuntimeException) {
+            fallback()
+        } finally {
+            val end = clock()
+            finish(end,ok,end-start)
+        }
+    }
+    private fun finish(now: Long, success: Boolean, cost: Long) {
+        busy = false
+        failures = if (success) 0 else minOf(failures+1,4)
+        next = now + when {
+            !success -> 250L shl (failures-1)
+            cost > 8 -> 250L
+            else -> 48L
+        }
+    }
+}
+
 internal object SamsungTabs {
     const val PHONE = "com.samsung.android.dialer"
     const val CLOCK = "com.sec.android.app.clockpackage"
@@ -63,6 +99,22 @@ internal object SamsungTabs {
         phone = pkg == PHONE
         val type = HookEnv.findClass(if (phone) "$PHONE.tab.view.TabLayout" else "$CLOCK.common.view.ClockTabLayout") ?: return
         val base = type.superclass ?: return
+        // Resolve the same classes that the first composition will use while
+        // Samsung inflates its activity. No View/Looper initialization off-main.
+        if (enabled()) Thread({
+            val loader = SamsungTabs::class.java.classLoader
+            for (name in listOf(
+                "androidx.compose.ui.platform.ComposeView",
+                "androidx.compose.ui.platform.AndroidComposeView",
+                "androidx.compose.runtime.ComposerImpl",
+                "androidx.compose.runtime.Recomposer",
+                "androidx.compose.ui.node.LayoutNode",
+                "io.github.neoruaa.glasmio.ui.GlassBottomBarKt",
+                "io.github.neoruaa.glasmio.ui.NavigationTabMotion",
+                "io.github.neoruaa.glasmio.glass.GlassBackdropKt",
+                "io.github.neoruaa.glasmio.glass.NativeControlLensKt"
+            )) runCatching { Class.forName(name,false,loader) }
+        }, "LiquidBar-Tabs").start()
         fun watch(v: ViewGroup) {
             if (!type.isInstance(v)) return
             hosts.removeAll { it.get() == null }
@@ -101,7 +153,9 @@ internal object SamsungTabs {
             }
             if (enabled()) {
                 val canvasHeight = (TabSlots.CANVAS_DP * v.resources.displayMetrics.density).roundToInt()
-                parent.addView(Bar(v,phone,page), FrameLayout.LayoutParams(-1,canvasHeight,Gravity.TOP))
+                val bar = Bar(v,phone,page)
+                parent.addView(bar, FrameLayout.LayoutParams(-1,canvasHeight,Gravity.TOP))
+                bar.prepare()
             }
         }.onFailure { HookEnv.log("Tab bar kept native",it) }
     }
@@ -168,7 +222,17 @@ internal object SamsungTabs {
         private val pageLocation = IntArray(2)
         private val visibleArea = android.graphics.Rect()
         private var pageFrame by mutableIntStateOf(0)
-        private var drawingPage = false
+        private val gate = TabCaptureGate()
+        private var pending = false
+        private var front: android.graphics.Bitmap? = null
+        private var spare: android.graphics.Bitmap? = null
+        private val destination = android.graphics.Rect()
+        private val filter = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+        private val sampleTask = Runnable {
+            pending = false
+            sampleStrip()
+        }
+        private var mountPending = false
         private var touching by mutableStateOf(false)
         private var revision by mutableIntStateOf(0)
         private var lastRequest = -1
@@ -185,30 +249,65 @@ internal object SamsungTabs {
             val target = TabSlots.top(nativeLocation[1],host.height,height)
             val delta = target-layerLocation[1]
             if (delta != 0) translationY += delta.toFloat()
-            if (delta != 0 || page.isDirty) pageFrame++
+            if (delta != 0 || page.isDirty) requestSample()
             return true
         }
 
-        // Only replay the sibling page into Glasmio's local hardware layer.
-        // No screen capture, bitmap, app-window overlay or recursive root draw.
-        private fun paintPage(canvas: android.graphics.Canvas) {
-            if (!hidden || drawingPage || !canvas.isHardwareAccelerated ||
-                page.parent !== parent || !page.isShown) return
-            val checkpoint = canvas.save()
-            drawingPage = true
-            try {
+        private fun requestSample() {
+            if (pending || failed || !hidden || !isAttachedToWindow || !isShown ||
+                windowVisibility != VISIBLE || touching) return
+            pending = postDelayed(sampleTask,gate.delay(android.os.SystemClock.uptimeMillis()))
+        }
+
+        private fun clearSample() {
+            removeCallbacks(sampleTask)
+            pending = false
+            front = null
+            spare = null
+            pageFrame++
+        }
+
+        // One UI drawBlurEffect can re-enter DecorView while a RenderNode is
+        // being recorded. Only draw the sibling on a software canvas, from a
+        // separate main queue task, never from Glasmio's layer recording.
+        private fun sampleStrip() {
+            if (!hidden || failed || touching || !isAttachedToWindow || !isShown ||
+                windowVisibility != VISIBLE || !page.isShown || page.parent !== parent ||
+                width <= 0 || height <= 0 || host.parent == null) return
+            gate.capture(android.os.SystemClock::uptimeMillis, render = {
+                val w = (width+2)/3
+                val h = (height+2)/3
+                val target = spare?.takeIf { it.width == w && it.height == h }
+                    ?: android.graphics.Bitmap.createBitmap(w,h,android.graphics.Bitmap.Config.ARGB_8888)
+                target.eraseColor(0)
+                val copy = android.graphics.Canvas(target)
                 getLocationInWindow(layerLocation)
                 page.getLocationInWindow(pageLocation)
-                canvas.clipRect(0,0,width,height)
-                canvas.translate((pageLocation[0]-layerLocation[0]).toFloat(),
+                copy.scale(w.toFloat()/width,h.toFloat()/height)
+                copy.clipRect(0,0,width,height)
+                copy.translate((pageLocation[0]-layerLocation[0]).toFloat(),
                     (pageLocation[1]-layerLocation[1]).toFloat())
-                page.draw(canvas)
-            } catch (error: Throwable) {
-                post { disable(error) }
-            } finally {
-                canvas.restoreToCount(checkpoint)
-                drawingPage = false
-            }
+                page.draw(copy)
+                spare = front
+                front = target
+                pageFrame++
+            }, fallback = {
+                // Hardware-only drawables cannot always be replayed in software.
+                // Keep the live Glasmio glyph lens and a translucent base.
+                if (front != null) { front = null; pageFrame++ }
+            })
+        }
+
+        private fun drawSample(canvas: android.graphics.Canvas) {
+            val image = front ?: return
+            destination.set(0,0,width,height)
+            canvas.drawBitmap(image,null,destination,filter)
+        }
+
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            super.onWindowVisibilityChanged(visibility)
+            if (!isAttachedToWindow) return
+            if (visibility == VISIBLE) requestSample() else clearSample()
         }
 
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -223,6 +322,7 @@ internal object SamsungTabs {
             if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP ||
                 (action == MotionEvent.ACTION_DOWN && !consumed)) {
                 touching = false
+                requestSample()
                 parent?.requestDisallowInterceptTouchEvent(false)
             }
             return consumed
@@ -262,6 +362,20 @@ internal object SamsungTabs {
             }.onFailure { disable(it) }
         }
 
+        // The adapter already knows the native destinations before measurement.
+        // Build Compose in the attach task, without waiting for a second pre-draw.
+        fun prepare() {
+            if (failed || surface != null || !isAttachedToWindow) return
+            runCatching {
+                val strip = host.getChildAt(0) as? ViewGroup ?: return
+                val current = selectedMethod.invoke(host) as? Int ?: return
+                if (!TabSlots.supports(dialer,strip.childCount,current)) return
+                items = destinations(strip)
+                selected = current
+                mount()
+            }.onFailure { disable(it) }
+        }
+
         private fun mount() {
             val owner = Owners().also { owners = it }
             val ui = CoroutineScope(SupervisorJob() + AndroidUiDispatcher.CurrentThread +
@@ -280,7 +394,7 @@ internal object SamsungTabs {
             view.clipChildren = false
             view.setContent {
                 CompositionLocalProvider(LocalGlasmioIconResolver provides icons) {
-                    GlasmioTheme {
+                    GlasmioTheme(appearance = io.github.neoruaa.glasmio.core.GlassAppearance(glassDiffusion = .12f)) {
                         val background = LocalGlassColors.current.groupedBackground
                         GlasmioBackdropHost(
                             modifier = Modifier.fillMaxSize(),
@@ -289,8 +403,8 @@ internal object SamsungTabs {
                                 Box(Modifier.fillMaxSize().drawWithContent {
                                     if (drawContext.graphicsLayer === source.graphicsLayer) {
                                         @Suppress("UNUSED_VARIABLE") val frame = pageFrame
-                                        drawRect(background)
-                                        paintPage(drawContext.canvas.nativeCanvas)
+                                        drawRect(background.copy(alpha = .42f))
+                                        drawSample(drawContext.canvas.nativeCanvas)
                                     }
                                 })
                             },
@@ -325,9 +439,10 @@ internal object SamsungTabs {
                 touching = false
             }
             hidden = show
-            pageFrame++
+            if (!show) clearSample()
             host.transitionAlpha = if (show) 0f else 1f
             visibility = if (show) VISIBLE else INVISIBLE
+            if (show) requestSample()
         }
 
         override fun onAttachedToWindow() {
@@ -371,11 +486,10 @@ internal object SamsungTabs {
                 row = strip
                 items = destinations(strip)
             }
-            if (selected != current) pageFrame++
+            if (selected != current) { clearSample(); requestSample() }
             selected = current
             if (surface == null) {
-                post { if (isAttachedToWindow && !failed && surface == null)
-                    runCatching { mount() }.onFailure { disable(it) } }
+                if (!mountPending) mountPending = post { mountPending = false; prepare() }
                 return false
             }
             return ready && surface!!.width > 0 && surface!!.height > 0

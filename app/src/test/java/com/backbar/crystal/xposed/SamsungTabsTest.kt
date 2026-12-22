@@ -94,4 +94,42 @@ class SamsungTabsTest {
         for (x in listOf(61,205,540,875,1019)) assertTrue(TabSlots.hit(x.toFloat(),h/2f,w,h,d))
         for (x in listOf(59,1021)) assertFalse(TabSlots.hit(x.toFloat(),h/2f,w,h,d))
     }
+
+    @Test fun recordingFailureDropsOnlyTheSampleAndCanRecover() {
+        val gate = TabCaptureGate()
+        var now = 100L
+        var failures = 0
+        var frames = 0
+        gate.capture({now},{ throw IllegalStateException("Recording currently in progress") },{ failures++ })
+        assertEquals(1,failures)
+        assertEquals(250L,gate.delay(now))
+        gate.capture({now},{frames++},{fail()})
+        assertEquals(0,frames)
+        now += 250
+        gate.capture({now},{frames++},{fail()})
+        assertEquals(1,frames)
+        assertEquals(48L,gate.delay(now))
+    }
+
+    @Test fun nestedBackdropReplayNeverEntersTheRendererTwice() {
+        val gate = TabCaptureGate()
+        var frames = 0
+        gate.capture({0L},{
+            gate.capture({1L},{fail("recursive redraw")},{fail()})
+            frames++
+        },{fail()})
+        assertEquals(1,frames)
+    }
+
+    @Test fun slowOrUnavailableBackdropsBackOffWithoutBlockingInput() {
+        val gate = TabCaptureGate()
+        var now = 0L
+        gate.capture({now},{now+=12},{fail()})
+        assertEquals(250L,gate.delay(now))
+        for (delay in listOf(250L,500L,1000L,2000L,2000L)) {
+            now += gate.delay(now)
+            gate.capture({now},{throw IllegalArgumentException("hardware bitmap")},{})
+            assertEquals(delay,gate.delay(now))
+        }
+    }
 }
