@@ -1,7 +1,7 @@
 name: LiquidBar PIN motion test
 on:
   push:
-    branches: [test/liquidbar-pin60, test/liquidbar-pin-motion, fix/siri-pin41, feature/glasmio-017]
+    branches: [test/liquidbar-pin61, test/liquidbar-pin-motion, fix/siri-pin41, feature/glasmio-017]
     paths:
       - '.github/workflows/pin-motion.yml'
       - 'app/**'
@@ -42,6 +42,35 @@ jobs:
           source "$RUNNER_TEMP/eclipse-test/bin/activate"
           python -m pip install --only-binary=:all: skia-python
           python scripts/check-glasmio.py
+          python - <<'BACK_LENS'
+          import skia as sk,numpy as np
+          from pathlib import Path
+          code=Path('app/src/main/java/com/backbar/crystal/xposed/glass/LiquidGlassShader.kt').read_text().split('"""')[1]
+          effect=sk.RuntimeEffect.MakeForShader(code)
+          w,h=120,96
+          src=sk.Surface(w,h)
+          p=sk.Paint()
+          for j in range(0,w,5):
+           p.setColor(0xffeeeeee if j%10==0 else 0xff151515)
+           src.getCanvas().drawRect(sk.Rect.MakeXYWH(j,0,5,h),p)
+          texture=src.makeImageSnapshot().makeShader(sk.TileMode.kClamp,sk.TileMode.kClamp,sk.SamplingOptions(sk.FilterMode.kLinear))
+          def check(radii,amount):
+           b=sk.RuntimeShaderBuilder(effect)
+           b.setChild('image',texture)
+           for k,v in dict(origin=[0.,0.],size=[120.,96.],radii=radii,edge=17.28,refraction=amount*17.28*1.15,dispersion=.035,rim=1.,rimWidth=2.5,overlay=0.,reflection=1.,shadow=.35,saturation=1.,dim=[.035,.047,.067,.35],masterTint=0.,join=0.,joinOrigin=[0.,0.],joinSize=[0.,0.],joinRadii=[0.,0.,0.,0.],lightDir=[-.6,-.8],frostPx=0.).items(): b.setUniform(k,v)
+           out=sk.Surface(w,h)
+           q=sk.Paint()
+           q.setShader(b.makeShader())
+           out.getCanvas().drawPaint(q)
+           return out.makeImageSnapshot().toarray().astype(float)
+          for r in ([12.,48.,48.,12.],[48.,12.,12.,48.]):
+           base=check(r,0.)
+           bent=check(r,1.25)
+           delta=abs(base-bent)
+           print(r,'edge samples',np.sum(delta[40:56,:16,1]>15),np.sum(delta[40:56,-16:,1]>15),'center error',delta[38:58,40:80].max())
+           assert np.sum(delta[40:56,:16,1]>15)>32 and np.sum(delta[40:56,-16:,1]>15)>32
+           assert delta[38:58,40:80].max()<2
+          BACK_LENS
           python - <<'PY'
           import numpy as np, skia, struct
           from pathlib import Path
@@ -366,7 +395,7 @@ jobs:
               print('Gradle did not reach the tests. See the build step for the failure.')
               raise SystemExit(0)
           assert any('PinKeyFramesTest' in s.get('name','') and int(s.get('tests','0')) >= 10 for s in suites), 'PIN regression XML missing'
-          for expected in ('SamsungTabsTest','UnlockFlightTest', 'SwipeVisualPolicyTest', 'BannerMotionTest', 'PinBetaFeaturesTest', 'PinKeyFramesTest', 'PinMeasureRetryTest', 'IosPinTest', 'PinReferenceTest', 'PinLayoutSpecTest', 'PinVisibilityTest', 'StackPlacementTest', 'CrystalStackTest', 'StackContinuityTest', 'SettingsPhotoTest', 'PhotoSectionTest', 'WindowPhotoLayoutTest', 'DashboardPhotoMarginsTest', 'ThermalWatchFallbackTest', 'EclipseMotionTest', 'AssistantMotionTest', 'BixbyMotionTest', 'GlassTimingTest', 'WallpaperPolicyTest', 'GlassRecoveryTest', 'StackPullTest', 'StackSwipeTest', 'NotificationStackPreviewTest', 'LockscreenGesturePolicyTest', 'CoverGestureGateTest', 'CoverSheetMotionTest', 'StackGeometryTest', 'IosNotificationGeometryTest', 'CoverNotificationPolicyTest'):
+          for expected in ('BackGestureMaterialTest','SamsungTabsTest','UnlockFlightTest', 'SwipeVisualPolicyTest', 'BannerMotionTest', 'PinBetaFeaturesTest', 'PinKeyFramesTest', 'PinMeasureRetryTest', 'IosPinTest', 'PinReferenceTest', 'PinLayoutSpecTest', 'PinVisibilityTest', 'StackPlacementTest', 'CrystalStackTest', 'StackContinuityTest', 'SettingsPhotoTest', 'PhotoSectionTest', 'WindowPhotoLayoutTest', 'DashboardPhotoMarginsTest', 'ThermalWatchFallbackTest', 'EclipseMotionTest', 'AssistantMotionTest', 'BixbyMotionTest', 'GlassTimingTest', 'WallpaperPolicyTest', 'GlassRecoveryTest', 'StackPullTest', 'StackSwipeTest', 'NotificationStackPreviewTest', 'LockscreenGesturePolicyTest', 'CoverGestureGateTest', 'CoverSheetMotionTest', 'StackGeometryTest', 'IosNotificationGeometryTest', 'CoverNotificationPolicyTest'):
               tested = next((s for s in suites if s.get('name', '').endswith('.'+expected)), None)
               assert tested is not None, 'Missing regression suite: ' + expected
               print(tested.attrib)
@@ -379,12 +408,12 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
           cp glasmio-check.npz bixby-check.npz orb-check.npz dist/
-          apk=LiquidBar-2.9.0-pin.60.apk
+          apk=LiquidBar-2.9.0-pin.61.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='131' versionName='2.9.0-pin.60'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='132' versionName='2.9.0-pin.61'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -408,6 +437,6 @@ jobs:
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.60
+          name: LiquidBar-2.9.0-pin.61
           path: dist/*
           if-no-files-found: error
