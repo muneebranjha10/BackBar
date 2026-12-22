@@ -70,7 +70,6 @@ internal class PinPanelFit(private val ios: Boolean = false) {
     fun restore() {
         val panel = owner
         owner = null
-        PinLockArtwork.clear()
         for (label in captions) runCatching { label.restore() }
         captions.clear()
         previewTypeface = false
@@ -114,7 +113,6 @@ internal class PinPanelFit(private val ios: Boolean = false) {
             return false
         }
         for (label in captions) label.apply()
-        PinLockArtwork.showPanel(panel)
         return true
     }
 
@@ -232,7 +230,7 @@ internal class PinPanelFit(private val ios: Boolean = false) {
                 captions.add(PinTypeStyle(title, titleFace, plan.promptPixels, plan.promptPixels / 75f))
                 break
             }
-            if (emergency is TextView)
+            if (!ios && emergency is TextView)
                 captions.add(PinTypeStyle(emergency, titleFace, plan.emergencyPixels, plan.emergencyPixels / 60f))
         }
         val digitId = id("digit_text")

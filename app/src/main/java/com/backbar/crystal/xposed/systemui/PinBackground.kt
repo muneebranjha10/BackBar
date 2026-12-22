@@ -94,6 +94,18 @@ internal object PinBackground {
         update(panel)
     }
 
+    // A replacement wallpaper can reinstate the OEM blur at the same
+    // fraction. Only retry on a wallpaper change, never on live animation ticks.
+    fun recheck(panel: ViewGroup) {
+        if (active.get() !== panel) return
+        val window = host.get()
+        if (cleared && window != null && window.rootView === panel.rootView &&
+            PinBackgroundPolicy.window(panel.isShown, true, amount)) {
+            clearEffect?.invoke(window, null as Any?)
+        }
+        update(panel)
+    }
+
     fun update(panel: ViewGroup) {
         if (active.get() !== panel) return
         val visible = panel.isAttachedToWindow && panel.isShown &&

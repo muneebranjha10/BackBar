@@ -15,6 +15,7 @@ import java.util.WeakHashMap
  * enrollment, sensor targets, prompt, AOD, authentication or accessibility. */
 internal object PinLockArtwork : View.OnAttachStateChangeListener {
     private const val HOST = "com.android.systemui.biometrics.UdfpsKeyguardView"
+    private const val SHADE = "com.android.systemui.shade.NotificationShadeWindowView"
     private const val ENTRY = "com.android.systemui.keyguard.ui.view.DeviceEntryIconView"
     private var entryId = 0
     private var fgId = 0
@@ -27,15 +28,27 @@ internal object PinLockArtwork : View.OnAttachStateChangeListener {
     private var container = 0
     private var icons = intArrayOf()
 
-    private class Watch(group: ViewGroup) : ViewTreeObserver.OnPreDrawListener {
+    private class Watch(group: ViewGroup) : ViewTreeObserver.OnPreDrawListener, ViewTreeObserver.OnGlobalLayoutListener {
+        private var dirty = true
+        override fun onGlobalLayout() { dirty = true }
         private val host = WeakReference(group)
         override fun onPreDraw(): Boolean {
-            runCatching { host.get()?.let(::paint) }
+            runCatching {
+                val root = host.get() ?: return@runCatching
+                val panel = active.get() ?: return@runCatching
+                if (root.javaClass.name == SHADE && !dirty) {
+                    if (hidden.isNotEmpty() && panel.isShown && panel.alpha > 0f && !DozeTracker.isDozing)
+                        hidden.keys.toList().forEach { v -> if (v.isAttachedToWindow && v.transitionAlpha > 0f) conceal(v) }
+                    return@runCatching
+                }
+                dirty = panel.alpha <= 0f
+                paint(root)
+            }
             return true
         }
     }
 
-    fun install(): Int = listOf(HOST, ENTRY).sumOf { type -> installHost(type) }
+    fun install(): Int = listOf(HOST, ENTRY, SHADE).sumOf { type -> installHost(type) }
 
     private fun installHost(type: String): Int = HookEnv.findClass(type)?.declaredConstructors?.count { ctor ->
         ctor.intercept { chain ->
@@ -61,7 +74,11 @@ internal object PinLockArtwork : View.OnAttachStateChangeListener {
         active = WeakReference(panel)
         container = PinPanelFit.systemId(panel, "udfps_animation_view_internal")
         icons = intArrayOf(PinPanelFit.systemId(panel, "udfps_lockscreen_fp"),
-            PinPanelFit.systemId(panel, "udfps_keyguard_fp_bg"))
+            PinPanelFit.systemId(panel, "udfps_keyguard_fp_bg"),
+            PinPanelFit.systemId(panel, "lock_udfps_aod_fp"),
+            PinPanelFit.systemId(panel, "udfps_aod_fp"),
+            PinPanelFit.systemId(panel, "keyguard_fingerprint_icon"),
+            PinPanelFit.systemId(panel, "fingerprint_icon_view"))
         entryId = PinPanelFit.systemId(panel, "device_entry_icon_view")
         fgId = PinPanelFit.systemId(panel, "device_entry_icon_fg")
         bgId = PinPanelFit.systemId(panel, "device_entry_icon_bg")
@@ -73,6 +90,7 @@ internal object PinLockArtwork : View.OnAttachStateChangeListener {
         if (root.display?.displayId != 0 || watches.containsKey(root)) return
         val listener = Watch(root)
         root.viewTreeObserver.addOnPreDrawListener(listener)
+        if (root.javaClass.name == SHADE) root.viewTreeObserver.addOnGlobalLayoutListener(listener)
         watches[root] = listener
         paint(root)
     }
@@ -104,12 +122,15 @@ internal object PinLockArtwork : View.OnAttachStateChangeListener {
                 if (lower) conceal(icon) else undo(icon)
             }
         }
-        if (container == 0) return
-        val group = root.findViewById<View>(container) as? ViewGroup ?: return
+        val group = if (container != 0) root.findViewById<View>(container) as? ViewGroup else null
         for (id in icons) {
             if (id == 0) continue
-            val icon = group.findViewById<View>(id) ?: continue
-            if (icon.parent === group) conceal(icon)
+            val icon = (group ?: root).findViewById<View>(id) ?: continue
+            if (icon === root || icon.height <= 0 || !icon.isAttachedToWindow) continue
+            icon.getLocationOnScreen(pos)
+            val h = panel.resources.displayMetrics.heightPixels
+            if (PinLegibility.lowerIcon(pos[1] + icon.height / 2, icon.height, h)) conceal(icon)
+            else undo(icon)
         }
     }
 
@@ -141,7 +162,10 @@ internal object PinLockArtwork : View.OnAttachStateChangeListener {
 
     private fun remove(root: ViewGroup) {
         val listener = watches.remove(root) ?: return
-        root.viewTreeObserver.takeIf { it.isAlive }?.removeOnPreDrawListener(listener)
+        root.viewTreeObserver.takeIf { it.isAlive }?.let {
+            it.removeOnPreDrawListener(listener)
+            if (root.javaClass.name == SHADE) it.removeOnGlobalLayoutListener(listener)
+        }
     }
 
     fun clear() {
@@ -156,6 +180,6 @@ internal object PinLockArtwork : View.OnAttachStateChangeListener {
 
     override fun onViewDetachedFromWindow(v: View) {
         if (v is ViewGroup) runCatching { remove(v) }
-        restore()
+        hidden.keys.toList().forEach { if (!it.isAttachedToWindow) undo(it) }
     }
 }

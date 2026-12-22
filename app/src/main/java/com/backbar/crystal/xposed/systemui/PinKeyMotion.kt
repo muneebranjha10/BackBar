@@ -205,7 +205,12 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         }
     }
 
-    fun onBackdropChanged() = safe { session?.refreshGlass() }
+    fun onBackdropChanged() = safe {
+        session?.let { current ->
+            runCatching { PinBackground.recheck(current.root) }
+            current.refreshGlass()
+        }
+    }
 
     // Rebind the texture on the next draw. Keep the RuntimeShader, key
     // geometry, labels and spring state alive between video frames.
@@ -294,6 +299,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         private val optics = LockGlass()
         val ios = GlassConfig.iosPin
         private val fit = PinPanelFit(ios)
+        private val footer = if (ios) PinFooter(root) else null
         private val drop = PinDrop(root)
         private var delete: Key? = null
         private val boxId = PinPanelFit.systemId(root, "password_entry_box")
@@ -446,12 +452,15 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
 
         fun attach() {
             runCatching { PinBackground.begin(root) }
+            runCatching { PinLockArtwork.showPanel(root) }
             root.postDelayed(retryGlass, delays[0])
             tree.addOnPreDrawListener(this)
             root.postInvalidateOnAnimation()
         }
 
         fun detach() {
+            runCatching { footer?.clear() }
+            runCatching { PinLockArtwork.clear() }
             runCatching { PinBackground.end(root) }
             glyphs.restore()
             root.removeCallbacks(retryGlass)
@@ -557,6 +566,11 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 if (!materialOnly && keys.isNotEmpty() && !fit.verifyLabels()) {
                     restoreReadableLayout()
                     return@safe
+                }
+                if (footer != null) {
+                    runCatching {
+                        if (keys.size == 10) footer.update() else footer.clear()
+                    }.onFailure { runCatching { footer.clear() } }
                 }
                 if (generation != LockWallpaperTracker.generation) {
                     generation = LockWallpaperTracker.generation
