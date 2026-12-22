@@ -1,7 +1,7 @@
 name: LiquidBar PIN motion test
 on:
   push:
-    branches: [test/liquidbar-pin61, test/liquidbar-pin-motion, fix/siri-pin41, feature/glasmio-017]
+    branches: [test/liquidbar-pin62, test/liquidbar-pin-motion, fix/siri-pin41, feature/glasmio-017]
     paths:
       - '.github/workflows/pin-motion.yml'
       - 'app/**'
@@ -302,6 +302,15 @@ jobs:
                   assert glare[ring,3].min() == 255
                   assert lens(amount, density, night, 1)[ring,3].min() == 255
                   assert glare[(rr>90)&(rr<97),1].mean() > glare[label,1].mean()+32
+                  # Check every direction on a dim wallpaper for missing rim
+                  # segments, a dark core, or a sudden brightness step.
+                  disk = lens(amount, density, night, 1)
+                  assert disk[label,1].min() >= 88
+                  assert disk[ring,1].min() > 179
+                  assert disk[distance < 99,3].min() == 255
+                  for axis in (0,1):
+                      adjacent = np.diff(disk[:,:,1],axis=axis)
+                      assert np.abs(adjacent[np.take(distance,range(199),axis=axis)<98]).max() < 15
           lit = lens(0, effect=white, frost=1)
           dim = lens(0, effect=night, frost=1)
           assert lit[label,1].mean() > dim[label,1].mean()+15
@@ -408,12 +417,12 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
           cp glasmio-check.npz bixby-check.npz orb-check.npz dist/
-          apk=LiquidBar-2.9.0-pin.61.apk
+          apk=LiquidBar-2.9.0-pin.62.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='132' versionName='2.9.0-pin.61'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='133' versionName='2.9.0-pin.62'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -437,6 +446,6 @@ jobs:
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.61
+          name: LiquidBar-2.9.0-pin.62
           path: dist/*
           if-no-files-found: error

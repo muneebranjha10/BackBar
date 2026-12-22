@@ -230,7 +230,8 @@ half4 main(float2 p) {
     float coverage = nativeGlassShapeCoverage(field, 1.0);
     float stroke = nativeGlassStrokeKeyFill(field, dp, 1.0, cos(1.3089969389957472));
     if (frost > .5) {
-        coverage = len <= radius ? 1.0 : 0.0;
+        // Canvas owns the antialiased boundary. Fill its fringe too.
+        coverage = 1.0;
         stroke = 0.0;
     }
     if (coverage <= 0.0 && stroke <= 0.0) return half4(0.0);
@@ -245,6 +246,12 @@ half4 main(float2 p) {
     float edgeWeight = smoothstep(.40, 1.0, len / extent);
     float2 ray = p + normal * shift * (1.0 + .12 * contact)
         - v * ((.065 + .095 * contact) * (1.0 - edgeWeight));
+    if (frost > .5) {
+        // Keep the radial sampling continuous. A folded ray repeats strips
+        // of wallpaper around the perimeter of the small fingerprint keys.
+        float t = clamp(len / extent, 0.0, 1.0);
+        ray = p - v * (.055 + .045 * contact + (.19 + .025 * contact) * t*t*t);
+    }
     float opacity = nativeAtlasBlurOpacity(sd + shift, dp, float3(-extent / dp, 1.0, .5));
     // A soft edge during compression, with the digit drawn separately.
     opacity *= 1.0 + contact * (.20 + .58 * edgeWeight);
@@ -253,6 +260,24 @@ half4 main(float2 p) {
     float softRadius = min(3.25 * dp, .10 * extent) * (1.0 + .16 * contact);
     float blur = mix(.75 * dp * opacity, mix(softRadius, .84 * dp, edgeWeight), frost);
     float3 sampled = float3(glassBlur(ray, blur).rgb);
+    if (frost > .5) {
+        float t = clamp(len / extent, 0.0, 1.0);
+        // Keep white legends readable without a separate dark center disk.
+        // Use the filtered texture directly, avoiding the Clear press matrix.
+        float3 rgb = clamp(sampled, 0.0, 1.0);
+        float lum = dot(rgb, float3(.2126, .7152, .0722));
+        float tone = .345 + .088 * sqrt(lum) + .019 * contact;
+        float3 body = float3(tone) + (rgb - lum) * .27;
+        float sky = .5 + .5 * dot(normal, float2(-.42, -.9075));
+        float curve = smoothstep(.62, 1.0, t);
+        float3 pearl = float3(.96, .985, 1.0);
+        float3 edge = mix(rgb, pearl, .60 + .13 * sky);
+        float3 color = mix(body, edge, curve);
+        float band = (t - (.85 - .04 * contact)) / .14;
+        float light = smoothstep(.63, .78, t) * exp(-band * band) * (.10 + .14 * contact) * sky * sky;
+        color = mix(color, pearl, light + .61 * smoothstep(.91, 1.0, t));
+        return half4(clamp(color, 0.0, 1.0), 1.0);
+    }
     float3 face = clearFace(sampled);
     // Lift the darkest photos before applying the press and contrast curve.
     float shadow = 1.0-smoothstep(.0,.24,dot(sampled,float3(.2126,.7152,.0722)));
@@ -281,27 +306,6 @@ half4 main(float2 p) {
         // Keep texture contrast even when the press matrix saturates.
         float3 lit = float3(nativeApplyPressGlow(half4(color, 1.0), press, press * glow, 1.0 / .3).rgb);
         color = mix(color, clamp(lit, 0.0, 1.0), .62);
-    }
-    if (frost > .5) {
-        float t = len / extent;
-        float lipWeight = smoothstep(.66, .98, t);
-        // Retain hue, compress glare in the label area even during a press.
-        // Leave the curved perimeter bright so the key reads on white.
-        float3 rgb = clamp(color, 0.0, 1.0);
-        float lum = dot(rgb, float3(.2126, .7152, .0722));
-        float knee = .31 + .028 * contact;
-        float tone = min(lum, knee) + .075 * (1.0 - exp(-max(lum - knee, 0.0) * 12.0));
-        float3 base = rgb * (tone / max(.001, lum));
-        base = mix(base, float3(tone), .14);
-        float sky = smoothstep(.06, .96, dot(normal, float2(-.42, -.9075)));
-        float spot = (t - (.835 - .045 * contact)) / .116;
-        float caustic = exp(-spot * spot) * sky;
-        float3 bevel = mix(base, rgb, lipWeight * .80);
-        bevel = mix(bevel, float3(.89, .96, 1.0), caustic * (.17 + .14 * contact));
-        float rim = smoothstep(.76, .93, t) * (1.0 - smoothstep(.93, 1.0, t));
-        color = bevel * (1.0 - .11 * rim * (1.0 - sky));
-        float lipLight = smoothstep(.90, 1.0, t);
-        color = mix(color, float3(.88, .95, 1.0), lipLight * (.13 + .12 * sky + .08 * contact));
     }
     return half4(clamp(color, 0.0, 1.0) * alpha, alpha);
 }

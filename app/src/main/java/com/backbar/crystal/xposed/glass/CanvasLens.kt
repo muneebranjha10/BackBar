@@ -40,10 +40,20 @@ internal class CanvasLens {
     // Successive thin annuli approximate the steep refraction near the rim.
     // The center is a single sample. Each band has its own immutable draw state.
     fun key(c: Canvas, f: BackdropFrame, x: Float, y: Float, radius: Float, light: Float,
-            opacity: Float): Boolean {
+            opacity: Float, frost: Boolean = false): Boolean {
         val s = bind(c,f) ?: return false
         if (radius < 2f) return false
         paint.alpha = (opacity*222).toInt().coerceIn(0,255)
+        if (frost) {
+            // One continuous image when a runtime shader is unavailable.
+            place(f,x,y)
+            val scale = 1.06f + .06f * light
+            matrix.postScale(scale,scale,radius,radius)
+            s.setLocalMatrix(matrix)
+            paint.style = Paint.Style.FILL
+            c.drawCircle(radius,radius,radius,paint)
+            return true
+        }
         val step = .35f*radius/9f
         for (i in 0..9) {
             val scale = GlassFallback.circleScale(i/9f,light)

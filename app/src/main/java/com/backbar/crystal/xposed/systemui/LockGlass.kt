@@ -101,7 +101,7 @@ internal class LockGlass {
             // A single circular mask prevents the square lens corners and
             // an extra inner ring from showing through on high contrast photos.
             transmit(canvas, shape, frame, x, y, size, size,
-                alpha * (if (ios) .98f else .72f),
+                alpha * (if (ios) 1f else .72f),
                 key.resources.displayMetrics.density, if (ios) light else light*.72f, frost = ios)
             if (lensDrawn && material == "glasmio" && IosNotificationCards.live(frame)) material = "live"
         } catch (_: Throwable) {
@@ -121,7 +121,7 @@ internal class LockGlass {
         if (density > 0f && !inside(frame, x, y, width, height)) return
         try {
             if (density > 0f && (!canvas.isHardwareAccelerated || now < lensRetryAt)) {
-                lensDrawn = compat.key(canvas,frame,x,y,width*.5f,press,opacity)
+                lensDrawn = compat.key(canvas,frame,x,y,width*.5f,press,opacity,frost)
                 if (lensDrawn) material = "canvas"
                 return
             }
@@ -154,7 +154,7 @@ internal class LockGlass {
                     lensRetryAt = now + 5000L
                     lens = null
                     surface.shader = null
-                    lensDrawn = compat.key(canvas,frame,x,y,width*.5f,press,opacity)
+                    lensDrawn = compat.key(canvas,frame,x,y,width*.5f,press,opacity,frost)
                     if (lensDrawn) material = "canvas"
                     return
                 }

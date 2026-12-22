@@ -90,13 +90,14 @@ internal class PinGlassKey(
             floatArrayOf(0f,.30f,.73f,1f), Shader.TileMode.CLAMP)
         // Shade only the white numeral and legend area. Leave the
         // refracted edge and specular highlight clear.
-        if (!darkInk) inkBed.shader = RadialGradient(x, y, radius,
+        if (!ios && !darkInk) inkBed.shader = RadialGradient(x, y, radius,
                 intArrayOf(0xA2081521.toInt(), 0x9E081521.toInt(), 0x00081521),
                 floatArrayOf(0f, .64f, .96f), Shader.TileMode.CLAMP)
         if (ios) {
-            reflection.shader = LinearGradient(x-radius,y-radius*.65f,x+radius,y+radius*.65f,
-                intArrayOf(0x00FFFFFF,0x04FFFFFF,0x61E5F8FF,0x0CFFFFFF,0x00122233,0x45CDEAFF),
-                floatArrayOf(0f,.19f,.32f,.41f,.68f,1f), Shader.TileMode.CLAMP)
+            // Match the shader's pearl gradient without an inner shadow.
+            reflection.shader = RadialGradient(x, y, radius,
+                intArrayOf(0xE05F636A.toInt(), 0xE05F636A.toInt(), 0xB6AAB9C4.toInt(), 0xEAFAFDFF.toInt()),
+                floatArrayOf(0f,.62f,.84f,1f), Shader.TileMode.CLAMP)
             rim.strokeWidth = (d * .013f).coerceAtLeast(1.5f)
             body.shader = RadialGradient(x, y, radius,
                 intArrayOf(0x0CFFFFFF, 0x10FFFFFF, 0x17FFFFFF, 0x30FFFFFF),
@@ -151,9 +152,27 @@ internal class PinGlassKey(
                 tint.alpha = (opacity * .50f).roundToInt()
                 canvas.drawCircle(cx, cy, radius, tint)
             }
+            if (ios) {
+                if (!lens || optics.material == "canvas") {
+                    reflection.alpha = opacity
+                    canvas.drawCircle(cx, cy, radius, reflection)
+                    if (glow > 0f) {
+                        light.alpha = (opacity * glow * .09f).roundToInt()
+                        canvas.drawCircle(cx, cy, radius, light)
+                    }
+                }
+                if (darkInk) {
+                    contrast.alpha = opacity
+                    canvas.drawCircle(cx, cy, radius, contrast)
+                }
+                rim.alpha = (opacity * (.78f + .22f * glow)).roundToInt()
+                canvas.drawCircle(cx, cy, radius - rim.strokeWidth*.5f, rim)
+                reportDrawn()
+                return
+            }
             // The Clear shader already draws its face, shadow and rim.
             // Reserve the heavier painted layers for compatibility mode.
-            if (lens && (ios || optics.material != "canvas")) {
+            if (lens && optics.material != "canvas") {
                 // Retain a visible curved reflection even when the static
                 // image contains very little local contrast at a given key.
                 sweep.setTranslate(glow*radius*.36f,glow*radius*.16f)
@@ -168,20 +187,14 @@ internal class PinGlassKey(
                 canvas.drawCircle(cx,cy,radius,edge)
                 // The frosted shader limits glare itself. Clear and Canvas
                 // paths need a separate contrast gradient behind white labels.
-                if (!darkInk && (!ios || optics.material == "canvas")) {
+                if (!darkInk) {
                     inkBed.alpha = opacity
                     canvas.drawCircle(cx, cy, radius, inkBed)
                 }
-                rim.alpha = (opacity * (if (optics.material == "canvas") .75f else .24f + .14f * glow)).roundToInt()
+                rim.alpha = (opacity * (.24f + .14f * glow)).roundToInt()
                 canvas.drawCircle(cx, cy, radius - rim.strokeWidth*.5f, rim)
                 reportDrawn()
                 return
-            }
-            if (ios && !lens) {
-                sweep.setTranslate(glow*radius*.68f,-glow*radius*.12f)
-                reflection.shader?.setLocalMatrix(sweep)
-                reflection.alpha = (opacity*(.27f+.32f*glow)).roundToInt()
-                canvas.drawCircle(cx,cy,radius,reflection)
             }
             // Maintain a curved, moving reflection even on a flat wallpaper
             // or when the lock wallpaper is protected. No synthetic image.
@@ -193,7 +206,7 @@ internal class PinGlassKey(
             halo.shader?.setLocalMatrix(sweep)
             halo.alpha = (opacity*(if (lens) .38f else .88f)).roundToInt()
             canvas.drawCircle(cx,cy,radius,halo)
-            contrast.alpha = (opacity * (if (ios && !darkInk) .26f else if (darkInk || !lens) 1f else .62f)).roundToInt()
+            contrast.alpha = (opacity * (if (darkInk || !lens) 1f else .62f)).roundToInt()
             canvas.drawCircle(cx, cy, radius, contrast)
             edge.alpha = (opacity * (if (lens) .81f else 1f)).roundToInt()
             canvas.drawCircle(cx, cy, radius, edge)
@@ -208,10 +221,6 @@ internal class PinGlassKey(
         if (glow > 0f) {
             light.alpha = (opacity * glow * (if (deleting) .68f else if (optics.lensDrawn) .26f else .87f)).roundToInt()
             canvas.drawCircle(cx, cy, radius, light)
-        }
-        if (ios && !deleting && !darkInk) {
-            inkBed.alpha = opacity
-            canvas.drawCircle(cx, cy, radius, inkBed)
         }
         sweep.setTranslate(glow * radius * .34f, if (ios) glow * radius * .10f else 0f)
         if (!ios) rim.shader?.setLocalMatrix(sweep)
