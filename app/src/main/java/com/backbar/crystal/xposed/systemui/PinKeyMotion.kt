@@ -112,6 +112,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 }
             }
         }
+        runCatching { PinBackground.install() }
         runCatching { PinLockArtwork.install() }
         HookReporter.pinSetting(GlassConfig.enabled && GlassConfig.pinKeyMotion)
         DozeTracker.addListener(::refresh)
@@ -444,12 +445,14 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         }
 
         fun attach() {
+            runCatching { PinBackground.begin(root) }
             root.postDelayed(retryGlass, delays[0])
             tree.addOnPreDrawListener(this)
             root.postInvalidateOnAnimation()
         }
 
         fun detach() {
+            runCatching { PinBackground.end(root) }
             glyphs.restore()
             root.removeCallbacks(retryGlass)
             try {
@@ -483,6 +486,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     if (session === this) stop()
                     return@safe
                 }
+                runCatching { PinBackground.update(root) }
                 glyphs.update(layoutChanged || rescan || enter)
                 if (root.width == 0 || root.height == 0 || root.alpha <= 0f) return@safe
                 // Samsung can replace a single themed key without replacing
