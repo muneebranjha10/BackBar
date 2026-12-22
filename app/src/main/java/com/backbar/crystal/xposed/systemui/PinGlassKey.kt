@@ -96,7 +96,7 @@ internal class PinGlassKey(
         if (ios) {
             // Match the shader's pearl gradient without an inner shadow.
             reflection.shader = RadialGradient(x, y, radius,
-                intArrayOf(0xE05F636A.toInt(), 0xE05F636A.toInt(), 0xB6AAB9C4.toInt(), 0xEAFAFDFF.toInt()),
+                intArrayOf(0x99525B68.toInt(), 0x94525B68.toInt(), 0x65AAB9C4, 0xBCFAFDFF.toInt()),
                 floatArrayOf(0f,.62f,.84f,1f), Shader.TileMode.CLAMP)
             rim.strokeWidth = (d * .013f).coerceAtLeast(1.5f)
             body.shader = RadialGradient(x, y, radius,
@@ -134,7 +134,20 @@ internal class PinGlassKey(
         invalidateSelf()
     }
 
+    // When Samsung owns layout or motion, deform the background in its
+    // existing bounds. The native digit and its touch target stay fixed.
+    var localPress = false
     override fun draw(canvas: Canvas) {
+        if (!localPress || glow <= 0f) return drawKey(canvas)
+        val save = canvas.save()
+        try {
+            canvas.scale(1f - .065f * glow, 1f - .11f * glow,
+                bounds.exactCenterX(), bounds.exactCenterY())
+            drawKey(canvas)
+        } finally { canvas.restoreToCount(save) }
+    }
+
+    private fun drawKey(canvas: Canvas) {
         if (nativePad && darkInk != usesDarkInk()) {
             darkInk = !darkInk
             onBoundsChange(bounds)
@@ -149,23 +162,25 @@ internal class PinGlassKey(
             tinted = color != null
             if (color != null) {
                 tint.color = color
-                tint.alpha = (opacity * .50f).roundToInt()
+                tint.alpha = (opacity * .33f).roundToInt()
                 canvas.drawCircle(cx, cy, radius, tint)
             }
             if (ios) {
                 if (!lens || optics.material == "canvas") {
                     reflection.alpha = opacity
                     canvas.drawCircle(cx, cy, radius, reflection)
-                    if (glow > 0f) {
-                        light.alpha = (opacity * glow * .09f).roundToInt()
-                        canvas.drawCircle(cx, cy, radius, light)
-                    }
+                }
+                if (glow > 0f) {
+                    sweep.setTranslate(glow * radius * .55f, glow * radius * .24f)
+                    pool.shader?.setLocalMatrix(sweep)
+                    pool.alpha = (opacity * glow * .54f).roundToInt()
+                    canvas.drawCircle(cx, cy, radius, pool)
                 }
                 if (darkInk) {
                     contrast.alpha = opacity
                     canvas.drawCircle(cx, cy, radius, contrast)
                 }
-                rim.alpha = (opacity * (.78f + .22f * glow)).roundToInt()
+                rim.alpha = (opacity * (.49f + .51f * glow)).roundToInt()
                 canvas.drawCircle(cx, cy, radius - rim.strokeWidth*.5f, rim)
                 reportDrawn()
                 return
@@ -181,17 +196,12 @@ internal class PinGlassKey(
                     contrast.alpha = (opacity*.76f).roundToInt()
                     canvas.drawCircle(cx,cy,radius,contrast)
                 }
-                pool.alpha = (opacity*(.08f+.09f*glow)).roundToInt()
+                pool.alpha = (opacity*(.10f+.36f*glow)).roundToInt()
                 canvas.drawCircle(cx,cy,radius,pool)
                 edge.alpha = (opacity*.14f).roundToInt()
                 canvas.drawCircle(cx,cy,radius,edge)
-                // The frosted shader limits glare itself. Clear and Canvas
-                // paths need a separate contrast gradient behind white labels.
-                if (!darkInk) {
-                    inkBed.alpha = opacity
-                    canvas.drawCircle(cx, cy, radius, inkBed)
-                }
-                rim.alpha = (opacity * (.24f + .14f * glow)).roundToInt()
+                // The shader now sets the legend luminance without a second dark disk.
+                rim.alpha = (opacity * (.46f + .48f * glow)).roundToInt()
                 canvas.drawCircle(cx, cy, radius - rim.strokeWidth*.5f, rim)
                 reportDrawn()
                 return
@@ -200,26 +210,30 @@ internal class PinGlassKey(
             // or when the lock wallpaper is protected. No synthetic image.
             sweep.setTranslate(glow*radius*.36f,glow*radius*.16f)
             pool.shader?.setLocalMatrix(sweep)
-            pool.alpha = (opacity*(if (lens) .29f else .91f)).roundToInt()
+            pool.alpha = (opacity*(if (lens) .29f else .55f)).roundToInt()
             canvas.drawCircle(cx,cy,radius,pool)
             sweep.setTranslate(-glow*radius*.29f,-glow*radius*.11f)
             halo.shader?.setLocalMatrix(sweep)
-            halo.alpha = (opacity*(if (lens) .38f else .88f)).roundToInt()
+            halo.alpha = (opacity*(if (lens) .38f else .53f)).roundToInt()
             canvas.drawCircle(cx,cy,radius,halo)
             contrast.alpha = (opacity * (if (darkInk || !lens) 1f else .62f)).roundToInt()
             canvas.drawCircle(cx, cy, radius, contrast)
             edge.alpha = (opacity * (if (lens) .81f else 1f)).roundToInt()
             canvas.drawCircle(cx, cy, radius, edge)
-            body.alpha = if (lens) opacity / 4 else opacity
+            if (!darkInk) {
+                inkBed.alpha = (opacity * .62f).roundToInt()
+                canvas.drawCircle(cx, cy, radius, inkBed)
+            }
+            body.alpha = if (lens) opacity / 4 else opacity / 2
             canvas.drawCircle(cx, cy, radius, body)
             sweep.setTranslate(glow * radius * .68f, -glow * radius * .2f)
             sheen.shader?.setLocalMatrix(sweep)
-            sheen.alpha = opacity
+            sheen.alpha = opacity / 2
             canvas.drawCircle(cx, cy, radius, sheen)
         }
         // Glass transmission already supplies most of the pressed exposure.
         if (glow > 0f) {
-            light.alpha = (opacity * glow * (if (deleting) .68f else if (optics.lensDrawn) .26f else .87f)).roundToInt()
+            light.alpha = (opacity * glow * (if (deleting) .68f else if (optics.lensDrawn) .26f else .33f)).roundToInt()
             canvas.drawCircle(cx, cy, radius, light)
         }
         sweep.setTranslate(glow * radius * .34f, if (ios) glow * radius * .10f else 0f)

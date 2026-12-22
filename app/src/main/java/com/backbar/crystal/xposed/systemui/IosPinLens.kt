@@ -250,7 +250,7 @@ half4 main(float2 p) {
         // Keep the radial sampling continuous. A folded ray repeats strips
         // of wallpaper around the perimeter of the small fingerprint keys.
         float t = clamp(len / extent, 0.0, 1.0);
-        ray = p - v * (.055 + .045 * contact + (.19 + .025 * contact) * t*t*t);
+        ray = p - v * (.045 + .105 * contact + (.19 + .012 * contact) * t*t*t);
     }
     float opacity = nativeAtlasBlurOpacity(sd + shift, dp, float3(-extent / dp, 1.0, .5));
     // A soft edge during compression, with the digit drawn separately.
@@ -266,15 +266,15 @@ half4 main(float2 p) {
         // Use the filtered texture directly, avoiding the Clear press matrix.
         float3 rgb = clamp(sampled, 0.0, 1.0);
         float lum = dot(rgb, float3(.2126, .7152, .0722));
-        float tone = .345 + .088 * sqrt(lum) + .019 * contact;
-        float3 body = float3(tone) + (rgb - lum) * .27;
+        float tone = .342 + .089 * sqrt(lum) + .023 * contact;
+        float3 body = float3(tone) + (rgb - lum) * .49;
         float sky = .5 + .5 * dot(normal, float2(-.42, -.9075));
         float curve = smoothstep(.62, 1.0, t);
         float3 pearl = float3(.96, .985, 1.0);
-        float3 edge = mix(rgb, pearl, .60 + .13 * sky);
+        float3 edge = mix(rgb, pearl, .52 + .16 * sky);
         float3 color = mix(body, edge, curve);
         float band = (t - (.85 - .04 * contact)) / .14;
-        float light = smoothstep(.63, .78, t) * exp(-band * band) * (.10 + .14 * contact) * sky * sky;
+        float light = smoothstep(.63, .78, t) * exp(-band * band) * (.10 + .32 * contact) * sky * sky;
         color = mix(color, pearl, light + .61 * smoothstep(.91, 1.0, t));
         return half4(clamp(color, 0.0, 1.0), 1.0);
     }
@@ -307,6 +307,13 @@ half4 main(float2 p) {
         float3 lit = float3(nativeApplyPressGlow(half4(color, 1.0), press, press * glow, 1.0 / .3).rgb);
         color = mix(color, clamp(lit, 0.0, 1.0), .62);
     }
+    // Compress only the legend area. Preserve refraction and highlights at the lip.
+    float3 rgb = clamp(sampled, 0.0, 1.0);
+    float luma = dot(rgb, float3(.2126, .7152, .0722));
+    float tone = .275 + .145 * sqrt(luma) + .035 * contact;
+    float3 core = float3(tone) + .63 * (rgb - luma);
+    float lipMix = smoothstep(.65, .96, len / extent);
+    color = mix(core, color, lipMix);
     return half4(clamp(color, 0.0, 1.0) * alpha, alpha);
 }
 """

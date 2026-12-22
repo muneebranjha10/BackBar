@@ -70,7 +70,7 @@ internal class LockGlass {
             val size = 2f * r
             // A cropped engine frame may cover the clock but miss lower keys.
             val frame = if (tracked != null && inside(tracked,x,y,size,size)) {
-                if (ios && retained !== tracked) {
+                if (retained !== tracked) {
                     retainedUser = key.context.call("getUserId") as? Int ?: -1
                     retainedWidth = key.rootView.width
                     retainedHeight = key.rootView.height
@@ -79,7 +79,6 @@ internal class LockGlass {
                 }
                 tracked
             } else {
-                if (!ios) return
                 val user = key.context.call("getUserId") as? Int ?: return
                 if (user < 0 || ActivityManager::class.java.callStatic("getCurrentUser") != user) {
                     release()
@@ -101,8 +100,8 @@ internal class LockGlass {
             // A single circular mask prevents the square lens corners and
             // an extra inner ring from showing through on high contrast photos.
             transmit(canvas, shape, frame, x, y, size, size,
-                alpha * (if (ios) 1f else .72f),
-                key.resources.displayMetrics.density, if (ios) light else light*.72f, frost = ios)
+                alpha,
+                key.resources.displayMetrics.density, light, frost = ios)
             if (lensDrawn && material == "glasmio" && IosNotificationCards.live(frame)) material = "live"
         } catch (_: Throwable) {
             release()

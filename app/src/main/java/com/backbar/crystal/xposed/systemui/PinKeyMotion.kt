@@ -375,7 +375,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         }
 
         fun attach() {
-            if (ios) root.postDelayed(retryGlass, delays[0])
+            root.postDelayed(retryGlass, delays[0])
             tree.addOnPreDrawListener(this)
             root.postInvalidateOnAnimation()
         }
@@ -566,9 +566,9 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 down -> PinKeyFrames.PRESS_MS
                 else -> PinKeyFrames.RELEASE_MS
             }
-            if (ios) rate.request(view,length)
+            if (!deleting) rate.request(view,length)
             fun sample(t: Float) = if (ios && arriving) IosPin.entrance(row, column, t)
-                else if (ios) IosPin.contact(from, down, t, growth)
+                else if (ios) IosPin.contact(from, down, t, if (nativePad) .08f else growth)
                 else if (arriving) PinKeyFrames.entrance(t, nativeArrival)
                 else if (down && !deleting) PinKeyFrames.sustain(from, t, false, topRow)
                 else if (down) PinKeyFrames.contact(from, true, t, true)
@@ -577,6 +577,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             // Keep the glow responsive if a system animation owns this view.
             lightAnimation?.cancel()
             val native = view.animation?.takeIf { it !== motion && !it.hasEnded() }
+            glass.localPress = !deleting && (nativePad || native != null)
             // Drive iOS lens and diameter on the same display frame. An
             // OEM animation retains priority and still gets the optical pulse.
             lightAnimation = if (ios && !nativePad && native == null) null else ValueAnimator.ofFloat(0f, 1f).apply {
