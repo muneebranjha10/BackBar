@@ -34,24 +34,13 @@ half4 glassBlur(float2 center, float extent) {
     // At nominal Clear radii these taps fit inside a single phone key.
     // Sample HWUI's bilinear bitmap directly instead of allocating an atlas.
     if (extent <= 0.0) return nativeMipBilinear(center);
-    // A regular grid can line up exactly with details in fabric, text or
-    // wallpaper patterns. Spread the same 13 samples over a weighted
-    // golden-angle disk for the frosted face. The points are precomputed.
+    // A small cross filter keeps wallpaper detail at native resolution.
     if (frost > .5) {
-        half4 fog = nativeMipBilinear(center) * half(.12);
-        fog += nativeMipBilinear(center + float2(-0.42572, 0.38999) * extent) * half(0.1);
-        fog += nativeMipBilinear(center + float2(0.07138, -0.81337) * extent) * half(0.1);
-        fog += nativeMipBilinear(center + float2(0.60844, 0.79360) * extent) * half(0.1);
-        fog += nativeMipBilinear(center + float2(-1.13705, -0.20113) * extent) * half(0.1);
-        fog += nativeMipBilinear(center + float2(1.08928, -0.69291) * extent) * half(0.075);
-        fog += nativeMipBilinear(center + float2(-0.36714, 1.36573) * extent) * half(0.075);
-        fog += nativeMipBilinear(center + float2(-0.70405, -1.35560) * extent) * half(0.075);
-        fog += nativeMipBilinear(center + float2(1.53391, 0.56018) * extent) * half(0.075);
-        fog += nativeMipBilinear(center + float2(-1.60101, 0.66088) * extent) * half(0.045);
-        fog += nativeMipBilinear(center + float2(0.77383, -1.65364) * extent) * half(0.045);
-        fog += nativeMipBilinear(center + float2(0.57308, 1.82709) * extent) * half(0.045);
-        fog += nativeMipBilinear(center + float2(-1.73042, -1.00282) * extent) * half(0.045);
-        return fog;
+        float2 dx = float2(extent, 0.0);
+        float2 dy = dx.yx;
+        return nativeMipBilinear(center) * half(.52) +
+            (nativeMipBilinear(center - dx) + nativeMipBilinear(center + dx) +
+             nativeMipBilinear(center - dy) + nativeMipBilinear(center + dy)) * half(.12);
     }
     float grid = exp2(nativeGlassLod(extent));
     float2 inner = float2(grid);
@@ -255,10 +244,9 @@ half4 main(float2 p) {
     float opacity = nativeAtlasBlurOpacity(sd + shift, dp, float3(-extent / dp, 1.0, .5));
     // A soft edge during compression, with the digit drawn separately.
     opacity *= 1.0 + contact * (.20 + .58 * edgeWeight);
-    // Frost the broad center and preserve tighter detail only in the lip.
-    // The footprint scales down on the shorter fingerprint layout.
-    float softRadius = min(3.25 * dp, .10 * extent) * (1.0 + .16 * contact);
-    float blur = mix(.75 * dp * opacity, mix(softRadius, .84 * dp, edgeWeight), frost);
+    // iOS reference: retain local texture, especially during contact.
+    float softRadius = min(.34 * dp, .018 * extent) * (1.0 - .28 * contact);
+    float blur = mix(.75 * dp * opacity, softRadius, frost);
     float3 sampled = float3(glassBlur(ray, blur).rgb);
     if (frost > .5) {
         float t = clamp(len / extent, 0.0, 1.0);
@@ -266,16 +254,18 @@ half4 main(float2 p) {
         // Use the filtered texture directly, avoiding the Clear press matrix.
         float3 rgb = clamp(sampled, 0.0, 1.0);
         float lum = dot(rgb, float3(.2126, .7152, .0722));
-        float tone = .342 + .089 * sqrt(lum) + .023 * contact;
-        float3 body = float3(tone) + (rgb - lum) * .49;
-        float sky = .5 + .5 * dot(normal, float2(-.42, -.9075));
-        float curve = smoothstep(.62, 1.0, t);
+        // A translucent lift on shadows and a soft shoulder on bright wallpaper.
+        float tone = .114 + .34 * (1.0 - pow(1.0 - lum, 2.4));
+        tone += contact * .074 * (1.0 - lum);
+        float3 body = float3(tone) + (rgb - lum) * (.80 + .18 * contact);
+        float sky = clamp(.5 + .5 * dot(normal, float2(-.42, -.9075)), 0.0, 1.0);
         float3 pearl = float3(.96, .985, 1.0);
-        float3 edge = mix(rgb, pearl, .60 + .13 * sky);
-        float3 color = mix(body, edge, curve);
-        float band = (t - (.85 - .04 * contact)) / .14;
-        float light = smoothstep(.63, .78, t) * exp(-band * band) * (.10 + .32 * contact) * sky * sky;
-        color = mix(color, pearl, light + .61 * smoothstep(.91, 1.0, t));
+        float3 edge = mix(rgb, pearl, .08 + .23 * sky * sky);
+        float3 color = mix(body, edge, smoothstep(.66, .98, t));
+        float band = (t - (.93 - .105 * contact)) / (.068 + .045 * contact);
+        float light = smoothstep(.64, .79, t) * exp(-band * band) *
+            (.19 + .32 * contact) * sky * sky;
+        color = mix(color, pearl, light + (.14 + .16 * sky) * smoothstep(.945, 1.0, t));
         return half4(clamp(color, 0.0, 1.0), 1.0);
     }
     float3 face = clearFace(sampled);

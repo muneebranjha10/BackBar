@@ -98,7 +98,7 @@ internal class PinGlassKey(
             reflection.shader = RadialGradient(x, y, radius,
                 intArrayOf(0x99525B68.toInt(), 0x94525B68.toInt(), 0x65AAB9C4, 0xBCFAFDFF.toInt()),
                 floatArrayOf(0f,.62f,.84f,1f), Shader.TileMode.CLAMP)
-            rim.strokeWidth = (d * .013f).coerceAtLeast(1.5f)
+            rim.strokeWidth = (d * .009f).coerceAtLeast(1.5f)
             body.shader = RadialGradient(x, y, radius,
                 intArrayOf(0x0CFFFFFF, 0x10FFFFFF, 0x17FFFFFF, 0x30FFFFFF),
                 floatArrayOf(0f, .72f, .93f, 1f), Shader.TileMode.CLAMP)
@@ -137,7 +137,25 @@ internal class PinGlassKey(
     // When Samsung owns layout or motion, deform the background in its
     // existing bounds. The native digit and its touch target stay fixed.
     var localPress = false
+    var extraRoom = 0f
+    private var localScale = 1f
+    fun lensScale(scale: Float) {
+        if (localScale == scale) return
+        localScale = scale
+        invalidateSelf()
+    }
     override fun draw(canvas: Canvas) {
+        if (ios && !deleting && (nativePad || extraRoom > 0f)) {
+            // Leave space inside the OEM key for expansion, even for rapid taps.
+            val save = canvas.save()
+            val size = if (nativePad) (.86f * localScale).coerceIn(.80f, 1f)
+                else 1f - extraRoom * (1f - glow)
+            try {
+                canvas.scale(size, size, bounds.exactCenterX(), bounds.exactCenterY())
+                drawKey(canvas)
+            } finally { canvas.restoreToCount(save) }
+            return
+        }
         if (!localPress || glow <= 0f) return drawKey(canvas)
         val save = canvas.save()
         try {
@@ -173,14 +191,14 @@ internal class PinGlassKey(
                 if (glow > 0f) {
                     sweep.setTranslate(glow * radius * .55f, glow * radius * .24f)
                     pool.shader?.setLocalMatrix(sweep)
-                    pool.alpha = (opacity * glow * .54f).roundToInt()
+                    pool.alpha = (opacity * glow * .32f).roundToInt()
                     canvas.drawCircle(cx, cy, radius, pool)
                 }
                 if (darkInk) {
                     contrast.alpha = opacity
                     canvas.drawCircle(cx, cy, radius, contrast)
                 }
-                rim.alpha = (opacity * (.49f + .51f * glow)).roundToInt()
+                rim.alpha = (opacity * (.34f + .60f * glow)).roundToInt()
                 canvas.drawCircle(cx, cy, radius - rim.strokeWidth*.5f, rim)
                 reportDrawn()
                 return

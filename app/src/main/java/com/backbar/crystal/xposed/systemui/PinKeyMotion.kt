@@ -218,7 +218,76 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         previous?.detach()
     }
 
+    // Clip only the drawing of keyguard glyphs. Never touch sensor input,
+    // enrollment, visibility flags, authentication or the emergency controls.
+    // Descendants injected by a theme into the icon host inherit its clip.
+    private class PinGlyphMask(private val panel: ViewGroup) {
+        private val ids = listOf("udfps_lockscreen_fp", "udfps_keyguard_fp_bg",
+            "keyguard_fingerprint_icon", "alternate_bouncer_udfps_icon_view",
+            "device_entry_icon_view", "udfps_aod_fp", "lock_udfps_aod_fp",
+            "fingerprint_icon", "keyguard_udfps_icon", "fingerprint_icon_view")
+            .map { PinPanelFit.systemId(panel, it) }.filter { it > 0 }.toIntArray()
+        private class Item(val view: View, var previous: android.graphics.Rect?)
+        private val items = ArrayList<Item>()
+        private val empty = android.graphics.Rect()
+        private val bounds = android.graphics.Rect()
+        private val xy = IntArray(2)
+        private var scanned = false
+
+        private fun matches(v: View): Boolean {
+            if (v.id in ids) return true
+            val name = v.javaClass.name.substringAfterLast('.')
+            return name == "UdfpsKeyguardView" || name == "DeviceEntryIconView" ||
+                name.endsWith("FingerprintIconView", true) || name.endsWith("UdfpsIconView", true)
+        }
+
+        private fun scan(v: View, window: View) {
+            if (v.visibility != View.VISIBLE) return
+            if (v.height in 1..(window.height / 4) && v.width in 1..(window.width / 2) &&
+                matches(v)) {
+                v.getLocationOnScreen(xy)
+                val h = window.resources.displayMetrics.heightPixels
+                if (xy[1] + v.height / 2 > h / 2 && items.none { it.view === v }) {
+                    items.add(Item(v, v.clipBounds))
+                }
+            }
+            if (v is ViewGroup) for (i in 0 until v.childCount) scan(v.getChildAt(i), window)
+        }
+
+        fun update(rescan: Boolean) {
+            if (panel.alpha <= 0f || panel.width <= 0 || panel.height <= 0) {
+                restore()
+                return
+            }
+            if (rescan || !scanned) {
+                restore()
+                val window = panel.rootView
+                scan(window, window)
+                scanned = true
+            }
+            for (i in items.indices) {
+                val item = items[i]
+                val v = item.view
+                if (!v.isAttachedToWindow) { scanned = false; continue }
+                if (!v.getClipBounds(bounds) || bounds != empty) {
+                    item.previous = v.clipBounds
+                    v.clipBounds = empty
+                }
+            }
+        }
+
+        fun restore() {
+            scanned = false
+            for (item in items) {
+                val v = item.view
+                if (v.getClipBounds(bounds) && bounds == empty) v.clipBounds = item.previous
+            }
+            items.clear()
+        }
+    }
+
     private class Session(val root: ViewGroup) : ViewTreeObserver.OnPreDrawListener {
+        private val glyphs = PinGlyphMask(root)
         private val tree = root.viewTreeObserver
         private val keys = ArrayList<Key>(10)
         private val optics = LockGlass()
@@ -381,6 +450,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         }
 
         fun detach() {
+            glyphs.restore()
             root.removeCallbacks(retryGlass)
             try {
                 if (tree.isAlive) tree.removeOnPreDrawListener(this)
@@ -413,6 +483,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     if (session === this) stop()
                     return@safe
                 }
+                glyphs.update(layoutChanged || rescan || enter)
                 if (root.width == 0 || root.height == 0 || root.alpha <= 0f) return@safe
                 // Samsung can replace a single themed key without replacing
                 // the panel or reporting a new size. Retire the entire old set.
@@ -539,6 +610,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     view.background = it
                 }
             }
+            if (ios && !nativePad && !deleting) glass.extraRoom = ((.18f - growth) / 1.18f).coerceIn(0f, .12f)
             glass.setBounds(0, 0, view.width, view.height)
             val down = view.isEnabled && (view.isPressed ||
                 view.background?.state?.contains(android.R.attr.state_pressed) == true)
@@ -568,7 +640,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             }
             if (!deleting) rate.request(view,length)
             fun sample(t: Float) = if (ios && arriving) IosPin.entrance(row, column, t)
-                else if (ios) IosPin.contact(from, down, t, if (nativePad) .08f else growth)
+                else if (ios) IosPin.contact(from, down, t, if (nativePad && !deleting) .16f else growth)
                 else if (arriving) PinKeyFrames.entrance(t, nativeArrival)
                 else if (down && !deleting) PinKeyFrames.sustain(from, t, false, topRow)
                 else if (down) PinKeyFrames.contact(from, true, t, true)
@@ -587,6 +659,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     if (material !== glass) return@addUpdateListener
                     val frame = sample(it.animatedFraction)
                     pose = frame
+                    if (ios && !deleting) glass.lensScale(frame.scale)
                     glass.illuminate(frame.light)
                 }
                 start()
