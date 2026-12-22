@@ -1,13 +1,11 @@
 @file:Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER", "SoonBlockedPrivateApi")
 package com.backbar.crystal.xposed
 
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.graphics.drawscope.translate
-import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.unit.dp
+import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import android.view.*
 import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
@@ -26,7 +24,6 @@ import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.xposed.hook.*
 import com.backbar.crystal.xposed.prefs.ModulePrefs
 import io.github.neoruaa.glasmio.core.GlasmioTheme
-import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.icons.*
 import io.github.neoruaa.glasmio.ui.*
 import kotlinx.coroutines.*
@@ -34,11 +31,18 @@ import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 
 internal object TabSlots {
-    // Reserve room on each side for the 16dp lift, spring overshoot and rim.
-    fun bleed(density: Float) = (22f * density).roundToInt()
-    fun scale(phone: Boolean, widthDp: Float) =
-        if (phone) (widthDp / 245f).coerceIn(.84f,.92f)
-        else (widthDp / 312f).coerceIn(.78f,.91f)
+    const val MARGIN_DP = 20
+    const val SURFACE_DP = 58
+    const val CANVAS_DP = 106
+
+    fun top(nativeTop: Int, nativeHeight: Int, canvasHeight: Int) =
+        nativeTop + (nativeHeight - canvasHeight) / 2
+
+    fun hit(x: Float, y: Float, width: Int, height: Int, density: Float): Boolean {
+        val margin = maxOf(MARGIN_DP*density, (width - 510f*density)/2f)
+        return x in margin..(width-margin) &&
+            kotlin.math.abs(y-height/2f) <= SURFACE_DP*density/2f
+    }
 
     // Don't guess at carrier-specific Phone layouts or manufacture destinations.
     fun supports(phone: Boolean, count: Int, selected: Int) =
@@ -82,16 +86,22 @@ internal object SamsungTabs {
 
     private fun sync(v: ViewGroup) {
         runCatching {
-            val parent = v.parent as? FrameLayout ?: return
+            // The vendor floating container clips animated descendants to its
+            // pill. Mount beside the page, never inside the subtree being sampled.
+            val parent = v.rootView.findViewById<View>(android.R.id.content) as? FrameLayout ?: return
+            var page: View = v
+            while (page.parent !== parent) page = page.parent as? View ?: return
+            if (page === v || page is Bar) return
             if (!v.isAttachedToWindow || v.id == View.NO_ID ||
                 v.resources.getResourceEntryName(v.id) != (if (phone) "tab_layout" else "tabs")) return
             val old = (0 until parent.childCount).map { parent.getChildAt(it) }
                 .filterIsInstance<Bar>().firstOrNull { it.host === v }
             if (old != null) {
-                if (!enabled() || !old.alive()) parent.removeView(old) else return
+                if (!enabled() || !old.alive() || old.page !== page) parent.removeView(old) else return
             }
             if (enabled()) {
-                parent.addView(Bar(v,phone), FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+                val canvasHeight = (TabSlots.CANVAS_DP * v.resources.displayMetrics.density).roundToInt()
+                parent.addView(Bar(v,phone,page), FrameLayout.LayoutParams(-1,canvasHeight,Gravity.TOP))
             }
         }.onFailure { HookEnv.log("Tab bar kept native",it) }
     }
@@ -114,7 +124,7 @@ internal object SamsungTabs {
         }
     }
 
-    private class Bar(val host: ViewGroup, val dialer: Boolean) : FrameLayout(host.context),
+    private class Bar(val host: ViewGroup, val dialer: Boolean, val page: View) : FrameLayout(host.context),
         ViewTreeObserver.OnPreDrawListener {
         private val access = context.getSystemService(AccessibilityManager::class.java)
         private val countMethod = host.javaClass.getMethod("getTabCount")
@@ -153,8 +163,12 @@ internal object SamsungTabs {
 
         fun alive() = !failed
 
-        private val bleed = TabSlots.bleed(density)
-        private var reflection by mutableFloatStateOf(.5f)
+        private val nativeLocation = IntArray(2)
+        private val layerLocation = IntArray(2)
+        private val pageLocation = IntArray(2)
+        private val visibleArea = android.graphics.Rect()
+        private var pageFrame by mutableIntStateOf(0)
+        private var drawingPage = false
         private var touching by mutableStateOf(false)
         private var revision by mutableIntStateOf(0)
         private var lastRequest = -1
@@ -164,28 +178,47 @@ internal object SamsungTabs {
             if (hidden && !touching && selected != lastRequest) revision++
         }
 
-        override fun onMeasure(w: Int, h: Int) {
-            // The vendor parent stays wrap_content. Only the drawing surface
-            // extends beyond its hit box, so the dial button never moves.
-            val widthPx = resolveSize(host.measuredWidth,w)
-            val heightPx = resolveSize(host.measuredHeight,h)
-            setMeasuredDimension(widthPx,heightPx)
-            surface?.measure(MeasureSpec.makeMeasureSpec(widthPx+2*bleed,MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(heightPx+2*bleed,MeasureSpec.EXACTLY))
+        private fun position(): Boolean {
+            if (!host.getGlobalVisibleRect(visibleArea) || visibleArea.height() < host.height*.9f) return false
+            host.getLocationInWindow(nativeLocation)
+            getLocationInWindow(layerLocation)
+            val target = TabSlots.top(nativeLocation[1],host.height,height)
+            val delta = target-layerLocation[1]
+            if (delta != 0) translationY += delta.toFloat()
+            if (delta != 0 || page.isDirty) pageFrame++
+            return true
         }
 
-        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-            surface?.layout(-bleed,-bleed,r-l+bleed,b-t+bleed)
+        // Only replay the sibling page into Glasmio's local hardware layer.
+        // No screen capture, bitmap, app-window overlay or recursive root draw.
+        private fun paintPage(canvas: android.graphics.Canvas) {
+            if (!hidden || drawingPage || !canvas.isHardwareAccelerated ||
+                page.parent !== parent || !page.isShown) return
+            val checkpoint = canvas.save()
+            drawingPage = true
+            try {
+                getLocationInWindow(layerLocation)
+                page.getLocationInWindow(pageLocation)
+                canvas.clipRect(0,0,width,height)
+                canvas.translate((pageLocation[0]-layerLocation[0]).toFloat(),
+                    (pageLocation[1]-layerLocation[1]).toFloat())
+                page.draw(canvas)
+            } catch (error: Throwable) {
+                post { disable(error) }
+            } finally {
+                canvas.restoreToCount(checkpoint)
+                drawingPage = false
+            }
         }
 
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
             val action = event.actionMasked
             if (action == MotionEvent.ACTION_DOWN) {
+                if (!hidden || !TabSlots.hit(event.x,event.y,width,height,density)) return false
                 removeCallbacks(reconcile)
                 touching = true
                 parent?.requestDisallowInterceptTouchEvent(true)
             }
-            if (touching) reflection = (event.x / width.coerceAtLeast(1)).coerceIn(0f,1f)
             val consumed = super.dispatchTouchEvent(event)
             if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP ||
                 (action == MotionEvent.ACTION_DOWN && !consumed)) {
@@ -246,48 +279,37 @@ internal object SamsungTabs {
             view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             view.clipChildren = false
             view.setContent {
-                val ambient = LocalDensity.current
-                val night = isSystemInDarkTheme()
-                val light = remember(night) {
-                    Brush.verticalGradient(if (night) listOf(Color(0x9952687C),Color(0x84303C48),
-                        Color(0x8A202A34),Color(0x9E526172)) else listOf(Color(0xAAFFFFFF),
-                        Color(0x88DAEDFF),Color(0x88F3F8FF),Color(0x99FFFFFF)))
-                }
-                // Refraction needs a nonempty source, even over a flat keypad.
-                // Keep the glyph plane live and let the Samsung surface show through.
-                val glint = remember {
-                    Brush.radialGradient(listOf(Color.White.copy(alpha=.28f),Color.Transparent))
-                }
-                val source = rememberCanvasBackdrop {
-                    drawRect(light)
-                    if (touching) {
-                        val radius = size.height*.68f
-                        translate(size.width*reflection-radius,-radius*.8f) {
-                            drawRect(glint,size=androidx.compose.ui.geometry.Size(radius*2,radius*2))
-                        }
-                    }
-                }
-                BoxWithConstraints(Modifier.fillMaxSize(),contentAlignment = androidx.compose.ui.Alignment.Center) {
-                    val available = (constraints.maxWidth-2*bleed).coerceAtLeast(1)
-                    val scale = TabSlots.scale(dialer,available / ambient.density)
-                    val local = remember(ambient,scale) { Density(ambient.density*scale,ambient.fontScale) }
-                    CompositionLocalProvider(LocalDensity provides local, LocalGlasmioIconResolver provides icons) {
-                        GlasmioTheme(appearance = io.github.neoruaa.glasmio.core.GlassAppearance(
-                            liquidGlassEnabled = true, reduceTransparency = false, glassDiffusion = 0f
-                        )) {
-                            GlasmioBackdropProvider(source) {
-                                key(revision) {
-                                    GlasmioNavigationBar(
-                                        items = items, selectedKey = selected, onSelected = ::select,
-                                        onReselect = ::select, onExpand = {},
-                                        compactProgress = remember { mutableFloatStateOf(0f) },
-                                        compactSize = NavigationBarSurfaceHeight,
-                                        style = GlasmioNavigationBarStyle.Portrait,
-                                        modifier = Modifier.width(with(local) { available.toDp() })
-                                    )
+                CompositionLocalProvider(LocalGlasmioIconResolver provides icons) {
+                    GlasmioTheme {
+                        val background = LocalGlassColors.current.groupedBackground
+                        GlasmioBackdropHost(
+                            modifier = Modifier.fillMaxSize(),
+                            sampledContentClipped = true,
+                            sampledContent = { source ->
+                                Box(Modifier.fillMaxSize().drawWithContent {
+                                    if (drawContext.graphicsLayer === source.graphicsLayer) {
+                                        @Suppress("UNUSED_VARIABLE") val frame = pageFrame
+                                        drawRect(background)
+                                        paintPage(drawContext.canvas.nativeCanvas)
+                                    }
+                                })
+                            },
+                            overlayContent = { source ->
+                                Box(Modifier.fillMaxSize().padding(horizontal = TabSlots.MARGIN_DP.dp),
+                                    contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                    key(revision) {
+                                        GlasmioNavigationBar(
+                                            items = items, selectedKey = selected, onSelected = ::select,
+                                            onReselect = ::select, onExpand = {},
+                                            compactProgress = remember { mutableFloatStateOf(0f) },
+                                            compactSize = 56.dp, backdrop = source,
+                                            style = GlasmioNavigationBarStyle.Portrait,
+                                            modifier = Modifier.widthIn(max = 510.dp).fillMaxWidth()
+                                        )
+                                    }
                                 }
                             }
-                        }
+                        )
                     }
                 }
                 SideEffect { if (!ready) { ready = true; invalidate() } }
@@ -303,6 +325,7 @@ internal object SamsungTabs {
                 touching = false
             }
             hidden = show
+            pageFrame++
             host.transitionAlpha = if (show) 0f else 1f
             visibility = if (show) VISIBLE else INVISIBLE
         }
@@ -332,13 +355,13 @@ internal object SamsungTabs {
         private fun update(): Boolean {
             if (failed || !host.isShown || !host.isEnabled || host.alpha < .98f ||
                 !isHardwareAccelerated || access?.isTouchExplorationEnabled == true ||
-                width <= 0 || height <= 0 || host.width != width || host.height == 0 ||
+                width <= 0 || height <= 0 || host.width == 0 || host.height == 0 || !position() ||
                 host.childCount != 1 || (!hidden && host.transitionAlpha != 1f)) return false
             val strip = host.getChildAt(0) as? ViewGroup ?: return false
             val n = strip.childCount
             val current = selectedMethod.invoke(host) as? Int ?: return false
             if (!TabSlots.supports(dialer,n,current) || countMethod.invoke(host) != n ||
-                width < n * 46 * density) return false
+                width < (n * 46 + 2 * TabSlots.MARGIN_DP) * density) return false
             for (i in 0 until n) {
                 val tab = strip.getChildAt(i)
                 if (!tab.isShown || !tab.isEnabled || tab.width <= 0) return false
@@ -348,6 +371,7 @@ internal object SamsungTabs {
                 row = strip
                 items = destinations(strip)
             }
+            if (selected != current) pageFrame++
             selected = current
             if (surface == null) {
                 post { if (isAttachedToWindow && !failed && surface == null)
@@ -359,7 +383,7 @@ internal object SamsungTabs {
 
         override fun onPreDraw(): Boolean {
             runCatching {
-                if (host.parent !== parent) {
+                if (page.parent !== parent || !host.isAttachedToWindow || host.rootView !== rootView) {
                     showBar(false)
                     post { (parent as? ViewGroup)?.removeView(this) }
                 } else showBar(update())

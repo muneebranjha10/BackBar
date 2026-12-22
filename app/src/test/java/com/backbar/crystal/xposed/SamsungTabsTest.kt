@@ -60,29 +60,38 @@ class SamsungTabsTest {
         }
     }
 
-    @Test fun liftedLensFitsBothRecordedStripsAtEitherEnd() {
-        for ((phone,width) in listOf(true to 675,false to 738)) {
-            val density = 2.9f
-            val scale = TabSlots.scale(phone,width/density)
-            val pad = TabSlots.bleed(density)
-            val surface = width + 2*pad
-            val reach = 16f * density * scale
-            assertTrue(pad - reach > 0f)
-            assertTrue(pad + width + reach < surface)
-            assertTrue(66f*density*scale < 169+2*pad)
-            val labelSpace = (width/density/scale-8f)/(if (phone) 3 else 4)-4f
-            assertTrue(labelSpace > 70f)
+    @Test fun canvasTracksNativeCenterWithoutClippingLift() {
+        for (height in listOf(164,169,177)) for (top in listOf(420,1910,2104)) {
+            for (density in listOf(2.8125f,2.9f,3f)) {
+                val canvas = (TabSlots.CANVAS_DP*density).toInt()
+                val y = TabSlots.top(top,height,canvas)
+                assertEquals(top+height/2f,y+canvas/2f,.51f)
+                val expanded = (50f+16f)*density*1.15f
+                assertTrue(expanded < canvas)
+                assertTrue(expanded > height)
+            }
         }
     }
 
-    @Test fun overflowMarginsAreSymmetricAndDoNotResizeTouchBounds() {
-        for (density in listOf(1f,1.5f,2.625f,2.9f,3.5f,4f)) {
-            val margin = TabSlots.bleed(density)
-            for (width in listOf(675,738,1080)) {
-                val center = (width+2*margin)/2f-margin
-                assertEquals(width/2f,center,0f)
-                assertTrue(margin >= 20f*density)
+    @Test fun drawingSpaceDoesNotInterceptOtherControls() {
+        for (d in listOf(1f,2.8125f,2.9f,3f)) {
+            val h = (TabSlots.CANVAS_DP*d).toInt()
+            for (w in listOf(1080,1440,2400)) {
+                assertTrue(TabSlots.hit(w/2f,h/2f,w,h,d))
+                assertFalse(TabSlots.hit(0f,h/2f,w,h,d))
+                assertFalse(TabSlots.hit(w-1f,h/2f,w,h,d))
+                assertFalse(TabSlots.hit(w/2f,2f,w,h,d))
+                assertFalse(TabSlots.hit(w/2f,h-2f,w,h,d))
+                assertFalse(TabSlots.hit(Float.NaN,h/2f,w,h,d))
             }
         }
+    }
+
+    @Test fun bothEndTabsAcceptTouchesAtTheSampleMargin() {
+        val d = 3f
+        val w = 1080
+        val h = TabSlots.CANVAS_DP * 3
+        for (x in listOf(61,205,540,875,1019)) assertTrue(TabSlots.hit(x.toFloat(),h/2f,w,h,d))
+        for (x in listOf(59,1021)) assertFalse(TabSlots.hit(x.toFloat(),h/2f,w,h,d))
     }
 }
