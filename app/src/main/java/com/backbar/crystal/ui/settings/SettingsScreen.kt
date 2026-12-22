@@ -378,16 +378,22 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                         }
                     }
                     EffectGroup.SYSTEM -> {
+                        item(key = "preview_hint") {
+                            Text("Tap or slide to preview both bars, even when switched off.",
+                                color = Silver, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 8.dp))
+                        }
                         item(key = "phone_tabs") {
                             RootedMenuRow("Phone · Sliding tabs", "Select Phone in LSPosed. Drag the glass capsule and release to switch tabs.",
                                 R.drawable.ic_section_navigation, state.settings.isOn(GlassToggle.PHONE_TABS), enabled,
                                 { viewModel.onToggle(GlassToggle.PHONE_TABS, it) })
                         }
+                        item(key = "phone_tabs_preview") { SamsungTabPreview(dialer = true) }
                         item(key = "clock_tabs") {
                             RootedMenuRow("Clock · Sliding tabs", "Select Clock in LSPosed. Slide between Alarm, World Clock, Stopwatch and Timer.",
                                 R.drawable.ic_section_navigation, state.settings.isOn(GlassToggle.CLOCK_TABS), enabled,
                                 { viewModel.onToggle(GlassToggle.CLOCK_TABS, it) })
                         }
+                        item(key = "clock_tabs_preview") { SamsungTabPreview(dialer = false) }
                         item(key = "back") {
                             RootedMenuRow("Back gesture", "Choose the material for the side swipe arrow", R.drawable.ic_section_navigation,
                                 state.settings.isOn(GlassToggle.BACK_GESTURE), enabled, { viewModel.onToggle(GlassToggle.BACK_GESTURE, it) }) { onOpen(GlassPage.BACK_GESTURE) }

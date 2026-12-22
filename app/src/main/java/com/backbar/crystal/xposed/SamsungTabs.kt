@@ -1,20 +1,12 @@
 @file:Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER", "SoonBlockedPrivateApi")
 package com.backbar.crystal.xposed
 
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.unit.dp
-import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import android.view.*
 import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
 import android.widget.TextView
-import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -23,15 +15,16 @@ import androidx.savedstate.*
 import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.xposed.hook.*
 import com.backbar.crystal.xposed.prefs.ModulePrefs
-import io.github.neoruaa.glasmio.core.GlasmioTheme
-import io.github.neoruaa.glasmio.icons.*
-import io.github.neoruaa.glasmio.ui.*
+import io.github.neoruaa.glasmio.ui.GlasmioTabItem
+import com.backbar.crystal.ui.components.SamsungTabGlass
+import com.backbar.crystal.ui.components.samsungTabItems
+import com.backbar.crystal.ui.components.SAMSUNG_GLASS_MARGIN
 import kotlinx.coroutines.*
 import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 
 internal object TabSlots {
-    const val MARGIN_DP = 20
+    const val MARGIN_DP = SAMSUNG_GLASS_MARGIN
     const val SURFACE_DP = 58
     const val CANVAS_DP = 106
 
@@ -194,19 +187,6 @@ internal object SamsungTabs {
         private var hidden = false
         private var failed = false
         private var ready = false
-        private val icons = GlasmioIconResolver { name ->
-            when (name) {
-                SfSymbol.SquareStack.systemName -> Icons.Filled.Dialpad
-                SfSymbol.Clock.systemName -> Icons.Filled.Schedule
-                SfSymbol.PersonFilled.systemName -> Icons.Filled.Person
-                SfSymbol.ClockFilled.systemName -> Icons.Filled.Alarm
-                SfSymbol.Layers.systemName -> Icons.Filled.Public
-                SfSymbol.ArrowClockwise.systemName -> Icons.Filled.Timer
-                SfSymbol.InfoCircle.systemName -> Icons.Filled.HourglassEmpty
-                else -> MaterialGlasmioIconResolver.resolve(name)
-            }
-        }
-
         init {
             clipChildren = false
             clipToPadding = false
@@ -336,15 +316,8 @@ internal object SamsungTabs {
             return null
         }
 
-        private fun destinations(strip: ViewGroup): List<GlasmioTabItem<Int>> {
-            val labels = if (dialer) listOf("Keypad","Recents","Contacts")
-                else listOf("Alarm","World clock","Stopwatch","Timer")
-            val symbols = if (dialer) listOf(SfSymbol.SquareStack,SfSymbol.Clock,SfSymbol.PersonFilled)
-                else listOf(SfSymbol.ClockFilled,SfSymbol.Layers,SfSymbol.ArrowClockwise,SfSymbol.InfoCircle)
-            return symbols.mapIndexed { i,s ->
-                GlasmioTabItem(i,label(strip.getChildAt(i)) ?: labels[i],s)
-            }
-        }
+        private fun destinations(strip: ViewGroup) =
+            samsungTabItems(dialer) { label(strip.getChildAt(it)) }
 
         private fun select(index: Int) {
             runCatching {
@@ -393,38 +366,9 @@ internal object SamsungTabs {
             view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             view.clipChildren = false
             view.setContent {
-                CompositionLocalProvider(LocalGlasmioIconResolver provides icons) {
-                    GlasmioTheme(appearance = io.github.neoruaa.glasmio.core.GlassAppearance(glassDiffusion = .12f)) {
-                        val background = LocalGlassColors.current.groupedBackground
-                        GlasmioBackdropHost(
-                            modifier = Modifier.fillMaxSize(),
-                            sampledContentClipped = true,
-                            sampledContent = { source ->
-                                Box(Modifier.fillMaxSize().drawWithContent {
-                                    if (drawContext.graphicsLayer === source.graphicsLayer) {
-                                        @Suppress("UNUSED_VARIABLE") val frame = pageFrame
-                                        drawRect(background.copy(alpha = .42f))
-                                        drawSample(drawContext.canvas.nativeCanvas)
-                                    }
-                                })
-                            },
-                            overlayContent = { source ->
-                                Box(Modifier.fillMaxSize().padding(horizontal = TabSlots.MARGIN_DP.dp),
-                                    contentAlignment = androidx.compose.ui.Alignment.Center) {
-                                    key(revision) {
-                                        GlasmioNavigationBar(
-                                            items = items, selectedKey = selected, onSelected = ::select,
-                                            onReselect = ::select, onExpand = {},
-                                            compactProgress = remember { mutableFloatStateOf(0f) },
-                                            compactSize = 56.dp, backdrop = source,
-                                            style = GlasmioNavigationBarStyle.Portrait,
-                                            modifier = Modifier.widthIn(max = 510.dp).fillMaxWidth()
-                                        )
-                                    }
-                                }
-                            }
-                        )
-                    }
+                SamsungTabGlass(items, selected, ::select, revision = revision) {
+                    @Suppress("UNUSED_VARIABLE") val frame = pageFrame
+                    drawSample(drawContext.canvas.nativeCanvas)
                 }
                 SideEffect { if (!ready) { ready = true; invalidate() } }
             }

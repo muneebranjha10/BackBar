@@ -132,4 +132,20 @@ class SamsungTabsTest {
             assertEquals(delay,gate.delay(now))
         }
     }
+
+    @Test fun previewAndNativeDestinationsShareKeysAndSymbols() {
+        for (phone in listOf(true,false)) {
+            val demo = com.backbar.crystal.ui.components.samsungTabItems(phone)
+            val actual = com.backbar.crystal.ui.components.samsungTabItems(phone) { "Native $it" }
+            val labels = if (phone) listOf("Keypad","Recents","Contacts")
+                else listOf("Alarm","World clock","Stopwatch","Timer")
+            assertEquals(labels,demo.map { it.label })
+            assertEquals(labels.indices.toList(),demo.map { it.key })
+            assertEquals(demo.map { it.symbol },actual.map { it.symbol })
+            for (tab in actual) {
+                assertEquals("Native ${tab.key}",tab.label)
+                assertTrue(TabSlots.supports(phone,actual.size,tab.key))
+            }
+        }
+    }
 }
