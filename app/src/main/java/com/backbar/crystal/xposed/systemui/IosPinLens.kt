@@ -271,7 +271,7 @@ half4 main(float2 p) {
         float sky = .5 + .5 * dot(normal, float2(-.42, -.9075));
         float curve = smoothstep(.62, 1.0, t);
         float3 pearl = float3(.96, .985, 1.0);
-        float3 edge = mix(rgb, pearl, .52 + .16 * sky);
+        float3 edge = mix(rgb, pearl, .60 + .13 * sky);
         float3 color = mix(body, edge, curve);
         float band = (t - (.85 - .04 * contact)) / .14;
         float light = smoothstep(.63, .78, t) * exp(-band * band) * (.10 + .32 * contact) * sky * sky;
