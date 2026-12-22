@@ -630,7 +630,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     view.background = it
                 }
             }
-            if (ios && !nativePad && !deleting) glass.extraRoom = ((IosPin.GROWTH - growth) / 1.20f).coerceIn(0f, .12f)
+            if (ios && !deleting) glass.growth = if (nativePad) IosPin.GROWTH else growth
             glass.setBounds(0, 0, view.width, view.height)
             val down = view.isEnabled && (view.isPressed ||
                 view.background?.state?.contains(android.R.attr.state_pressed) == true)
@@ -669,6 +669,9 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             val elapsed = downTimeMs
             fun sample(t: Float) = if (ios && arriving) IosPin.entrance(row, column, t)
                 else if (continuePress) IosPin.release(origin, elapsed, t, reach)
+                // A whole re-tap may land between renders during rebound.
+                // Run its full attack from the visible pose, even near peak.
+                else if (ios && pulse && !down && !deleting) IosPin.release(from, 0f, t, reach)
                 else if (ios) {
                     if (down) downTimeMs = t * IosPin.DOWN
                     IosPin.contact(from, down, t, reach)

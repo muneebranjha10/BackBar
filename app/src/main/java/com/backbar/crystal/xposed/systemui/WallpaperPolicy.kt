@@ -1,6 +1,13 @@
 package com.backbar.crystal.xposed.systemui
 
 internal object WallpaperPolicy {
+    // Distinguish shared and dedicated images even when their IDs coincide.
+    fun sourceId(lock: Int, home: Int): Int? = when {
+        lock > 0 -> lock
+        lock == -1 && home > 0 -> -home
+        else -> null
+    }
+
     // A dedicated lock wallpaper can be reported as a service on Samsung.
     // Always try its actual file. A missing ID alone is insufficient to
     // substitute the home image if a separate lock service is active.

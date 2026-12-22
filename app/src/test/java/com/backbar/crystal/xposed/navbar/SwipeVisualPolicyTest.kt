@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SwipeVisualPolicyTest {
+    @Test fun shortDragsAndGapsStayInTheirOwnCadenceWindow() {
+        val cadence = SwipeCadence()
+        for (rate in listOf(120,60,120)) {
+            val step = 1_000_000_000L/rate
+            for (i in 1..16) cadence.record(step*i,rate == 120)
+            assertEquals(15,cadence.count)
+            assertEquals(rate,cadence.fps)
+            assertEquals(0,cadence.slow)
+            cadence.record(step*16 + 160_000_000L,rate == 120)
+            assertEquals(1,cadence.slow)
+            assertEquals(160_000_000L,cadence.longest)
+            assertTrue(cadence.fps < rate)
+            cadence.reset()
+            assertEquals(0,cadence.fps)
+        }
+    }
+
     @Test fun lowReaderRemainsClearWithButtonNavigationAndAResizedShade() {
         val density = 450f/160f
         for (windowGap in listOf(0,60,135)) {

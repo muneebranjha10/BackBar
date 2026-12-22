@@ -38,6 +38,7 @@ internal class LockGlass {
 
     private var retained: BackdropFrame? = null
     private var retainedUser = -1
+    private var retainedRemote = false
     private var retainedWidth = 0
     private var retainedHeight = 0
     private var retainedGeneration = LockWallpaperTracker.generation
@@ -57,7 +58,7 @@ internal class LockGlass {
     }
 
     /** The material stays behind the number. Only the wallpaper supplies pixels. */
-    fun key(canvas: Canvas, key: View, cx: Float, cy: Float, r: Float, light: Float, ios: Boolean = false, alpha: Float = 1f) {
+    fun key(canvas: Canvas, key: View, cx: Float, cy: Float, r: Float, light: Float, ios: Boolean = false, alpha: Float = 1f, expansion: Float = light) {
         lensDrawn = false
         material = "highlights"
         if (android.os.SystemClock.uptimeMillis() < textureRetryAt || r <= 0f) return
@@ -72,6 +73,8 @@ internal class LockGlass {
             val frame = if (tracked != null && inside(tracked,x,y,size,size)) {
                 if (retained !== tracked) {
                     retainedUser = key.context.call("getUserId") as? Int ?: -1
+                    retainedRemote = LockGlassAsset.remotePackage(retainedUser) != null &&
+                        IosNotificationCards.live(tracked)
                     retainedWidth = key.rootView.width
                     retainedHeight = key.rootView.height
                     retainedGeneration = LockWallpaperTracker.generation
@@ -87,7 +90,8 @@ internal class LockGlass {
                 val root = key.rootView
                 val valid = IosPin.canReuseBackdrop(retainedUser,user,
                     root.width == retainedWidth && root.height == retainedHeight,
-                    retainedGeneration == LockWallpaperTracker.generation,
+                    retainedGeneration == LockWallpaperTracker.generation &&
+                        (!retainedRemote || SamsungLockWallpaper.latest(user) === retained?.bitmap),
                     key.isAttachedToWindow && key.isShown && key.windowVisibility == View.VISIBLE &&
                         key.display?.displayId == 0 && !DozeTracker.isDozing)
                 if (!valid) retained = null
@@ -101,7 +105,7 @@ internal class LockGlass {
             // an extra inner ring from showing through on high contrast photos.
             transmit(canvas, shape, frame, x, y, size, size,
                 alpha,
-                key.resources.displayMetrics.density, light, frost = ios)
+                key.resources.displayMetrics.density, light, frost = ios, expansion = expansion)
             if (lensDrawn && material == "glasmio" && IosNotificationCards.live(frame)) material = "live"
         } catch (_: Throwable) {
             release()
@@ -113,7 +117,7 @@ internal class LockGlass {
 
     fun transmit(canvas: Canvas, path: Path, frame: BackdropFrame, x: Float, y: Float,
              width: Float, height: Float, opacity: Float,
-             density: Float = 0f, press: Float = 0f, frost: Boolean = false, cardRadii: FloatArray? = null) {
+             density: Float = 0f, press: Float = 0f, frost: Boolean = false, cardRadii: FloatArray? = null, expansion: Float = press) {
         val now = android.os.SystemClock.uptimeMillis()
         lensDrawn = false
         if (now < textureRetryAt || frame.bitmap.isRecycled || frame.screenRect.isEmpty) return
@@ -142,6 +146,7 @@ internal class LockGlass {
                     shader.setFloatUniform("radius", width * .5f)
                     shader.setFloatUniform("density", density)
                     shader.setFloatUniform("press", press)
+                    shader.setFloatUniform("expansion", expansion)
                     shader.setFloatUniform("frost", if (frost) 1f else 0f)
                     surface.shader = shader
                     surface.alpha = (opacity * 255f).toInt().coerceIn(0, 255)

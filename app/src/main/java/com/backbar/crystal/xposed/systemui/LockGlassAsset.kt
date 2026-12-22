@@ -40,23 +40,50 @@ internal object LockGlassAsset {
     private var loading = false
     private var retryAfter = 0L
     private var retryIndex = 0
-    private val retry = Runnable { if (allowed() && !loading && image == null) refreshMaterials() }
+    private val retry = Runnable {
+        if (allowed() && !loading && image == null && !remoteReady()) refreshMaterials()
+    }
+    private fun remoteReady() = provider != null && SamsungLockWallpaper.latest(owner) != null
     private var listening = false
     private var image: Bitmap? = null
     private var selected = false
-    private var samsung = false
-    fun samsungLive(user: Int) = user >= 0 && user == owner && samsung && !selected
+    private var provider: String? = null
+    fun remotePackage(user: Int): String? =
+        if (user >= 0 && user == owner && !selected) provider else null
     private var primary: Int? = null
+    private var application = java.lang.ref.WeakReference<Context>(null)
+    private var sourceId: Int? = null
+    private fun readSourceId(app: Context): Int? = runCatching {
+        val manager = WallpaperManager.getInstance(app)
+        val lock = manager.getWallpaperId(WallpaperManager.FLAG_LOCK)
+        WallpaperPolicy.sourceId(lock, if (lock == -1) manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM) else -1)
+    }.getOrNull()
+
+    // Some releases deliver a color event without the wallpaper broadcast.
+    // Recheck identity off the draw thread. Ordinary animated color changes
+    // must not continually discard a working lens.
     private val updateColors = Runnable {
-        if (!selected && image == null && owner >= 0 && !loading && allowed()) {
-            retryAfter = 0L
-            refreshMaterials()
+        val app = application.get() ?: return@Runnable
+        val user = owner
+        val request = epoch
+        if (selected || user < 0 || !allowed()) return@Runnable
+        worker.execute {
+            val current = if (sameUser(user)) readSourceId(app) else null
+            main.post {
+                if (epoch != request || owner != user || !sameUser(user) || selected || !allowed()) return@post
+                if (current != null && current != sourceId) {
+                    invalidateSource(app,false)
+                } else if (image == null && !loading && !remoteReady()) {
+                    retryAfter = 0L
+                    refreshMaterials()
+                }
+            }
         }
     }
 
     private val colors = WallpaperManager.OnColorsChangedListener { _, which ->
-        if ((which and WallpaperManager.FLAG_LOCK) != 0 && !selected && image == null &&
-            owner >= 0 && !loading && allowed()) {
+        if ((which and WallpaperManager.FLAG_LOCK) != 0 && !selected &&
+            owner >= 0 && allowed()) {
             main.removeCallbacks(updateColors)
             main.postDelayed(updateColors, 350L)
         }
@@ -84,16 +111,15 @@ internal object LockGlassAsset {
                 refreshMaterials()
                 return
             }
-            if (!sleeping) {
-                Guard.run("Wallpaper.tracker",Unit) { LockWallpaperTracker.wallpaperChanged(context) }
-            }
-            WallpaperSurfaceSource.forgetLockFrame()
-            IosNotificationCards.forgetWallpaper()
-            Guard.run("Wallpaper.indicator",Unit) {
-                LockscreenHomeIndicator.wallpaperChanged(sleeping)
-            }
-            clear()
+            invalidateSource(context,sleeping)
         }
+    }
+
+    private fun invalidateSource(context: Context, sleeping: Boolean) {
+        if (!sleeping) Guard.run("Wallpaper.tracker",Unit) { LockWallpaperTracker.wallpaperChanged(context) }
+        WallpaperSurfaceSource.forgetLockFrame()
+        Guard.run("Wallpaper.indicator",Unit) { LockscreenHomeIndicator.wallpaperChanged(sleeping) }
+        clear()
     }
 
     fun watch(context: Context) {
@@ -106,6 +132,7 @@ internal object LockGlassAsset {
                 addAction(Intent.ACTION_WALLPAPER_CHANGED)
                 addAction("android.intent.action.USER_SWITCHED")
             }
+            application = java.lang.ref.WeakReference(app)
             app.registerReceiver(receiver,actions,Context.RECEIVER_NOT_EXPORTED)
             runCatching { WallpaperManager.getInstance(app).addOnColorsChangedListener(colors,main) }
             runCatching { app.contentResolver.registerContentObserver(PrefsContract.PIN_WALLPAPER_URI,false,photoObserver) }
@@ -137,7 +164,8 @@ internal object LockGlassAsset {
         loading = false
         retryAfter = 0L
         selected = false
-        samsung = false
+        provider = null
+        sourceId = null
         SamsungLockWallpaper.clear()
         primary = null
         main.removeCallbacks(updateColors)
@@ -161,7 +189,7 @@ internal object LockGlassAsset {
         }
         val current = image?.takeUnless { it.isRecycled }
         if (current == null) {
-            if (!loading && SystemClock.uptimeMillis() >= retryAfter) {
+            if (!loading && SystemClock.uptimeMillis() >= retryAfter && !remoteReady()) {
                 val app = root.context.applicationContext ?: return null
                 loading = true
                 val request = epoch
@@ -194,13 +222,14 @@ internal object LockGlassAsset {
                     BitmapFactory.decodeFileDescriptor(it.fileDescriptor)
                 }
             }.getOrNull()
-            val samsungService = picked == null && sameUser(user) && runCatching {
+            val source = if (picked == null && sameUser(user)) readSourceId(app) else null
+            val service = if (picked == null && sameUser(user)) runCatching {
                 val manager = WallpaperManager.getInstance(app)
                 val lock = manager.getWallpaperInfo(WallpaperManager.FLAG_LOCK)
                 val info = if (lock == null && manager.getWallpaperId(WallpaperManager.FLAG_LOCK) == -1)
                     manager.getWallpaperInfo(WallpaperManager.FLAG_SYSTEM) else lock
-                info?.packageName == LockFrost.PACKAGE
-            }.getOrDefault(false)
+                LockFrost.provider(info?.packageName, info?.serviceName)
+            }.getOrNull() else null
             val result = picked ?: runCatching {
                 if (sameUser(user)) readStatic(app) else null
             }.getOrNull()
@@ -215,15 +244,16 @@ internal object LockGlassAsset {
                     retryAfter = 0L
                     return@post
                 }
-                val tintChanged = primary != tint || samsung != samsungService
-                if (samsung && !samsungService) SamsungLockWallpaper.clear()
-                samsung = samsungService
+                sourceId = source
+                val tintChanged = primary != tint || provider != service
+                if (provider != service) SamsungLockWallpaper.clear()
+                provider = service
                 primary = tint
                 if (result == null) {
                     if (tintChanged) refreshMaterials()
                     // While an animated surface is active, avoid decoding
                     // the wallpaper file again on every startup retry.
-                    if (samsungService && SamsungLockWallpaper.latest(user) != null) return@post
+                    if (service != null && SamsungLockWallpaper.latest(user) != null) return@post
                     val delay = WallpaperPolicy.retryDelay(retryIndex) ?: return@post
                     retryIndex++
                     retryAfter = SystemClock.uptimeMillis() + delay

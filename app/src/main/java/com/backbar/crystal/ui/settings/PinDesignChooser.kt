@@ -100,6 +100,8 @@ internal fun PinDesignChooser(ios: Boolean, enabled: Boolean, select: (Boolean) 
                         shader.setFloatUniform("radius", r)
                         shader.setFloatUniform("density", density)
                         shader.setFloatUniform("press", pose.light)
+                        shader.setFloatUniform("frost", 1f)
+                        shader.setFloatUniform("expansion", IosPin.expansion(pose.scale, IosPin.GROWTH))
                         shader
                     } else backdrop ?: gradient
                     paint.alpha = (255f * pose.alpha).toInt()

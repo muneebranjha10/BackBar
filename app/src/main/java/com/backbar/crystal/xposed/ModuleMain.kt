@@ -35,12 +35,12 @@ class ModuleMain : XposedModule() {
         if (!param.isFirstPackage && !(processName == param.packageName && param.packageName in switchSettingsPackages)) return
         when (param.packageName) {
             // Optional manual LSPosed scope, separate from SystemUI.
-            LockFrost.PACKAGE -> {
+            LockFrost.PACKAGE, LockFrost.GEOMETRY -> {
                 if (processName != null && processName != param.packageName &&
                     processName?.startsWith(param.packageName + ":") != true) return
                 HookEnv.init(this,param.classLoader)
-                runCatching { SamsungWallpaperProvider.install() }
-                    .onFailure { HookEnv.log("Samsung wallpaper texture unavailable",it) }
+                runCatching { SamsungWallpaperProvider.install(param.packageName) }
+                    .onFailure { HookEnv.log("Lock wallpaper texture unavailable",it) }
             }
             ReportContract.BIXBY -> {
                 if (processName != null && processName != param.packageName) return

@@ -9,6 +9,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class IosPinTest {
+    @Test fun opticsContractBeforeTheAfterglowEvenOnNarrowKeypads() {
+        for (growth in listOf(.09f,IosPin.GROWTH)) {
+            val peak = IosPin.release(PinKeyFrames.rest,0f,167f / IosPin.UP,growth)
+            val tail = IosPin.release(PinKeyFrames.rest,0f,500f / IosPin.UP,growth)
+            assertEquals(1f,IosPin.expansion(peak.scale,growth),.001f)
+            assertEquals(0f,IosPin.expansion(tail.scale,growth),.001f)
+            assertTrue(tail.light > .18f)
+            val repeat = IosPin.release(tail,0f,167f / IosPin.UP,growth)
+            assertEquals(peak.scale,repeat.scale,.001f)
+        }
+        assertEquals(0f,IosPin.expansion(Float.NaN,.2f),0f)
+        assertEquals(0f,IosPin.expansion(1f,0f),0f)
+    }
+
     @Test fun missingFrameDuringPressStaysWithinVisibleSession() {
         assertTrue(IosPin.canReuseBackdrop(0,0,true,true,true))
         assertFalse(IosPin.canReuseBackdrop(0,10,true,true,true))
@@ -27,14 +41,14 @@ class IosPinTest {
         assertEquals(1090, old.y(0))
     }
 
-    @Test fun measuredScreenshot() {
+    @Test fun forestClipGrid() {
         val p = PinLayoutSpec.create(709, 1536, 2f, 1400, true)!!
         assertFalse(p.adjusted)
         assertEquals(136, p.diameter)
-        assertEquals(429, p.dotsY)
+        assertEquals(415, p.dotsY)
         assertEquals(314, p.promptY)
         assertEquals(1399, p.emergencyY)
-        listOf(174.5f, 354.5f, 534.5f).forEachIndexed { i,x -> assertEquals(x,p.x(i).toFloat(),.6f) }
+        listOf(165.5f, 354.5f, 543.5f).forEachIndexed { i,x -> assertEquals(x,p.x(i).toFloat(),.6f) }
         listOf(614,787,961,1134).forEachIndexed { i,y -> assertEquals(y,p.y(i)) }
     }
 

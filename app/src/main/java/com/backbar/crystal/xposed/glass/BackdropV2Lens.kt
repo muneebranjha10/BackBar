@@ -66,6 +66,9 @@ internal class BackdropV2Lens {
         lens.setFloatUniform("continuousEdge", if (continuousEdge) 1f else 0f)
         lens.setFloatUniform("clearCover", if (clearCover) 1f else 0f)
         lens.setFloatUniform("fastMode", if (fast) 1f else 0f)
+        // The signed-distance mask supplies the AA. Fractional translations
+        // must not introduce hairlines at shared interior rectangle edges.
+        paint.isAntiAlias = !continuousEdge
         paint.shader = lens
         paint.alpha = (opacity.coerceIn(0f, 1f) * 255f).toInt()
         // Bottom-strip shader already computes its signed-distance mask.
@@ -84,8 +87,19 @@ internal class BackdropV2Lens {
                 canvas.drawRect(0f,top,side,bottom,paint)
                 canvas.drawRect(width-side,top,width,bottom,paint)
             }
-        } else if (continuousEdge) canvas.drawRect(0f, maxOf(0f,height-radii[2]-lensHeight*2.2f),width,height,paint)
-        else canvas.drawPath(clip, paint)
+        } else if (continuousEdge) {
+            // Only the two rounded ends can contribute above the straight
+            // bottom bevel. Keep the shader's coordinate space unchanged.
+            val corner = maxOf(radii[2],radii[3])
+            val top = maxOf(0f,height-corner-lensHeight*2.2f)
+            val split = maxOf(top,height-kotlin.math.ceil(lensHeight)-1f)
+            val side = minOf(width*.5f,kotlin.math.ceil(maxOf(corner,lensHeight))+1f)
+            canvas.drawRect(0f,split,width,height,paint)
+            if (top < split) {
+                canvas.drawRect(0f,top,side,split,paint)
+                canvas.drawRect(width-side,top,width,split,paint)
+            }
+        } else canvas.drawPath(clip, paint)
         return true
     }
 

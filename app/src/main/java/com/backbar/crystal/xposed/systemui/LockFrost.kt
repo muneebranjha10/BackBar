@@ -6,6 +6,19 @@ import kotlin.math.sqrt
 /** Bounded, wallpaper-only samples. Keep even a square texture below 56 KiB. */
 internal object LockFrost {
     const val PACKAGE = "com.samsung.android.wallpaper.live"
+    const val GEOMETRY = "com.miui.miwallpaper.geometry"
+    const val GEOMETRY_SERVICE = "$GEOMETRY.superwallpaper.GeometrySuperWallpaper"
+
+    fun provider(pkg: String?, service: String?): String? = when {
+        pkg == PACKAGE -> PACKAGE
+        pkg == GEOMETRY && service == GEOMETRY_SERVICE -> GEOMETRY
+        else -> null
+    }
+
+    // Only keep frames within one visible wallpaper session. Invalidation
+    // on screen off, user, selected photo or service change takes priority.
+    fun current(age: Long, sameSession: Boolean) = sameSession && age in 0L..1600L
+
     const val UI = "com.android.systemui"
     const val ACTION = "com.backbar.crystal.action.LOCK_FROST"
     const val REQUEST = 1

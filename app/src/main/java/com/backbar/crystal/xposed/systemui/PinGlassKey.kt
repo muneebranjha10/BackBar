@@ -96,7 +96,7 @@ internal class PinGlassKey(
         if (ios) {
             // Match the shader's pearl gradient without an inner shadow.
             reflection.shader = RadialGradient(x, y, radius,
-                intArrayOf(0x99525B68.toInt(), 0x94525B68.toInt(), 0x65AAB9C4, 0xBCFAFDFF.toInt()),
+                intArrayOf(0xA0434C58.toInt(), 0x9B434C58.toInt(), 0x65AAB9C4, 0xBCFAFDFF.toInt()),
                 floatArrayOf(0f,.62f,.84f,1f), Shader.TileMode.CLAMP)
             rim.strokeWidth = (d * .009f).coerceAtLeast(1.5f)
             body.shader = RadialGradient(x, y, radius,
@@ -137,7 +137,8 @@ internal class PinGlassKey(
     // When Samsung owns layout or motion, deform the background in its
     // existing bounds. The native digit and its touch target stay fixed.
     var localPress = false
-    var extraRoom = 0f
+    var growth = IosPin.GROWTH
+    private val expansion get() = IosPin.expansion(localScale, growth)
     private var localScale = 1f
     fun lensScale(scale: Float) {
         if (localScale == scale) return
@@ -145,11 +146,14 @@ internal class PinGlassKey(
         invalidateSelf()
     }
     override fun draw(canvas: Canvas) {
-        if (ios && !deleting && (nativePad || extraRoom > 0f)) {
-            // Leave space inside the OEM key for expansion, even for rapid taps.
+        if (ios && !deleting && (nativePad || growth < IosPin.GROWTH)) {
+            // Reserve room only on a native pad or a compressed grid. If
+            // Samsung takes over a fitted key mid-tap, keep its resting size
+            // unchanged and let the optical pulse continue independently.
             val save = canvas.save()
-            val size = if (nativePad) (localScale / 1.20f).coerceIn(.79f, 1f)
-                else 1f - extraRoom * (1f - glow)
+            val size = if (nativePad)
+                (localScale / (1f + growth)).coerceIn(.78f,1f)
+            else 1f - (IosPin.GROWTH - growth) / 1.20f * (1f - expansion)
             try {
                 canvas.scale(size, size, bounds.exactCenterX(), bounds.exactCenterY())
                 drawKey(canvas)
@@ -174,7 +178,7 @@ internal class PinGlassKey(
         val cx = bounds.exactCenterX()
         val cy = bounds.exactCenterY()
         if (!deleting) {
-            optics.key(canvas, owner, cx, cy, radius, glow, ios, opacity / 255f)
+            optics.key(canvas, owner, cx, cy, radius, glow, ios, opacity / 255f, expansion)
             val lens = optics.lensDrawn
             val color = if (!lens) IosNotificationCards.colorFor(owner) else null
             tinted = color != null

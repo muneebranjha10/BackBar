@@ -16,8 +16,6 @@ import android.view.RoundedCorner
 import com.backbar.crystal.xposed.glass.BackdropFrame
 import com.backbar.crystal.xposed.glass.BackdropV2Lens
 import com.backbar.crystal.xposed.glass.CanvasLens
-import com.backbar.crystal.xposed.glass.GlassFallback
-import com.backbar.crystal.xposed.systemui.WallpaperSurfaceSource
 import android.util.Log
 import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.systemui.LockGlassAsset
@@ -30,9 +28,8 @@ import kotlin.math.roundToInt
 
 /**
  * GlassLayer direct AGSL renderer applied to the moving sheet's rounded
- * bottom edge. Sample only the active user's static lock wallpaper, never
- * a screenshot of secure keyguard or notification content. Live wallpaper
- * or denied wallpaper access falls back to a translucent edge.
+ * bottom edge. Use the same user-scoped wallpaper texture as the PIN and
+ * notification lenses. Without wallpaper access keep a translucent bevel.
  */
 internal class SwipeGlassSheet(root: View) : Drawable() {
     var onPillTextureChanged: (() -> Unit)? = null
@@ -47,12 +44,9 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
     private val canvasLens = CanvasLens()
     private var shaderRetryAt = 0L
     private var pillLens: BackdropV2Lens? = null
-    private var liveFrame: BackdropFrame? = null
-    private var liveEpoch = 0
-    private var liveSeenThisGesture = false
     private val outside = Path()
-    private val bodyContour = Path()
     private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var live = false
     private var lastRenderStatus = ""
     private var frame: BackdropFrame? = null
     private var wallpaperUser = -1
@@ -70,13 +64,10 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
     private var fallbackGradient: android.graphics.LinearGradient? = null
     private var fast = false
     private var lastRefreshCheck = 0L
-    private var lastDrawNanos = 0L
-    private var cadenceCount = 0
-    private var cadenceSum = 0L
-    private var cadenceSlow = 0
+    private val cadence = SwipeCadence()
+    private var pillWidth = -1f
     private var prewarmAttempted = false
     private var lastStatusFrame = 0L
-    private var lastLiveRequest = Long.MIN_VALUE
 
     fun prepare(force: Boolean = false) {
         val v = owner.get() ?: return
@@ -91,32 +82,14 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         if (user == null || current == null || user != current) { clearWallpaper(); return }
         if (wallpaperUser != user) { clearWallpaper(); wallpaperUser = user }
         prewarm(v)
-        val remote = LockGlassAsset.samsungLive(user)
-        val animated = remote || WallpaperSurfaceSource.animatedLock()
-        val sample = if (remote) com.backbar.crystal.xposed.systemui.SamsungLockWallpaper.latest(user)
-            else if (animated) WallpaperSurfaceSource.recentBitmap() else null
-        val latest = sample?.let {
-            v.getLocationOnScreen(location)
-            BackdropFrame.cover(it,location[0],location[1],v.width,v.height,now)
-        }
-        val next = LockGlassAsset.resolve(v,user,IosNotificationCards.trackedFrame(v,user),latest,animated)
+        // A single producer services the pill (including idle), edge, cards
+        // and PIN. An incoming texture bypasses the periodic prepare throttle.
+        val next = IosNotificationCards.lockFrame(v)
+        live = next != null && IosNotificationCards.live(next)
         if (next?.bitmap !== frame?.bitmap || next?.screenRect != frame?.screenRect) {
             frame = next
             onPillTextureChanged?.invoke()
-            invalidateSelf()
-        }
-        if (!remote && next == null && onPillTextureChanged != null &&
-            WallpaperSurfaceSource.recentBitmap(idleLens = true) == null) {
-            val token = liveEpoch
-            Guard.run("SwipeGlassSheet.idleWallpaper", Unit) {
-                WallpaperSurfaceSource.request(80L) {
-                    if (token == liveEpoch && owner.get() === v && v.isAttachedToWindow &&
-                        wallpaperUser == user && ActivityManager::class.java.callStatic("getCurrentUser") == user) {
-                        onPillTextureChanged?.invoke()
-                        v.postInvalidateOnAnimation()
-                    }
-                }
-            }
+            if (isVisible) invalidateSelf()
         }
     }
 
@@ -124,7 +97,8 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         val v = owner.get() ?: return
         val density = v.resources.displayMetrics.density
         val now = android.os.SystemClock.uptimeMillis()
-        if (lastRefreshCheck == 0L || now - lastRefreshCheck >= 1000L) {
+        if (lastRefreshCheck == 0L || (travel == 0f && offset > 0f) ||
+            now - lastRefreshCheck >= (if (offset > 0f) 250L else 1000L)) {
             lastRefreshCheck = now
             fast = (v.display?.refreshRate ?: 60f) > 90f
         }
@@ -137,37 +111,11 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         if (bounds.width() != w || bounds.height() != h) setBounds(0, 0, w, h)
         val visible = offset > density && bottom > 0f && w > 0 &&
             SwipeVisualPolicy.remaining(offset, h) > 0f
+        if (isVisible && !visible) finishCadence()
         if (isVisible != visible) setVisible(visible, false)
-        if (visible && LockGlassAsset.samsungLive(wallpaperUser)) {
-            IosNotificationCards.lockFrame(v)?.let { frame = it }
-        } else if (visible && !LockGlassAsset.picked(wallpaperUser) &&
-            (frame == null || WallpaperSurfaceSource.animatedLock()) && (lastLiveRequest == Long.MIN_VALUE || now - lastLiveRequest >= if (fast) 48L else 80L)) {
-            lastLiveRequest = now
-            val epoch = liveEpoch
-            WallpaperSurfaceSource.request(if (fast) 48L else 80L) { bitmap ->
-                if (epoch != liveEpoch || !isVisible || travel <= 0f) {
-                    return@request
-                }
-                val root = owner.get()
-                if (root == null || !root.isAttachedToWindow || root.width != w || root.height != h) {
-                    return@request
-                }
-                root.getLocationOnScreen(location)
-                liveFrame = BackdropFrame.cover(bitmap,location[0],location[1],w,h,
-                    android.os.SystemClock.uptimeMillis()) ?: return@request
-                liveSeenThisGesture = true
-                invalidateSelf()
-                root.postInvalidateOnAnimation()
-            }
-        } else if (!visible && (liveFrame != null || liveSeenThisGesture)) {
-            liveEpoch++
-            liveFrame = null
-            liveSeenThisGesture = false
-        }
-        if (changed) {
-            invalidateSelf()
-            v.postInvalidateOnAnimation()
-        }
+        // Geometry is already applied in pre-draw. Do not schedule a
+        // second full shade traversal for every touch or animator sample.
+        if (changed && visible) invalidateSelf()
     }
 
     private fun buildShape(v: View): Float {
@@ -185,6 +133,10 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
             rect.set(0f, 0f, width.toFloat(), height.toFloat())
             radii.fill(radius)
             SwipeCornerProfile.path(path, rect, radius)
+            outside.rewind()
+            outside.fillType = Path.FillType.EVEN_ODD
+            outside.addRect(0f, 0f, width.toFloat(), height * 2f, Path.Direction.CW)
+            outside.addPath(path)
             fallbackGradient = null
         }
         return radius
@@ -198,17 +150,17 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
     fun drawBody(canvas: Canvas) {
         val v = owner.get() ?: return
         if (!isVisible || travel <= 0f || width <= 0 || height <= 0 || bottom <= 0f) return
-        val radius = buildShape(v)
-        outside.reset()
-        outside.fillType = Path.FillType.EVEN_ODD
-        outside.addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW)
-        bodyContour.rewind()
-        bodyContour.addPath(path, 0f, bottom - height)
-        outside.addPath(bodyContour)
+        buildShape(v)
         bodyPaint.style = Paint.Style.FILL
         bodyPaint.color = 0x0C000000
         bodyPaint.alpha = (12f * SwipeVisualPolicy.remaining(travel, height)).toInt()
-        canvas.drawPath(outside, bodyPaint)
+        // The contour is invariant. Translate the cached cutout rather than
+        // constructing a full-display even/odd path for every finger sample.
+        val save = canvas.save()
+        try {
+            canvas.translate(0f, bottom - height)
+            canvas.drawPath(outside, bodyPaint)
+        } finally { canvas.restoreToCount(save) }
     }
 
     /**
@@ -227,22 +179,20 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
             val f = currentFrame()
             val appearance = SwipeVisualPolicy.appearance(travel, density) *
                 SwipeVisualPolicy.remaining(travel, height)
-            val opacity = appearance * textureOpacity(f)
+            val opacity = appearance
             v.getLocationOnScreen(location)
             val refracted = drawOpticalEdge(canvas, f, location[0].toFloat(),
                 location[1] + shift, radius, density, appearance, opacity)
-            // MOVE and spring frames drive geometry. A stationary finger
-            // over a static wallpaper must not keep redrawing the whole shade.
-            if (f != null && f === liveFrame && frame == null) v.postInvalidateOnAnimation()
-            recordCadence()
+            cadence.record(System.nanoTime(),fast)
             val now = android.os.SystemClock.uptimeMillis()
             if (lastStatusFrame == 0L || now - lastStatusFrame >= 250L) {
-            lastStatusFrame = now
-            val status = "fast=$fast v2Lens=$refracted texture=${if (f != null && f === liveFrame) "live-wallpaper" else if (f != null) "static-wallpaper" else "none"} hardware=${canvas.isHardwareAccelerated}"
-            if (status != lastRenderStatus) {
-                lastRenderStatus = status
-                Log.i("LiquidBarSwipeGlass", status)
-            }
+                lastStatusFrame = now
+                val source = if (f == null) "none" else if (live) "live-wallpaper" else "static-wallpaper"
+                val status = "fast=$fast v2Lens=$refracted texture=$source hardware=${canvas.isHardwareAccelerated}"
+                if (status != lastRenderStatus) {
+                    lastRenderStatus = status
+                    Log.i("LiquidBarSwipeGlass", status)
+                }
             }
         } finally { canvas.restoreToCount(save) }
     }
@@ -345,13 +295,9 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         if (bounds.isEmpty || wallpaperUser < 0 ||
             ActivityManager::class.java.callStatic("getCurrentUser") != wallpaperUser) return false
         v.getLocationOnScreen(location)
-        val f = currentFrame()?.takeIf { textureOpacity(it) > 0f }
-            ?: WallpaperSurfaceSource.recentBitmap(idleLens = true)?.let {
-                BackdropFrame.cover(it,location[0],location[1],v.width,v.height,
-                    android.os.SystemClock.uptimeMillis())
-            } ?: return false
+        val f = currentFrame() ?: return false
         return drawOpticalPill(canvas,bounds,f,location[0]+bounds.left,
-            location[1]+bounds.top,v.resources.displayMetrics.density,textureOpacity(f)*strength)
+            location[1]+bounds.top,v.resources.displayMetrics.density,strength)
     }
 
     fun drawCoverPill(canvas:Canvas,bounds:RectF,backdrop:BackdropFrame?,sampleY:Float):Boolean {
@@ -368,9 +314,12 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         val w = bounds.width()
         val h = bounds.height()
         val radius = h / 2f
-        pillPath.reset()
-        pillPath.addRoundRect(0f, 0f, w, h, radius, radius, Path.Direction.CW)
-        pillRadii.fill(radius)
+        if (pillWidth != w || pillRadii[0] != radius) {
+            pillWidth = w
+            pillPath.rewind()
+            pillPath.addRoundRect(0f, 0f, w, h, radius, radius, Path.Direction.CW)
+            pillRadii.fill(radius)
+        }
         val saved = canvas.save()
         return try {
             canvas.translate(bounds.left, bounds.top)
@@ -411,66 +360,29 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         }
     }
 
-    private fun currentFrame(): BackdropFrame? {
-        val still = frame?.takeUnless { it.bitmap.isRecycled }
-        val moving = liveFrame?.takeUnless { it.bitmap.isRecycled } ?: return still
-        val age = android.os.SystemClock.uptimeMillis() - moving.capturedAt
-        if (LockGlassAsset.picked(wallpaperUser)) return still
-        if (WallpaperSurfaceSource.animatedLock() && age in 0L..1000L &&
-            moving.capturedAt >= (still?.capturedAt ?: 0L)) return moving
-        return if (GlassFallback.useLive(age,still != null)) moving else still
-    }
+    private fun currentFrame() = frame?.takeUnless { it.bitmap.isRecycled }
 
-    private fun textureOpacity(f: BackdropFrame?): Float {
-        if (f == null) return 0f
-        if (f !== liveFrame || frame?.bitmap?.isRecycled == false) return 1f
-        val age = android.os.SystemClock.uptimeMillis() - f.capturedAt
-        return SwipeVisualPolicy.textureOpacity(age)
-    }
-
-    // Draw cadence, not a GPU benchmark. Logs help diagnose missing frames
-    // without allocating a trace object on every vsync.
-    private fun recordCadence() {
-        val now = System.nanoTime()
-        val previous = lastDrawNanos
-        lastDrawNanos = now
-        if (previous == 0L) return
-        val delta = now - previous
-        if (delta <= 0L || delta > 100_000_000L) return
-        cadenceCount++
-        cadenceSum += delta
-        if (delta > if (fast) 12_500_000L else 25_000_000L) cadenceSlow++
-        if (cadenceCount >= 60) {
-            Log.i("LiquidBarSwipeGlass", "draw cadence fps=" +
-                (1_000_000_000.0 * cadenceCount / cadenceSum).roundToInt() +
-                " slowIntervals=$cadenceSlow fast=$fast")
-            cadenceCount = 0
-            cadenceSum = 0
-            cadenceSlow = 0
-        }
+    private fun finishCadence() {
+        // Report once per gesture, including short swipes and long gaps.
+        if (cadence.count > 0) Log.i("LiquidBarSwipeGlass",
+            "draw cadence fps=${cadence.fps} intervals=${cadence.count} " +
+            "slowIntervals=${cadence.slow} longestMs=${cadence.longest / 1_000_000L} fast=$fast")
+        cadence.reset()
     }
 
     fun reset() {
-        if (travel == 0f && !isVisible && liveFrame == null && !liveSeenThisGesture) return
+        finishCadence()
+        if (travel == 0f && !isVisible) return
         travel = 0f
-        lastDrawNanos = 0L
-        lastLiveRequest = Long.MIN_VALUE
-        liveEpoch++
-        liveFrame = null
-        liveSeenThisGesture = false
         setVisible(false, false)
         invalidateSelf()
     }
 
     fun clearWallpaper() {
         wallpaperUser = -1
-        lastLiveRequest = Long.MIN_VALUE
         lastPrepareAt = Long.MIN_VALUE
         canvasLens.clear()
-        // Also invalidate an outstanding gesture capture before its first frame.
-        liveEpoch++
-        liveFrame = null
-        liveSeenThisGesture = false
+        live = false
         frame = null
         Guard.run("SwipeGlassSheet.clearTexture", Unit) {
             sheetLens?.clearTexture()

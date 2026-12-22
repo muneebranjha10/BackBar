@@ -63,3 +63,35 @@ internal object SwipeVisualPolicy {
         if (mode == 0 && density.isFinite() && density > 0f)
             minOf(standard, (3f*density + .5f).toInt().coerceAtLeast(1)) else standard
 }
+
+/** Intervals between edge draws, including pauses. This is not a GPU fence. */
+internal class SwipeCadence {
+    private var last = 0L
+    private var sum = 0L
+    var count = 0
+        private set
+    var slow = 0
+        private set
+    var longest = 0L
+        private set
+    val fps get() = if (sum == 0L) 0 else kotlin.math.round(1.0e9 * count / sum).toInt()
+
+    fun record(now: Long, fast: Boolean) {
+        val delta = now - last
+        if (last != 0L && delta > 0L) {
+            count++
+            sum += delta
+            longest = maxOf(longest,delta)
+            if (delta > if (fast) 12_500_000L else 25_000_000L) slow++
+        }
+        last = now
+    }
+
+    fun reset() {
+        last = 0L
+        sum = 0L
+        count = 0
+        slow = 0
+        longest = 0L
+    }
+}

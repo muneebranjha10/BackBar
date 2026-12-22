@@ -5,6 +5,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PinBackgroundTest {
+    @Test fun tintOnlyTheVisibleFullSizeIosHost() {
+        assertTrue(PinBackgroundPolicy.dim(true,true,true,true))
+        assertFalse(PinBackgroundPolicy.dim(false,true,true,true))
+        assertFalse(PinBackgroundPolicy.dim(true,false,true,true))
+        assertFalse(PinBackgroundPolicy.dim(true,true,false,true))
+        assertFalse(PinBackgroundPolicy.dim(true,true,true,false))
+    }
+
     @Test fun onlyActivePinWindowLosesBlur() {
         for (request in listOf(.01f, .5f, 1f)) {
             assertTrue(PinBackgroundPolicy.window(true, true, request))

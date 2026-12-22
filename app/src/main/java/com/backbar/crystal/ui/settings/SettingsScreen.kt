@@ -291,7 +291,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                                         viewModel.onLevelChange(GlassLevel.PIN_DESIGN, if (it) 1f else 0f)
                                     }
                                     Spacer(Modifier.height(10.dp))
-                                    Text(if (iosPin) "Live wallpaper blur with a refracted rim. For Samsung live wallpapers, add com.samsung.android.wallpaper.live to LiquidBar’s LSPosed scope and restart. Remove any lock glass photo first."
+                                    Text(if (iosPin) "For live refraction, remove any lock glass photo and enable your wallpaper in LiquidBar’s LSPosed scope. Select MIUI Geometry (com.miui.miwallpaper.geometry) or Samsung (com.samsung.android.wallpaper.live), then reboot."
                                         else "DM Sans numbers, floating keys and falling dots.",
                                         color = Silver, fontSize = 13.sp)
                                 }

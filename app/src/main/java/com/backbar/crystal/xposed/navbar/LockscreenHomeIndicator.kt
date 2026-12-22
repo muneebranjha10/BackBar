@@ -76,8 +76,13 @@ internal object LockscreenHomeIndicator {
     private var finishing = false
     private var releaseEpoch = 0
     private val touchEvents = PillTouchEvents()
+    private var renewAt = 0L
     private var moveLogged = false
     private val location = IntArray(2)
+    private var cachedShort = 0
+    private var cachedWidth = 0
+    private var cachedBottom = 0
+    private var cachedBox: PillGeometry.Box? = null
     private val preDraw = ViewTreeObserver.OnPreDrawListener {
         Guard.run(TAG, Unit) { update() }
         true
@@ -302,8 +307,14 @@ internal object LockscreenHomeIndicator {
             displaySize.y - location[1] - root.height,root.resources.displayMetrics.density)
         val availableBottom = minOf(root.height, displaySize.y - location[1]) - navigationReserve
         val availableWidth = minOf(displaySize.x, root.width)
-        val box = PillGeometry.calculateKeyguard(minOf(displaySize.x, displaySize.y),
-            availableWidth, availableBottom)
+        val short = minOf(displaySize.x, displaySize.y)
+        if (short != cachedShort || availableWidth != cachedWidth || availableBottom != cachedBottom) {
+            cachedBox = PillGeometry.calculateKeyguard(short,availableWidth,availableBottom)
+            cachedShort = short
+            cachedWidth = availableWidth
+            cachedBottom = availableBottom
+        }
+        val box = cachedBox
         if (box == null) { hide("Hidden: window geometry unavailable"); return }
         val width = (box.right - box.left).toInt()
         val height = (box.bottom - box.top).toInt()
@@ -317,12 +328,16 @@ internal object LockscreenHomeIndicator {
             hide("Hidden: invalid capsule bounds"); return
         }
         baseTop = top.toFloat()
-        val offset = travel.coerceIn(0f, baseTop).toInt()
-        val movingTop = top - offset
-        val movingBottom = bottom - offset
+        val offset = travel.coerceIn(0f, baseTop)
+        val whole = offset.toInt()
+        val movingTop = top - whole
+        val movingBottom = bottom - whole
+        // Drawable bounds are integral. Keep the fractional travel for
+        // both optical paths, including the slow final part of a return.
+        indicator.subpixel = whole - offset
         sheet?.prepare()
-        sheet?.move(offset.toFloat(), movingBottom.toFloat(), root.width, root.height)
-        if (offset > 0) {
+        sheet?.move(offset, bottom - offset, root.width, root.height)
+        if (offset > 0f) {
             if (originalWillNotDraw == null) {
                 originalWillNotDraw = root.willNotDraw()
                 if (root.willNotDraw()) root.setWillNotDraw(false)
@@ -381,6 +396,7 @@ internal object LockscreenHomeIndicator {
                 val density = root.resources.displayMetrics.density
                 if (!PillSwipeMotion.inLockBand(event.rawY,screenBottom,density,root.height)) return
                 rate.request(root,1500L)
+                renewAt = android.os.SystemClock.uptimeMillis() + 1000L
                 moveLogged = false
                 startedFocused = root.hasWindowFocus()
                 swipe = Swipe(event.getPointerId(0), event.rawX, event.rawY, density,
@@ -399,14 +415,21 @@ internal object LockscreenHomeIndicator {
                 }
                 // One pixel of finger movement equals one pixel of travel;
                 // there is no spring delay while the finger is down.
-                travel = PillSwipeMotion.travel(dy, baseTop)
+                val now = android.os.SystemClock.uptimeMillis()
+                if (now >= renewAt) {
+                    rate.request(root,1500L)
+                    renewAt = now + 1000L
+                }
+                val next = PillSwipeMotion.travel(dy, baseTop)
+                if (next == travel) return
+                travel = next
                 if (!moveLogged && travel > start.slop) {
                     moveLogged = true
                     panelRef?.get()?.let { NativeFaceSwipe.onSwipe(it) }
                 }
                 // Apply the newest touch position once at the next pre-draw;
                 // repeated native dispatch routes must not redraw the lens.
-                root.postInvalidateOnAnimation()
+                root.invalidate()
             }
             MotionEvent.ACTION_UP -> {
                 val start = swipe ?: return
@@ -434,6 +457,7 @@ internal object LockscreenHomeIndicator {
     fun onNativeTransition(panel: Any) {
         if (panelRef?.get() !== panel || pill?.isVisible != true) return
         resetMotion()
+        sheet?.clearWallpaper()
         pill?.setVisible(false, false)
         main.removeCallbacks(afterTransition)
         transitioningUntil = android.os.SystemClock.uptimeMillis() + 260L
@@ -485,7 +509,7 @@ internal object LockscreenHomeIndicator {
         anim.addUpdateListener {
             if (settle !== anim) return@addUpdateListener
             travel = (it.animatedValue as Float).coerceIn(0f, baseTop.coerceAtLeast(0f))
-            rootRef?.get()?.postInvalidateOnAnimation()
+            rootRef?.get()?.invalidate()
         }
         anim.addListener(object : android.animation.AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: android.animation.Animator) {
@@ -536,6 +560,12 @@ internal object LockscreenHomeIndicator {
             style = Paint.Style.STROKE
         }
         private val rect = RectF()
+        var subpixel = 0f
+            set(value) {
+                if (field == value) return
+                field = value
+                invalidateSelf()
+            }
         private var drawn = false
         private var glossHeight = -1f
         private val glossMatrix = android.graphics.Matrix()
@@ -544,6 +574,7 @@ internal object LockscreenHomeIndicator {
             val opacity = SwipeVisualPolicy.remaining(travel, rootRef?.get()?.height ?: 0)
             if (opacity <= 0f) return
             rect.set(bounds)
+            rect.offset(0f, subpixel)
             val radius = rect.height() / 2f
             val glass = Guard.run("LockscreenHomeIndicator.pill", false) {
                 sheet?.drawPill(canvas, rect, opacity) == true
@@ -585,8 +616,8 @@ internal object LockscreenHomeIndicator {
             val root = rootRef?.get() ?: return@post
             if (pill?.isVisible != true || !root.isAttachedToWindow || DozeTracker.isDozing) return@post
             Guard.run(TAG,Unit) {
+                sheet?.prepare(force = true)
                 pill?.invalidateSelf()
-                root.postInvalidateOnAnimation()
             }
         }
     }

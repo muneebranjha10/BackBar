@@ -8,14 +8,14 @@ internal class PinLayoutSpec private constructor(
     private val compression: Int, private val ios: Boolean, private val lowerRows: Boolean
 ) {
     val promptY = (height * (if (ios) 314f / 1536f else .229f)).roundToInt()
-    val dotsY = (height * (if (ios) 429f / 1536f else PinReference.DOT_LINE)).roundToInt()
+    val dotsY = (height * (if (ios) 415f / 1536f else PinReference.DOT_LINE)).roundToInt()
     val fontPixels = if (ios) diameter * (64f / 135.5f) else minOf(width * (88f / 1080f), diameter * (88f / 203f))
     val promptPixels = width * (if (ios) 42f / 709f else 60f / 1080f)
     val emergencyPixels = width * (if (ios) 34f / 709f else 42f / 1080f)
     val rimPixels = diameter * (3.2f / 203f)
     val emergencyY = (height * (if (ios) 1399f / 1536f else .933f)).roundToInt()
     val adjusted = lift != 0 || compression != 0 || diameter != (width * (if (ios) 135.5f / 709f else .1875f)).roundToInt()
-    fun x(col: Int) = (width * (if (ios) .5f + (col - 1) * (180f / 709f) else (col + 1) * .25f)).roundToInt()
+    fun x(col: Int) = (width * (if (ios) .5f + (col - 1) * (189f / 709f) else (col + 1) * .25f)).roundToInt()
     fun y(row: Int) = (height * (if (ios && !lowerRows) (614f + row * (520f / 3f)) / 1536f
         else PinReference.FIRST + row * ((PinReference.LAST - PinReference.FIRST) / 3f))).roundToInt() - lift - (compression * row / 3f).roundToInt()
     fun left(col: Int) = x(col) - diameter / 2

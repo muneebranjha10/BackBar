@@ -6,6 +6,33 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WallpaperPolicyTest {
+    @Test fun changingWallpaperSourceDoesNotReuseAnEqualNumericId() {
+        assertEquals(11,WallpaperPolicy.sourceId(11,8))
+        assertEquals(11,WallpaperPolicy.sourceId(11,42))
+        assertEquals(-11,WallpaperPolicy.sourceId(-1,11))
+        assertEquals(null,WallpaperPolicy.sourceId(-1,-1))
+        assertEquals(null,WallpaperPolicy.sourceId(0,11))
+    }
+
+    @Test fun geometryIsScopedToTheExactLockService() {
+        val pkg = "com.miui.miwallpaper.geometry"
+        val engine = "$pkg.superwallpaper.GeometrySuperWallpaper"
+        assertEquals(pkg,LockFrost.provider(pkg,engine))
+        assertEquals(null,LockFrost.provider(pkg,"$engine.Other"))
+        assertEquals(null,LockFrost.provider("other",engine))
+        assertEquals(null,LockFrost.provider(null,null))
+        assertEquals(LockFrost.PACKAGE,LockFrost.provider(LockFrost.PACKAGE,"Samsung"))
+    }
+
+    @Test fun liveWallpaperCanBridgeADroppedSampleOnlyInTheSameSession() {
+        assertTrue(LockFrost.current(0,true))
+        assertTrue(LockFrost.current(LockFrost.TIMEOUT + LiveGlassPolicy.RETRY,true))
+        assertTrue(LockFrost.current(1600,true))
+        assertFalse(LockFrost.current(1601,true))
+        assertFalse(LockFrost.current(1,false))
+        assertFalse(LockFrost.current(-1,true))
+    }
+
     @Test fun liveFrostRequiresVisiblePrimaryLockWallpaperAndAPromptSameUidReply() {
         assertTrue(LockFrost.eligible(true,false,true,true,true))
         assertFalse(LockFrost.eligible(false,false,true,true,true))

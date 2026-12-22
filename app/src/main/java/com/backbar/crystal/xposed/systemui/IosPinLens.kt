@@ -17,6 +17,7 @@ uniform float radius;
 uniform float density;
 uniform float press;
 uniform float frost;
+uniform float expansion;
 
 // Glasmio render/optics/NativeGlassRefraction.kt
 float nativeGlassDisplacement(float signedDistance, float inverseHeight, float signedAmount) {
@@ -231,7 +232,7 @@ half4 main(float2 p) {
     float shift = nativeGlassDisplacement(sd, 1.0 / lip, -bend);
     // Expand the optical footprint along with the spring. Keep the
     // center aligned and pull detail inward most strongly at the rim.
-    float contact = smoothstep(0.0, 1.0, press);
+    float contact = smoothstep(0.0, 1.0, frost > .5 ? expansion : press);
     float edgeWeight = smoothstep(.40, 1.0, len / extent);
     float2 ray = p + normal * shift * (1.0 + .12 * contact)
         - v * ((.065 + .095 * contact) * (1.0 - edgeWeight));
@@ -243,35 +244,38 @@ half4 main(float2 p) {
         // radial ordering and bring more of the outer wallpaper into view.
         float t2 = t*t;
         float t4 = t2*t2;
-        float magnification = 1.16 + .14 * contact;
-        float shoulder = .57 + .11 * contact;
-        ray = float2(radius) + v * (magnification - shoulder*t2 + .20*t4);
+        float magnification = 1.16 + .19 * contact;
+        float shoulder = .57 + .13 * contact;
+        ray = float2(radius) + v * (magnification - shoulder*t2 + (.20 + .04 * contact)*t4);
     }
     float opacity = nativeAtlasBlurOpacity(sd + shift, dp, float3(-extent / dp, 1.0, .5));
     // A soft edge during compression, with the digit drawn separately.
     opacity *= 1.0 + contact * (.20 + .58 * edgeWeight);
-    // iOS reference: retain local texture, especially during contact.
-    float softRadius = min(.13 * dp, .007 * extent) * (1.0 - .65 * contact);
+    // Diffuse the resting center, leaving the rim and the expanded
+    // wallpaper detail clear. Reuse the same five taps at all radii.
+    float softRadius = min(mix(.43, .13, edgeWeight) * dp, .015 * extent)
+        * (1.0 - .78 * contact);
     float blur = mix(.75 * dp * opacity, softRadius, frost);
     float3 sampled = float3(glassBlur(ray, blur).rgb);
     if (frost > .5) {
         float t = clamp(len / extent, 0.0, 1.0);
         // Keep white legends readable without a separate dark center disk.
         // Use the filtered texture directly, avoiding the Clear press matrix.
-        // Bring in peripheral wallpaper color through a second, shorter ray.
-        // Leave the central texture sharp and avoid a uniform white press wash.
+        // As the face expands, sweep the reflected ray outward and align
+        // it radially. The reflection recedes before the color pulse.
         float3 nearColor = clamp(sampled, 0.0, 1.0);
-        float3 reflected = float3(content.eval(float2(radius) +
-            float2(v.x * .91 + v.y * .38, v.y * .91 - v.x * .38)).rgb);
+        float2 reflectedRay = mix(float2(v.x * .91 + v.y * .38, v.y * .91 - v.x * .38),
+            v * 1.13, contact);
+        float3 reflected = float3(content.eval(float2(radius) + reflectedRay).rgb);
         float3 rgb = mix(nearColor, max(nearColor, reflected),
-            (.08 + .32 * press) * smoothstep(.34, .84, t));
+            (.08 + .36 * contact) * smoothstep(.34, .84, t));
         float lum = dot(rgb, float3(.2126, .7152, .0722));
         // Use the wallpaper hue rather than a fixed accent. Keep a shoulder
         // for bright, neutral images so the native white digits stay legible.
         float pulse = clamp(press, 0.0, 1.0);
         float chroma = max(rgb.r, max(rgb.g,rgb.b)) - min(rgb.r, min(rgb.g,rgb.b));
         float saturation = smoothstep(.015,.16,chroma);
-        float tone = .115 + .339 * (1.0 - pow(max(1.0 - lum,0.0), 2.48));
+        float tone = .114 + .300 * (1.0 - pow(max(1.0 - lum,0.0), 2.48));
         float gain = 1.0 - exp(-5.4 * lum);
         float energy = gain * (1.0 - smoothstep(.46, .97, lum));
         tone += pulse * (.042 * (1.0-lum) + energy * (.33 + .29*saturation));

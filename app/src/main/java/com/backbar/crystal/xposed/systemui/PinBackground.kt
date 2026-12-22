@@ -1,6 +1,7 @@
 package com.backbar.crystal.xposed.systemui
 
 import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -10,6 +11,10 @@ import com.backbar.crystal.xposed.hook.hookAllAfter
 import java.lang.ref.WeakReference
 
 internal object PinBackgroundPolicy {
+    fun dim(visible: Boolean, ios: Boolean, sameWindow: Boolean, fullSize: Boolean) =
+        visible && ios && sameWindow && fullSize
+
+
     fun window(visible: Boolean, sameWindow: Boolean, amount: Float) =
         visible && sameWindow && amount.isFinite() && amount > 0f
 
@@ -38,6 +43,8 @@ internal object PinBackground {
     private var cleared = false
     private var replaying = false
     private var clipped = WeakReference<View>(null)
+    private var shaded = WeakReference<View>(null)
+    private val shade = ColorDrawable(0x19000000)
     private var prior: Rect? = null
     private val empty = Rect()
     private val current = Rect()
@@ -112,6 +119,19 @@ internal object PinBackground {
             panel.windowVisibility == View.VISIBLE && panel.display?.displayId == 0 &&
             GlassConfig.enabled && GlassConfig.pinKeyMotion && !DozeTracker.isDozing
         val window = host.get()
+        val root = panel.rootView
+        // Only the empty background of a full-size PIN host is eligible.
+        // Leave the keys, alerts, emergency controls and OEM art above it.
+        val target = window?.takeIf { it.rootView === root && it.isShown &&
+            it.width == root.width && it.height == root.height } ?: panel
+        val dim = PinBackgroundPolicy.dim(visible, GlassConfig.iosPin,
+            target.rootView === root, root.width > 0 && root.height > 0 &&
+                target.width == root.width && target.height == root.height)
+        if (!dim || shaded.get() !== target) restoreShade()
+        if (dim && target.background == null) {
+            target.background = shade
+            shaded = WeakReference(target)
+        }
         if (!cleared && window != null && PinBackgroundPolicy.window(visible,
                 window.rootView === panel.rootView, amount)) {
             val method = clearEffect
@@ -138,6 +158,12 @@ internal object PinBackground {
         }
     }
 
+    private fun restoreShade() {
+        val target = shaded.get() ?: return
+        shaded.clear()
+        if (target.background === shade) target.background = null
+    }
+
     private fun restoreClip() {
         val layer = clipped.get() ?: return
         clipped.clear()
@@ -148,6 +174,7 @@ internal object PinBackground {
     fun end(panel: ViewGroup) {
         if (active.get() !== panel) return
         active.clear()
+        runCatching { restoreShade() }
         runCatching { restoreClip() }
         if (!cleared) return
         cleared = false

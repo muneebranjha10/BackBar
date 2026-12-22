@@ -39,6 +39,11 @@ internal object IosPin {
         if (diameter <= 0 || spacing <= diameter) 0f
         else (spacing.toFloat() / diameter - 1f - .035f).coerceIn(0f, GROWTH)
 
+    // Refraction follows the moving silhouette. Exposure has a longer tail,
+    // so using the brightness for both would keep the lens inflated on recoil.
+    fun expansion(scale: Float, growth: Float): Float =
+        if (growth > 0f && scale.isFinite()) ((scale - 1f) / growth).coerceIn(0f,1f) else 0f
+
     // Radius of the unobscured rim relative to the resting diameter.
     // Time is in milliseconds. Expansion and exposure are independent.
     private val riseMs = floatArrayOf(0f, 28f, 56f, 83f, 111f, 139f, 167f, 180f)

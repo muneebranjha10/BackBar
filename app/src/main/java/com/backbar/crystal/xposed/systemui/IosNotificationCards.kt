@@ -467,7 +467,7 @@ internal object IosNotificationCards {
         if (cachedRoot.get() !== root) cachedRoot = WeakReference(root)
         cachedFrame = null
         cachedTint = null
-        val remote = LockGlassAsset.samsungLive(user)
+        val remote = LockGlassAsset.remotePackage(user) != null
         val moving = remote || WallpaperSurfaceSource.animatedLock()
         val tracked = trackedFrame(root,user)
         val recent = if (remote) {
@@ -531,7 +531,7 @@ internal object IosNotificationCards {
             // without having to spin the main thread or invalidate a window.
             nextSample = now + LiveGlassPolicy.RETRY
             scheduleSample(nextSample)
-            val remote = LockGlassAsset.samsungLive(user)
+            val remote = LockGlassAsset.remotePackage(user) != null
             val ready: (android.graphics.Bitmap) -> Unit = ready@{
                 if (sampleEpoch != request || !validSample(root,user)) return@ready
                 cancelSample()
