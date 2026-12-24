@@ -1,7 +1,7 @@
 name: LiquidBar PIN motion test
 on:
   push:
-    branches: [test/liquidbar-pin72, test/liquidbar-pin-motion, fix/siri-pin41, feature/glasmio-017]
+    branches: [test/pin72-siri-glass-68b5c4c, test/liquidbar-pin72, test/liquidbar-pin-motion, fix/siri-pin41, feature/glasmio-017]
     paths:
       - '.github/workflows/pin-motion.yml'
       - 'app/**'
