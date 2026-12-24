@@ -287,6 +287,8 @@ internal object IosNotificationCards {
             if (!IosNotificationGeometry.eligible(alpha, locked, DozeTracker.isDozing, isGroup(row), transient)) return
         }
 
+        // Keep the entire Samsung card until the selected image or a live frame arrives.
+        if (lockFrame(v) == null) return
         val d = v.resources.displayMetrics.density
         val normal = IosNotificationGeometry.radius(rect.width().toFloat(), rect.height().toFloat(), d)
         val radius = if (stacked) StackContinuity.radius(rect.width(), rect.height(),
@@ -431,19 +433,19 @@ internal object IosNotificationCards {
         cachedTint = null
         val remote = LockGlassAsset.remotePackage(user) != null
         val moving = remote || WallpaperSurfaceSource.animatedLock()
-        val tracked = trackedFrame(root,user)
+        val tracked = if (moving) trackedFrame(root,user) else null
         val recent = if (remote) {
             SamsungLockWallpaper.latest(user)?.let {
                 root.getLocationOnScreen(xy)
                 BackdropFrame.cover(it,xy[0],xy[1],root.width,root.height,android.os.SystemClock.uptimeMillis())
             }
-        } else if (moving || tracked == null) recentFrame(root) else null
+        } else if (moving) recentFrame(root) else null
         val frame = LockGlassAsset.resolve(root,user,tracked,recent,moving)
-        if (LiveGlassPolicy.refresh(LockGlassAsset.picked(user),moving,frame == null,v.isShown)) {
+        if (moving && LiveGlassPolicy.refresh(LockGlassAsset.picked(user),moving,frame == null,v.isShown)) {
             demand(root,user,moving)
         } else if (samplePending) stopSampling()
         // Never keep a stale video frame when its source has gone away.
-        cachedFrame = frame ?: if (!moving) recentFrame(root, idleLens = true) else null
+        cachedFrame = frame
         if (moving && recent != null && frame === recent) liveBitmap = WeakReference(recent.bitmap)
         else liveBitmap.clear()
         if (cachedFrame == null) cachedTint = LockGlassAsset.lockColor(root)

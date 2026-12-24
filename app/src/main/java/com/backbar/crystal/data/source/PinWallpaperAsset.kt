@@ -20,7 +20,12 @@ object PinWallpaperAsset {
         return File(app.noBackupFilesDir,NAME)
     }
 
-    fun exists(context:Context):Boolean=runCatching { file(context).isFile }.getOrDefault(false)
+    fun exists(context:Context):Boolean=runCatching {
+        if (!file(context).isFile) return@runCatching false
+        val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(file(context).absolutePath,options)
+        options.outWidth > 0 && options.outHeight > 0
+    }.getOrDefault(false)
 
     fun importImage(context:Context,uri:Uri):Boolean=runCatching {
         val image=ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver,uri)) { decoder,info,_ ->

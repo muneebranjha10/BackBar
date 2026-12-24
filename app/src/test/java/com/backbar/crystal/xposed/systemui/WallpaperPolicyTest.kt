@@ -93,12 +93,20 @@ class WallpaperPolicyTest {
         fun choose(pick: Boolean, animated: Boolean, frame: String?) =
             LiveGlassPolicy.choose("photo", pick, "tracker", frame, animated)
         assertEquals("photo", choose(true,true,"video"))
-        assertEquals("tracker", choose(false,false,"snapshot"))
+        assertEquals(null, choose(false,false,"snapshot"))
         assertEquals("tracker", choose(false,true,null))
         repeat(30) { assertEquals("v$it", choose(false,true,"v$it")) }
-        assertEquals("snapshot", LiveGlassPolicy.choose(null,false,null,"snapshot",false))
-        assertEquals("photo", LiveGlassPolicy.choose("photo",false,null,null,true))
+        assertEquals(null, LiveGlassPolicy.choose(null,false,null,"snapshot",false))
+        assertEquals(null, LiveGlassPolicy.choose("photo",false,null,null,true))
         assertTrue(LiveGlassPolicy.choose<String>(null,false,null,null,true) == null)
+    }
+
+    @Test fun staticGlassRequiresAReadableSelectedPhoto() {
+        for (tracked in listOf(null,"tracker")) for (candidate in listOf(null,"copy")) {
+            assertEquals(null,LiveGlassPolicy.choose("auto",false,tracked,candidate,false))
+            assertEquals(null,LiveGlassPolicy.choose(null,true,tracked,candidate,false))
+            assertEquals("manual",LiveGlassPolicy.choose("manual",true,tracked,candidate,false))
+        }
     }
 
     @Test fun samplerRequiresDemandAndStopsOnSleepOrUserSwitch() {

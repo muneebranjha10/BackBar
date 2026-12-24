@@ -165,6 +165,11 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             if (session?.root === root) stop()
             return
         }
+        // Never replace native key visuals until a real optical source is ready.
+        if (IosNotificationCards.lockFrame(root) == null) {
+            if (session?.root === root) stop()
+            return
+        }
         if (session?.root === root) {
             if (replay) session?.restartEntrance()
             return
@@ -206,6 +211,9 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
     }
 
     fun onBackdropChanged() = safe {
+        // A selected image is decoded asynchronously. Recheck previously
+        // deferred keypads, including after the user removes the selection.
+        if (enabled() && known.keys.any { visible(it) }) refresh()
         session?.let { current ->
             runCatching { PinBackground.recheck(current.root) }
             current.refreshGlass()
@@ -215,6 +223,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
     // Rebind the texture on the next draw. Keep the RuntimeShader, key
     // geometry, labels and spring state alive between video frames.
     fun onLiveTexture() = safe {
+        if (session == null && enabled() && known.keys.any { visible(it) }) refresh()
         session?.takeIf { enabled() && visible(it.root) }?.refreshGlass(release = false)
     }
 

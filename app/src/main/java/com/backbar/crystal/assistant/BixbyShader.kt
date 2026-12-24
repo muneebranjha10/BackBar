@@ -175,16 +175,18 @@ half4 main(float2 p) {
     // A soft ivory caustic with blue and amber edges. A new syllable
     // sweeps one end upward before the sustained vowel broadens the crest.
     float attack = min(amp*2.,sat(onset));
-    float phase = age*6.2;
+    // Signed position makes a single wave cross the centre without a cusp.
+    // The light follows the same orbit at every voice level.
+    float phase = age*4.85;
     float curve = gate*gate;
-
-    float crest = .102 + gate*(.052*sin(phase+ax*2.7))
-        + amp*curve*(.105*sin(phase*1.83+ax*4.1)-.040)
-        + attack*curve*(.15*sin(phase-4.2*ax));
+    float sweepX = .72*sin(phase);
+    float focus = ga((u-sweepX)*2.65);
+    float crest = .102 + gate*((.021+.075*amp)*sin(2.9*u-phase)
+        + .035*attack*cos(3.6*u-phase*1.35) - .015*amp);
     float dz = v-crest;
-    float spread = .017 + curve*(.042+.068*amp+.029*attack);
+    float spread = .013 + gate*(.026+.037*amp+.016*attack+.014*focus);
     float light = smoothstep(.04,.93,gate)*beam*sat(1.-closing*1.5)*smoothstep(.085,.29,age);
-    float core = light*ga(dz/spread);
+    float core = light*(.78+.22*focus)*ga(dz/spread);
     float flip = sin(phase+u*2.7);
     float fringeWidth = .022+.018*amp;
     float cool = ga((dz+spread*.83*flip)/fringeWidth);
@@ -197,13 +199,13 @@ half4 main(float2 p) {
     col += float3(.11,.069,.038)*light*ga((dz-.104)*7.);
     col+=float3(.138,.218,.36)*shine*ga((v-.18)*3.8)*gate*beam;
     // Put the moving colour on the two lips, leaving a bright white centre.
-    // Symmetric falloff keeps the apparent lens width even at peak volume.
+    // Ease out near the bevel to keep the silhouette stable.
     float spectral = .5+.5*cos(phase+u*4.8);
     float3 upper = mix(float3(.51,.20,1.),float3(.025,.83,1.),spectral);
     float3 bottom = mix(float3(1.,.12,.42),float3(1.,.69,.035),spectral);
     float width = .016+.029*amp;
     float3 prism = upper*ga((dz+spread*1.13)/width)+bottom*ga((dz-spread*1.13)/width);
-    float heat = (.13+.72*amp+.13*attack)*light;
+    float heat = (.11+.53*amp+.11*attack)*light*(.74+.26*focus);
     float weight = heat*max(prism.r,max(prism.g,prism.b));
     col = col*(1.-weight)+prism*heat;
     float flash=ga((age-.19)*16.)+ga((releaseT-.274)*20.);
@@ -287,7 +289,7 @@ half4 main(float2 p) {
     float sweep = smoothstep(.78,1.,len);
     float depth = depthAt(time,releaseT);
     float pull = depth*(1.-.5*smoothstep(.055,.327,releaseT));
-    float swing = sin(3.75*time+2.6*abs(u));
+    float swing = sin(2.9*u-4.85*time);
     float dv = (.025*swing+.020*sin(5.4*time)-.088*dentAt(time,releaseT))*(1.-len*len);
     float xsrc = pos.x*(.71+.85*u*u+.19*v-.28*v*v-.26*fall)+size.x*(.14*bend*normal.x+.026*swing*v*u);
     float ysrc = size.y*(.026+v*1.06+.47*v*v-.38*u*u+.50*bend*normal.y-.28*fall+dv);
@@ -335,4 +337,3 @@ half4 main(float2 p) {
 }
 """
 }
-

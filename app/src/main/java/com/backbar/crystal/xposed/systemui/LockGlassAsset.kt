@@ -17,7 +17,6 @@ import android.view.View
 import com.backbar.crystal.xposed.glass.BackdropFrame
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.callStatic
-import com.backbar.crystal.xposed.hook.wallpaperTexture
 import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.xposed.prefs.ModulePrefs
 import com.backbar.crystal.xposed.navbar.LockscreenHomeIndicator
@@ -26,7 +25,7 @@ import java.util.concurrent.Executors
 import kotlin.math.ceil
 
 /**
- * Static lock-wallpaper fallback when the engine has no usable texture.
+ * Only the photo imported in LiquidBar can supply a static lock texture.
  * No screenshots or window reads. Decode one small shared texture off the
  * draw thread. Invalidate pending work and discard it on user/screen changes.
  */
@@ -230,9 +229,7 @@ internal object LockGlassAsset {
                     manager.getWallpaperInfo(WallpaperManager.FLAG_SYSTEM) else lock
                 LockFrost.provider(info?.packageName, info?.serviceName)
             }.getOrNull() else null
-            val result = picked ?: runCatching {
-                if (sameUser(user)) readStatic(app) else null
-            }.getOrNull()
+            val result = picked
             val tint = if (result == null && sameUser(user)) runCatching {
                 WallpaperManager.getInstance(app).getWallpaperColors(WallpaperManager.FLAG_LOCK)
                     ?.primaryColor?.toArgb()
@@ -251,6 +248,9 @@ internal object LockGlassAsset {
                 primary = tint
                 if (result == null) {
                     if (tintChanged) refreshMaterials()
+                    // A missing static selection is setup state. Wait for the
+                    // provider observer instead of repeatedly polling the file.
+                    if (service == null && !WallpaperSurfaceSource.animatedLock()) return@post
                     // While an animated surface is active, avoid decoding
                     // the wallpaper file again on every startup retry.
                     if (service != null && SamsungLockWallpaper.latest(user) != null) return@post
@@ -270,24 +270,7 @@ internal object LockGlassAsset {
         }
     }
 
-    private fun readStatic(app: Context): Bitmap? {
-        val manager = WallpaperManager.getInstance(app)
-        val lock = WallpaperManager.FLAG_LOCK
-        val home = WallpaperManager.FLAG_SYSTEM
-        val before = manager.getWallpaperId(lock)
-        // Do not veto a real lock file because getWallpaperInfo returns
-        // Samsung's bundled image service. Never read a separate home image.
-        val lockBitmap = runCatching { manager.wallpaperTexture(lock) }.getOrNull()
-        if (lockBitmap != null) return lockBitmap.takeIf { manager.getWallpaperId(lock) == before }
-        val homeId = manager.getWallpaperId(home)
-        if (!manager.isSharedLockPhoto(before,homeId)) return null
-        val shared = manager.wallpaperTexture(home) ?: return null
-        return shared.takeIf {
-            manager.getWallpaperId(lock) == before && manager.getWallpaperId(home) == homeId
-        }
-    }
 }
-
 
 /** Only accept the bundled SystemUI static renderer when the lock has no ID. */
 internal fun WallpaperManager.isSharedLockPhoto(lockId: Int, homeId: Int): Boolean {

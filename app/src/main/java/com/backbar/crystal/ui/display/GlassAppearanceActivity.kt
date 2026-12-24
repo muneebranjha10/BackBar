@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.font.FontWeight
+import io.github.neoruaa.glasmio.core.LocalGlasmioTextStyles
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.ColorFilter
@@ -31,7 +32,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import com.backbar.crystal.GlassLayerApp
 import com.backbar.crystal.domain.model.GlassLevel
@@ -89,8 +89,8 @@ class GlassAppearanceActivity : ComponentActivity() {
                                     draft=100f; save()
                                 }
                             }
-                            Text("Drag to adjust tint. Use the switch above to compare glass with a solid background.",
-                                color=Color(0xFF98989F),fontSize=15.sp,lineHeight=21.sp,fontWeight=FontWeight.Medium,
+                            Text("Drag the slider to adjust tint. Try the preview switch above without changing any settings.",
+                                color=Color(0xFF8E8E93),style=LocalGlasmioTextStyles.current.subheadline,fontWeight=FontWeight.SemiBold,
                                 modifier=Modifier.padding(top=7.dp))
                         }
                     }
@@ -102,10 +102,10 @@ class GlassAppearanceActivity : ComponentActivity() {
 
 @Composable
 private fun AppearanceIcon(icon: Int, label: String, onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).clickable(role=Role.Button,onClick=onClick),
+    Box(Modifier.size(32.dp).clickable(role=Role.Button,onClick=onClick),
         contentAlignment=Alignment.Center) {
         Image(painterResource(icon),contentDescription=label,
-            colorFilter=ColorFilter.tint(Color(0xFF8E8E93)),modifier=Modifier.size(24.dp))
+            colorFilter=ColorFilter.tint(Color(0xFF8E8E93)),modifier=Modifier.size(22.dp))
     }
 }
 
@@ -140,7 +140,7 @@ private fun AppearancePreview() {
             drawRect(Brush.verticalGradient(listOf(Color.Transparent,Color(0x99000000)),startY=h*.65f,endY=h),Offset(0f,h*.65f),Size(w,h*.35f))
         }
         GlasmioSwitch(
-            checked = demoOn, onCheckedChange = { demoOn = it }, backdrop = backdrop,
+            checked = demoOn, onTintColor = Color(0xFF30D158), onCheckedChange = { demoOn = it }, backdrop = backdrop,
             modifier = Modifier.align(Alignment.TopEnd).padding(24.dp)
                 .semantics { contentDescription = "Show glass on search controls" }
         )
@@ -153,11 +153,11 @@ private fun AppearancePreview() {
             }
             Box(Modifier.weight(1f).height(46.dp).then(surface),
                 contentAlignment=Alignment.CenterStart) {
-                Row(Modifier.padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically,
+                Row(Modifier.padding(horizontal=13.dp),verticalAlignment=Alignment.CenterVertically,
                     horizontalArrangement=Arrangement.spacedBy(7.dp)) {
                     Image(painterResource(R.drawable.ic_glass_preview_search),null,
                         colorFilter=ColorFilter.tint(Color.White.copy(alpha=.85f)),modifier=Modifier.size(17.dp))
-                    Text("Search",color=Color.White.copy(alpha=.85f),fontSize=17.sp,fontWeight=FontWeight.SemiBold)
+                    Text("Search",color=Color.White.copy(alpha=.85f),style=LocalGlasmioTextStyles.current.headline, maxLines=1)
                 }
             }
         }

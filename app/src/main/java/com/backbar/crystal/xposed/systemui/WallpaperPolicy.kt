@@ -74,9 +74,9 @@ internal object LiveGlassPolicy {
     }
 
     fun <T> choose(photo: T?, picked: Boolean, tracked: T?, surface: T?, moving: Boolean): T? {
-        if (picked && photo != null) return photo
-        if (moving && surface != null) return surface
-        return tracked ?: photo ?: surface
+        // An automatic preview must never stand in for the selected static photo.
+        if (picked) return photo
+        return if (moving) surface ?: tracked else null
     }
 
     fun refresh(picked: Boolean, moving: Boolean, missing: Boolean, visible: Boolean) =
