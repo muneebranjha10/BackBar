@@ -396,7 +396,7 @@ half4 main(float2 p) {
 
     // Reserve space on the native row. The close target is a sibling in
     // the decor so it remains tappable outside the clipped search plate.
-    private class FinderControls(val host: ViewGroup, val input: EditText,
+    private class FinderControls(val host: ViewGroup, val input: EditText, val plate: ViewGroup,
                                  val root: android.widget.FrameLayout, val lp: ViewGroup.MarginLayoutParams) {
         private val d = host.resources.displayMetrics.density
         private val size = (44*d+.5f).toInt()
@@ -409,19 +409,45 @@ half4 main(float2 p) {
         private val pad = input.compoundDrawablePadding
         private val a = IntArray(2)
         private val b = IntArray(2)
-        private val fill = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(0xcb434348.toInt(),0xba39393e.toInt(),0xcd49494e.toInt())).apply {
-            cornerRadius = size*.5f
-            setStroke((d*.65f).toInt().coerceAtLeast(1),0x55ffffff)
+        private val dark = host.resources.configuration.uiMode and 0x30 == 0x20
+        private val oldSize = input.textSize
+        private val oldSpacing = input.letterSpacing
+        private val oldOpacity = input.alpha
+        private val oldStart = input.paddingStart
+        private val oldEndPadding = input.paddingEnd
+        private val oldClip = host.clipBounds
+        private var progress = 0f
+        private var closing = false
+        private var spring: ValueAnimator? = null
+        private val fieldLens = runCatching { FinderGlass(d,dark) }.getOrNull()
+        private val cancelLens = runCatching { FinderGlass(d,dark) }.getOrNull()
+        private val fallback = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (dark) 0xb03a3a3c.toInt() else 0xdaf8f8fa.toInt()
+        }
+        private var useFallback = false
+        private fun surface(c: Canvas, lens: FinderGlass?, w: Float, h: Float, opacity: Float) {
+            if (w <= 0f || h <= 0f || opacity <= 0f) return
+            if (lens != null && !useFallback && c.isHardwareAccelerated) {
+                try {
+                    lens.draw(c,w,h,opacity)
+                    return
+                } catch (error: Throwable) {
+                    useFallback = true
+                    Log.w(TAG,"Glasmio material unavailable",error)
+                }
+            }
+            fallback.alpha = ((if (dark) 176 else 218)*opacity).toInt()
+            c.drawRoundRect(0f,0f,w,h,h/2,h/2,fallback)
         }
         private val x = object : View(host.context) {
             private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
+                color = if (dark) Color.WHITE else Color.BLACK
                 strokeWidth = 1.8f*d
                 strokeCap = Paint.Cap.ROUND
             }
             override fun onDraw(c: Canvas) {
-                val l = width*.32f
+                surface(c,cancelLens,width.toFloat(),height.toFloat(),1f)
+                val l = width*.31f
                 val r = width-l
                 c.drawLine(l,l,r,r,pen)
                 c.drawLine(l,r,r,l,pen)
@@ -430,7 +456,7 @@ half4 main(float2 p) {
         private val magnifier = object : Drawable() {
             private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                color = 0xbbececf0.toInt()
+                color = if (dark) 0xb2ebebf5.toInt() else 0x94000000.toInt()
                 strokeWidth = 1.45f*d
                 strokeCap = Paint.Cap.ROUND
             }
@@ -443,33 +469,63 @@ half4 main(float2 p) {
             @Deprecated("legacy") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
         }
         private var attached = false
-        fun mount() {
-            x.background = fill.constantState?.newDrawable()?.mutate()
-            x.contentDescription = host.context.getString(android.R.string.cancel)
-            x.setOnClickListener {
-                safe {
-                    input.text?.clear()
-                    input.windowInsetsController?.hide(android.view.WindowInsets.Type.ime())
-                    input.clearFocus()
-                    var ctx = host.context
-                    while (ctx is android.content.ContextWrapper && ctx !is Activity) {
-                        val next = ctx.baseContext
-                        if (next === ctx) break
-                        ctx = next
-                    }
-                    @Suppress("DEPRECATION")
-                    (ctx as? Activity)?.onBackPressed()
+        private fun dismiss() {
+            if (!attached || !host.isAttachedToWindow || !host.hasWindowFocus()) return
+            input.text?.clear()
+            input.windowInsetsController?.hide(android.view.WindowInsets.Type.ime())
+            input.clearFocus()
+            var ctx = host.context
+            while (ctx is android.content.ContextWrapper && ctx !is Activity) {
+                val next = ctx.baseContext
+                if (next === ctx) break
+                ctx = next
+            }
+            @Suppress("DEPRECATION")
+            (ctx as? Activity)?.onBackPressed()
+        }
+        private fun morph(close: Boolean) {
+            spring?.removeAllListeners()
+            spring?.cancel()
+            closing = close
+            val start = progress
+            val end = if (close) 0f else 1f
+            val animator = ValueAnimator.ofFloat(0f,1f)
+            spring = animator
+            animator.duration = if (ValueAnimator.areAnimatorsEnabled()) 680L else 0L
+            animator.interpolator = android.view.animation.LinearInterpolator()
+            animator.addUpdateListener {
+                val p = FinderMorph.progress((it.animatedFraction * 680).toLong())
+                progress = start+(end-start)*p
+                input.alpha = oldOpacity * FinderMorph.text(progress)
+                plate.invalidate()
+                if (close && progress < .04f && spring === animator) {
+                    spring = null
+                    animator.cancel()
+                    safe { dismiss() }
+                    // Some launcher versions just hide the IME on Back.
+                    host.postDelayed({
+                        if (attached && closing && host.isShown) morph(false)
+                    },180L)
                 }
             }
+            animator.start()
+        }
+        fun mount() {
+            x.contentDescription = host.context.getString(android.R.string.cancel)
+            x.setOnClickListener { if (!closing && attached) safe { morph(true) } }
             x.visibility = View.INVISIBLE
             root.addView(x,android.widget.FrameLayout.LayoutParams(size,size,android.view.Gravity.TOP or android.view.Gravity.LEFT))
             attached = true
             if (oldWidth > 0) lp.width = oldWidth-size-gap else lp.marginEnd = oldEnd+size+gap
             host.layoutParams = lp
-            input.setHintTextColor(0x99c6c6cc.toInt())
-            input.setTextColor(Color.WHITE)
+            input.setHintTextColor(if (dark) 0x4debebf5 else 0x4d3c3c43)
+            input.setTextColor(if (dark) Color.WHITE else Color.BLACK)
+            input.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,17f)
+            input.letterSpacing = -.43f/17f
+            morph(false)
             if (icons[0] == null && host.findViewById<View>(host.resources.getIdentifier("search_mag_icon","id",host.context.packageName))?.isShown != true) {
-                magnifier.setBounds(0,0,(17*d).toInt(),(17*d).toInt())
+                magnifier.setBounds(0,0,(16*d).toInt(),(16*d).toInt())
+                input.setPaddingRelative((12*d).toInt(),input.paddingTop,(12*d).toInt(),input.paddingBottom)
                 input.setCompoundDrawablesRelative(magnifier,icons[1],icons[2],icons[3])
                 input.compoundDrawablePadding = gap
             }
@@ -482,18 +538,37 @@ half4 main(float2 p) {
             val top = a[1]-b[1]+(host.height-size)/2
             x.x = left.toFloat()
             x.y = top.toFloat()
-            x.alpha = host.alpha
-            x.visibility = if (left+size <= root.width && top >= 0 && input.isShown &&
+            val reveal = FinderMorph.cancel(progress)
+            x.alpha = host.alpha*reveal
+            x.scaleX = .85f+.15f*reveal
+            x.scaleY = x.scaleX
+            x.isEnabled = reveal > .5f && !closing
+            val start = ((host.width-size).coerceAtLeast(0)*(1f-progress)).toInt()
+            if (start > 0) host.clipBounds = Rect(start,0,host.width,host.height)
+            else if (host.clipBounds != oldClip) host.clipBounds = oldClip
+            x.visibility = if (reveal > 0 && left+size <= root.width && top >= 0 && input.isShown &&
                 host.hasWindowFocus() && host.alpha > .1f) View.VISIBLE else View.INVISIBLE
         }
         fun base(canvas: Canvas,w: Int,h: Int) {
             val top = ((h-size)/2).coerceAtLeast(0)
-            fill.setBounds(0,top,w,h-top)
-            fill.draw(canvas)
+            val width = FinderMorph.width(w.toFloat(),size.toFloat(),progress)
+            val save = canvas.save()
+            try {
+                canvas.translate(w-width,top.toFloat())
+                surface(canvas,fieldLens,width,(h-2*top).toFloat(),progress)
+            } finally { canvas.restoreToCount(save) }
         }
         fun release() {
             if (!attached) return
             attached = false
+            spring?.cancel()
+            spring = null
+            host.clipBounds = oldClip
+            input.alpha = oldOpacity
+            input.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,oldSize)
+            input.letterSpacing = oldSpacing
+            input.setPaddingRelative(oldStart,input.paddingTop,oldEndPadding,input.paddingBottom)
+            runCatching { fieldLens?.release(); cancelLens?.release() }
             root.removeView(x)
             if (lp === host.layoutParams) {
                 if (oldWidth > 0) lp.width = oldWidth else lp.marginEnd = oldEnd
@@ -517,7 +592,7 @@ half4 main(float2 p) {
         private var controls: FinderControls? = null
         private val originalFace = field?.typeface
         private val appliedFace = field?.let { input ->
-            Typeface.create(PinTypography.load(input.context,ios = true) ?: originalFace,590,false)
+            Typeface.create(PinTypography.load(input.context,ios = true) ?: originalFace,400,false)
         }
         init {
             if (appliedFace != null) field?.typeface = appliedFace
@@ -588,7 +663,7 @@ half4 main(float2 p) {
             val root = owner.rootView as? android.widget.FrameLayout
             if (field != null && lp != null && root != null && owner.layoutDirection == View.LAYOUT_DIRECTION_LTR &&
                 owner.width > 230*owner.resources.displayMetrics.density) {
-                val chrome = FinderControls(owner,field,root,lp)
+                val chrome = FinderControls(owner,field,target,root,lp)
                 runCatching { chrome.mount(); controls = chrome }.onFailure { chrome.release() }
             }
             original = target.background
@@ -603,7 +678,6 @@ half4 main(float2 p) {
                     ready = false
                     controls?.let {
                         it.base(canvas,w,h)
-                        safe { this@Surface.draw(canvas) }
                         return
                     }
                     if (!isResult && original != null && w > 0 && h > 0 && w.toLong()*h <= 700_000) {
