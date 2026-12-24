@@ -1,5 +1,7 @@
 # LiquidBar — Crystal Liquid Glass (experimental)
 
+**pin.72** expands the compact reply on a tap or upward swipe at the handle. Use the down arrow to return. The answer scrolls above a floating Ask Bixby bar. The plus button restores native Bixby actions. Keyboard and microphone buttons hand off to matching Samsung controls when available, otherwise the native toolbar opens. The in-app weather demo shows the transition without sending a query.
+
 **pin.71** opens the compact Bixby assistant from a wide black pill. The centered lens adds blue, violet, amber and pink highlights with speech and the glass continues through the six-dot processing bar. Enable Bixby and One UI Home in LSPosed, restart both, then turn on Bixby Liquid Glass. Tap the row for a simulated weather preview. Hold the Side button on the unlocked Home screen to try real speech. The effect uses existing volume callbacks when available and requests no microphone access. Keyboard entry and full-screen replies use Samsung’s own interface.
 
 **pin.48** revises the listening lens and reply material. The colour ribbon stays visible between words and responds to voice levels. Real backdrop refraction requires an eligible One UI Home window.

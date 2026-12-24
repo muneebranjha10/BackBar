@@ -253,14 +253,58 @@ half4 main(float2 p) {
         private var lastAnchor = -1
         private var lastCenter = -1
         private var lastTop = -1
-        private val scroll = ReplyScroll(area)
+        private val scroll = ReplyScroll(area) { if (!surface.sheet.open) toggleSheet(true) }
+        private val bar = FollowUpBar(window.context) { action -> followUp(action) }
+        private val collapse = android.widget.TextView(window.context).apply {
+            visibility = View.INVISIBLE
+            gravity = Gravity.CENTER
+            text = "⌄"
+            textSize = 23f
+            setTextColor(android.graphics.Color.WHITE)
+            contentDescription = "Collapse reply"
+            setOnClickListener { toggleSheet(false) }
+        }
+        private fun toggleSheet(open: Boolean) {
+            if (!answering || closing || holding || surface.sheet.open == open) return
+            placement.probe.expanded = true
+            surface.sheet.set(open,SystemClock.uptimeMillis(),ValueAnimator.areAnimatorsEnabled())
+            surface.invalidate()
+            lastLease = -10000L
+            schedule(0)
+        }
+
+        // Restore the real toolbar before asking Bixby to handle input. Only
+        // known native buttons may be activated. Never synthesize a request.
+        private fun followUp(action: Int) {
+            if (active !== this || !answering || !surface.sheet.open) return
+            stop()
+            val names = when (action) {
+                1 -> listOf("flexible_keyboard_button","keyboard_button","btn_keyboard","keyboard_icon")
+                2 -> listOf("flexible_mic_button","mic_button","btn_mic","microphone_button")
+                else -> return
+            }
+            window.post {
+                if (!window.isAttachedToWindow || active != null || keyguard?.isKeyguardLocked != false) return@post
+                runCatching {
+                    names.firstNotNullOfOrNull { name ->
+                        window.part(name)?.takeIf { it.isShown && it.isEnabled && it.isClickable }
+                    }?.performClick()
+                }
+            }
+        }
+        private var down = 0f
         private val placement = Placement(content,area,surface,scroll)
         private val expand = View(window.context).apply {
             visibility = View.INVISIBLE
-            contentDescription = "Show Bixby actions"
-            setOnClickListener {
-                placement.probe.expanded = true
-                schedule(0L)
+            contentDescription = "Expand Bixby reply"
+            setOnClickListener { toggleSheet(true) }
+            setOnTouchListener { v,event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> down = event.rawY
+                    MotionEvent.ACTION_MOVE -> if (down-event.rawY > bar.diameter*.42f) toggleSheet(true)
+                    MotionEvent.ACTION_UP -> if (abs(event.rawY-down) < bar.diameter*.42f) v.performClick()
+                }
+                true
             }
         }
         private val anchor = IntArray(2)
@@ -295,6 +339,9 @@ half4 main(float2 p) {
                     dim.addView(scroll,FrameLayout.LayoutParams(1,1))
                     dim.addView(expand,FrameLayout.LayoutParams((unit*.32f).roundToInt(),
                         (unit*.105f).roundToInt()))
+                    dim.addView(bar,FrameLayout.LayoutParams(-1,bar.diameter,Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+                        .apply { leftMargin = 2*bar.gap; rightMargin = 2*bar.gap })
+                    dim.addView(collapse,FrameLayout.LayoutParams(bar.diameter,bar.diameter,Gravity.TOP or Gravity.RIGHT))
                     dim.viewTreeObserver.addOnPreDrawListener(this)
                 }
                 val state = (readState.invoke(model) as? Enum<*>)?.name ?: return stop()
@@ -311,6 +358,15 @@ half4 main(float2 p) {
                 if (!listen) listener = null
                 surface.speech = listener
                 answering = stage == Stage.ANSWER
+                if (!answering) surface.sheet.set(false,now,false)
+                val bottom = dim.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars() or
+                    WindowInsets.Type.displayCutout())?.bottom ?: 0
+                val barParams = bar.layoutParams as FrameLayout.LayoutParams
+                if (barParams.bottomMargin != bottom+bar.gap) {
+                    barParams.bottomMargin = bottom+bar.gap
+                    bar.layoutParams = barParams
+                }
+                placement.reserve = bar.reserve
                 holding = answering && !result
                 if (holding) {
                     expand.visibility = View.INVISIBLE
@@ -326,9 +382,9 @@ half4 main(float2 p) {
                 surface.answerTop = placement.cardTop
                 if (firstFrame < 0L) firstFrame = now
                 surface.show(stage,height,now,width)
-                if (answering && placement.probe.lines != null) {
+                if (answering && !surface.sheet.open) {
                     val params = expand.layoutParams
-                    val handleWidth = (unit*.32f).roundToInt()
+                    val handleWidth = (unit*.62f).roundToInt()
                     if (params.width != handleWidth) {
                         params.width = handleWidth
                         params.height = (unit*.105f).roundToInt()
@@ -347,7 +403,9 @@ half4 main(float2 p) {
                     lastWidth != width || lastTop != top || lastUnit != unit || lastAnchor != anchor[1] ||
                     lastCenter != centerX) {
                     HomeLens.send(window.context,stage,now,anchor[1].coerceIn(0,unit/4),height,top,width,
-                        centerX=centerX,unit=unit,openedAt=firstFrame)
+                        centerX=centerX,unit=unit,openedAt=firstFrame,
+                        bar=if (surface.sheet.open) intArrayOf(anchor[1]+dim.height-bottom-bar.gap-bar.diameter/2,
+                            dim.width-4*bar.gap,bar.diameter,bar.gap) else null)
                     lastCenter = centerX
                     lastLease = now
                     lastStage = stage
@@ -373,6 +431,10 @@ half4 main(float2 p) {
                 // Keep it offscreen until the next state sample, never flash stock UI.
                 val visible = answering && !holding && area.isShown && area.alpha > .04f &&
                     area.width > 0 && area.height > 0
+                val p = if (visible) surface.sheet.progress(SystemClock.uptimeMillis()) else 0f
+                bar.reveal(p)
+                collapse.y = placement.cardTop
+                collapse.visibility = if (p > .85f) View.VISIBLE else View.INVISIBLE
                 if (answering && !holding && !visible) {
                     expand.visibility = View.INVISIBLE
                     schedule(0L)
@@ -401,6 +463,9 @@ half4 main(float2 p) {
             listener = null
             surface.speech = null
             answering = false
+            bar.visibility = View.INVISIBLE
+            collapse.visibility = View.INVISIBLE
+            surface.sheet.set(false,SystemClock.uptimeMillis(),false)
             val canAnimate = surface.visibility == View.VISIBLE && attached &&
                 ValueAnimator.areAnimatorsEnabled() && power?.isInteractive == true &&
                 keyguard?.isKeyguardLocked == false && enabled()
@@ -421,6 +486,8 @@ half4 main(float2 p) {
             window.removeCallbacks(reveal)
             runCatching {
                 if (dim.viewTreeObserver.isAlive) dim.viewTreeObserver.removeOnPreDrawListener(this)
+                if (bar.parent === dim) dim.removeView(bar)
+                if (collapse.parent === dim) dim.removeView(collapse)
                 if (scroll.parent === dim) dim.removeView(scroll)
                 if (expand.parent === dim) dim.removeView(expand)
                 if (surface.parent === dim) dim.removeView(surface)
@@ -430,7 +497,7 @@ half4 main(float2 p) {
 
     // A scrollable touch surface over the visible slice. The WebView stays
     // in its native hierarchy. ScrollView cancels the forwarded gesture on drag.
-    private class ReplyScroll(private val result: View) : ScrollView(result.context) {
+    private class ReplyScroll(private val result: View, private val onLift: () -> Unit) : ScrollView(result.context) {
         private val child = object : View(result.context) {
             override fun onTouchEvent(event: MotionEvent): Boolean {
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -464,6 +531,7 @@ half4 main(float2 p) {
             if (ev.actionMasked == MotionEvent.ACTION_DOWN) native = false
             if (ev.actionMasked == MotionEvent.ACTION_MOVE) {
                 val delta = downY - (ev.y + scrollY)
+                if (delta > slop*2) onLift()
                 if (!native && abs(delta) > slop) {
                     val dir = if (delta > 0) 1 else -1
                     if (!canScrollVertically(dir) && canMove(result,dir)) native = true
@@ -577,6 +645,7 @@ half4 main(float2 p) {
             clippedHeight = if (bottom == null) -1 else height
         }
 
+        var reserve = 0
         private var cardHeight = .52f
         fun height() = cardHeight
 
@@ -631,10 +700,13 @@ half4 main(float2 p) {
             cardHeight = (if (lines == null) full else compact ?: full).coerceAtMost(limit)
             val textOffset = if (lines == null) unit*.040f
                 else unit*BixbyMotion.TEXT_TOP - lines.first
-            val top = origin + (cardTop+textOffset).roundToInt()
+            val progress = surface.sheet.progress(SystemClock.uptimeMillis())
+            val top = origin + (cardTop+textOffset+progress*reserve*.68f).roundToInt()
             area.getLocationOnScreen(xy)
             horizontal.to(content.left + center - (xy[0]+area.width/2))
-            val extent = ReplyViewport.extent(unit,cardHeight,area.height)
+            val compactExtent = ReplyViewport.extent(unit,cardHeight,area.height)
+            val available = (dim.height-bottomInset-reserve-(top-origin)).coerceIn(1,area.height)
+            val extent = ReplySheet.extent(compactExtent,available,progress)
             val offset = if (lines == null && extent < area.height) {
                 scroll.bind(dim.width/2-area.width/2,top-origin,extent)
             } else {
@@ -646,7 +718,8 @@ half4 main(float2 p) {
                 // Clip after the reply shader and blur. Follow the actual animated
                 // shell while the answer grows, including streaming relayouts.
                 val frame = surface.replyFrame(SystemClock.uptimeMillis())
-                val visible = min(extent,(((frame?.h ?: 0f)-.15f)*unit).toInt().coerceAtLeast(0))
+                val visible = if (progress > 0f) extent else
+                    min(extent,(((frame?.h ?: 0f)-.15f)*unit).toInt().coerceAtLeast(0))
                 val half = min(area.width/2,(((frame?.w ?: 0f)*.5f-.025f)*unit).toInt().coerceAtLeast(0))
                 val cx = area.left+area.width/2
                 val y = area.top+offset

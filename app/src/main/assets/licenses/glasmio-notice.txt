@@ -21,3 +21,5 @@ NativeGlassRefraction.kt for Canvas sources and premultiplied RGBA.
 NativeToggleSpring.kt uses lift and release values from DampedDragAnimation.kt
 and pressed geometry from GlassControls.kt.
 BixbyMotion.kt uses the GlasmioSearchTransition critically damped spring for processing.
+FollowUpBar.kt and ReplySheet.kt adapt GlassSearchBar, GlasmioFloatingSearch,
+GlasmioSearchTransition and NativeGlassRefraction for Android Views.

@@ -19,6 +19,8 @@ internal class BixbyRefraction(private val host: View) : View.OnAttachStateChang
     private var answerWidth = .94f
     private var tail: BixbySurface? = null
     private var overlayHost: ViewGroup? = null
+    fun followUp(bar: IntArray?) { layer?.followUp(bar) }
+
     fun wallpaper(bitmap: Bitmap?) {
         photo = bitmap
         layer?.sync(anchor,answerTop,answerWidth,answerHeight,centerX,unit,bitmap)

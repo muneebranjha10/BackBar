@@ -1,7 +1,7 @@
 name: LiquidBar PIN motion test
 on:
   push:
-    branches: [test/liquidbar-pin71, test/liquidbar-pin-motion, fix/siri-pin41, feature/glasmio-017]
+    branches: [test/liquidbar-pin72, test/liquidbar-pin-motion, fix/siri-pin41, feature/glasmio-017]
     paths:
       - '.github/workflows/pin-motion.yml'
       - 'app/**'
@@ -42,6 +42,7 @@ jobs:
           source "$RUNNER_TEMP/eclipse-test/bin/activate"
           python -m pip install --only-binary=:all: skia-python
           python scripts/check-glasmio.py
+          python scripts/check-follow-up.py
           python - <<'BACK_LENS'
           import skia as sk,numpy as np
           from pathlib import Path
@@ -461,12 +462,12 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
           cp glasmio-check.npz bixby-check.npz orb-check.npz dist/
-          apk=LiquidBar-2.9.0-pin.71.apk
+          apk=LiquidBar-2.9.0-pin.72.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='142' versionName='2.9.0-pin.71'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='143' versionName='2.9.0-pin.72'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -490,6 +491,6 @@ jobs:
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.71
+          name: LiquidBar-2.9.0-pin.72
           path: dist/*
           if-no-files-found: error

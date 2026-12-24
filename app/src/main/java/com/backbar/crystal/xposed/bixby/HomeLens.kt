@@ -38,7 +38,8 @@ internal object HomeLens {
 
     fun send(context: Context, stage: Stage, now: Long, top: Int = 0,
              height: Float = .52f, cardTop: Int = 0, width: Float = .94f, detached: Boolean = false,
-             cancel: Boolean = false, centerX: Int = 0, unit: Int = 0, openedAt: Long = now) {
+             cancel: Boolean = false, centerX: Int = 0, unit: Int = 0, openedAt: Long = now,
+             bar: IntArray? = null) {
         runCatching {
             val intent = Intent(ACTION).setPackage(HOME)
                 .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY or Intent.FLAG_RECEIVER_FOREGROUND)
@@ -46,6 +47,7 @@ internal object HomeLens {
                 .putExtra("centerX",centerX).putExtra("unit",unit)
                 .putExtra("width",width).putExtra("detached",detached).putExtra("cancel",cancel)
                 .putExtra("height",height).putExtra("cardTop",cardTop)
+            if (bar != null) intent.putExtra("followUp",bar)
             val opts = BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle()
             context.sendOrderedBroadcast(intent,null,opts,null,null,0,null,null)
         }
@@ -178,6 +180,11 @@ internal object HomeLens {
                 val syncTime = if (joining && stage.isOrb && at-origin in 0L..EXPIRY) origin else at
                 lens?.show(stage,syncTime,top,height,cardTop,width,intent.getBooleanExtra("detached",false),
                     centerX,unit)
+                val bar = intent.getIntArrayExtra("followUp")?.takeIf { b ->
+                    stage == Stage.ANSWER && b.size == 4 && b[0] in 1..decor.height &&
+                        b[1] in 1..decor.width && b[2] in 1..short/3 && b[3] in 1..short/5
+                }
+                lens?.followUp(bar)
                 main.removeCallbacks(expire)
                 main.postDelayed(expire,if (on) EXPIRY else BixbyMotion.MAX_CLOSE+80L)
             }.onFailure { HookEnv.log("Home optics failed",it); reset() }

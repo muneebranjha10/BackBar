@@ -40,6 +40,34 @@ internal class OrbBackdrop(
     private var lastWidth = 0
     private var lastHeight = 0
     private var applied = false
+    private var barBounds: IntArray? = null
+    private val sheet = ReplySheet()
+    private val barShader by lazy { android.graphics.RuntimeShader(FOLLOW_UP_LENS) }
+    private var lastBlur = -1
+    private var blur: RenderEffect? = null
+    fun followUp(bounds: IntArray?) {
+        if (barBounds.contentEquals(bounds)) return
+        if (bounds != null) barBounds = bounds
+        sheet.set(bounds != null,SystemClock.uptimeMillis(),animate)
+        invalidate()
+    }
+    private fun drawSheet(canvas: Canvas, bounds: IntArray, cx: Float, progress: Float, short: Int) {
+        record(0,width,height)
+        val radius = (short*.022f*progress).toInt().coerceAtLeast(1)
+        if (radius != lastBlur) {
+            lastBlur = radius
+            blur = RenderEffect.createBlurEffect(radius.toFloat(),radius.toFloat(),android.graphics.Shader.TileMode.CLAMP)
+        }
+        val reveal = ReplySheet.barReveal(progress)
+        barShader.setFloatUniform("center",cx,bounds[0]-rootXY[1]+bounds[2]*(1f-reveal)*.5f)
+        barShader.setFloatUniform("span",bounds[1]*.5f)
+        barShader.setFloatUniform("radius",bounds[2]*.5f*reveal)
+        barShader.setFloatUniform("gap",bounds[3].toFloat())
+        node.setRenderEffect(RenderEffect.createChainEffect(
+            RenderEffect.createRuntimeShaderEffect(barShader,"content"),requireNotNull(blur)))
+        node.setAlpha(progress)
+        canvas.drawRenderNode(node)
+    }
     private var screenCenter: Int? = null
     private var shortSide: Int? = null
     private var anchorTop = 0
@@ -153,6 +181,15 @@ internal class OrbBackdrop(
                 host.getLocationOnScreen(hostXY)
                 val short = shortSide ?: BixbyMotion.unit(width,height)
                 val cx = screenCenter?.let { it.toFloat()-rootXY[0] } ?: (width*.5f)
+                val bounds = barBounds
+                val progress = sheet.progress(now)
+                if (bounds != null && motion.stage == Stage.ANSWER && progress > 0f) {
+                    drawSheet(canvas,bounds,cx,progress,short)
+                    if (progress < 1f || !sheet.open) postInvalidateOnAnimation()
+                    return
+                }
+                if (sheet.open && motion.stage == Stage.ANSWER) postInvalidateOnAnimation()
+                else barBounds = null
                 val useCard = f.card > 0f || motion.stage == Stage.ANSWER
                 val regionW = GlassTiming.width(short,width,if (useCard) maxOf(f.w,cardWidth) else f.w)
                 val left = GlassTiming.left(cx,regionW,width)

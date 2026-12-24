@@ -52,6 +52,7 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
     var speech: SpeechLight? = null
     private var failed = false
     private var demo: ViewGroup? = null
+    private var demoBar: FollowUpBar? = null
     private var optical: BixbyRefraction? = null
     var anchorY: Int? = null
     var anchorX: Int? = null
@@ -72,6 +73,9 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
         if (animate) requestedFrameRate = GlassTiming.frameRate(economical)
     }
 
+    val sheet = ReplySheet()
+    private var shadeHeight = 0
+    private var shade: LinearGradient? = null
     fun replyFrame(now: Long): Bubble? =
         if (motion.stage == Stage.ANSWER) motion.sample(now) else null
 
@@ -97,6 +101,13 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
                     elapsed >= DEMO_WAIT -> show(Stage.THINKING,now=now)
                 }
             }
+            if (demo != null) {
+                val expand = now-birth in DEMO_OPEN until DEMO_FOLD
+                if (sheet.open != expand) {
+                    sheet.set(expand,now,animate)
+                    optical?.followUp(if (expand) demoGeometry() else null)
+                }
+            }
             val f = motion.sample(now)
             getLocationOnScreen(loc)
             val w = (anchorUnit ?: BixbyMotion.unit(width,height)).toFloat()
@@ -111,7 +122,25 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
             shader.setFloatUniform("onset",if (voice > 0f) speech?.onset() ?: voice*.55f else 0f)
             val h = f.h*w
             val rx = w*f.w*.5f
-            shell.alpha = (255*f.opacity).roundToInt().coerceIn(0,255)
+            val progress = if (motion.stage == Stage.ANSWER) sheet.progress(now) else 0f
+            if (progress > 0f) {
+                if (shadeHeight != height) {
+                    shadeHeight = height
+                    shade = LinearGradient(0f,0f,0f,height.toFloat(),
+                        intArrayOf(0xfc080809.toInt(),0xf309090b.toInt(),0x37090910),
+                        floatArrayOf(0f,.73f,1f),Shader.TileMode.CLAMP)
+                }
+                val side = (width*.5f-rx)*(1f-progress)
+                val corner = w*f.r*(1f-progress)
+                light.shader = shade
+                light.alpha = (255*progress).roundToInt()
+                canvas.drawRoundRect(side,top*(1f-progress),width-side,
+                    top+h+(height-top-h)*progress,corner,corner,light)
+                light.shader = null
+            }
+            if (motion.stage == Stage.ANSWER && progress != (if (sheet.open) 1f else 0f))
+                postInvalidateOnAnimation()
+            shell.alpha = (255*f.opacity*(1f-progress)).roundToInt().coerceIn(0,255)
             val pad = if (f.wave>.001f) w*.106f else 1f
             if (shell.alpha>0) canvas.drawRect(cx-rx-pad,top-pad,cx+rx+pad,top+h+pad,shell)
             if (f.dots > .01f) {
@@ -141,10 +170,11 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
             }
             if (demo != null && motion.stage == Stage.ANSWER) {
                 val age = now-birth-DEMO_REPLY
-                drawWeatherSample(canvas,cx,top,w,age)
+                drawWeatherSample(canvas,cx,top+w*.12f*progress,w,age)
+                if (progress > .25f) drawDemoBar(canvas,progress)
                 if (animate && age < 500L) postInvalidateOnAnimation()
             }
-            if (f.card>.04f) {
+            if (f.card>.04f && progress < .1f) {
                 light.color = Color.WHITE
                 light.alpha = (209f*f.card*f.opacity).toInt()
                 val y = top + h - .028f*w
@@ -206,6 +236,30 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
         }
     }
 
+    private fun demoGeometry(): IntArray {
+        val bar = requireNotNull(demoBar)
+        val inset = rootWindowInsets?.getInsets(android.view.WindowInsets.Type.systemBars() or
+            android.view.WindowInsets.Type.displayCutout())?.bottom ?: 0
+        return intArrayOf(height-inset-bar.gap-bar.diameter/2,
+            (width-4*bar.gap).coerceAtLeast(1),bar.diameter,bar.gap)
+    }
+
+    private fun drawDemoBar(canvas: Canvas, progress: Float) {
+        val bar = demoBar ?: return
+        val b = demoGeometry()
+        if (bar.width != b[1]) {
+            bar.measure(MeasureSpec.makeMeasureSpec(b[1],MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(b[2],MeasureSpec.EXACTLY))
+            bar.layout(0,0,b[1],b[2])
+        }
+        val t = ReplySheet.barReveal(progress)
+        val y = b[0]-t*b[2]*.5f
+        val save = canvas.saveLayerAlpha(0f,y,width.toFloat(),y+b[2],(255*t).roundToInt())
+        canvas.translate(2f*b[3],y)
+        bar.draw(canvas)
+        canvas.restoreToCount(save)
+    }
+
     private val finish: Runnable = Runnable {
         val parent = demo
         parent?.removeOnLayoutChangeListener(resize)
@@ -234,7 +288,9 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
     companion object {
         private const val DEMO_WAIT = 2520L
         private const val DEMO_REPLY = 3860L
-        private const val DEMO_END = 7350L
+        private const val DEMO_OPEN = 5050L
+        private const val DEMO_FOLD = 7350L
+        private const val DEMO_END = 8000L
         private var active: BixbySurface? = null
         private val resize = OnLayoutChangeListener { root,_,_,_,_,_,_,_,_ ->
             active?.takeIf { it.demo === root }?.let {
@@ -249,6 +305,7 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
                 val view = BixbySurface(root.context)
                 active = view
                 view.demo = root
+                view.demoBar = FollowUpBar(root.context) {}.apply { visibility = VISIBLE }
                 view.light.typeface = runCatching {
                     Typeface.createFromAsset(root.context.assets,"eclipse/inter.ttf")
                 }.getOrNull()
@@ -262,6 +319,8 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
                 root.addOnLayoutChangeListener(resize)
                 view.postDelayed(view.closeDemo,DEMO_WAIT+5L)
                 view.postDelayed(view.closeDemo,DEMO_REPLY+5L)
+                view.postDelayed(view.closeDemo,DEMO_OPEN+5L)
+                view.postDelayed(view.closeDemo,DEMO_FOLD+5L)
                 view.postDelayed(view.closeDemo,DEMO_END+5L)
                 view.postDelayed(view.finishLater,DEMO_END+5L+BixbyMotion.MAX_CLOSE+60L)
                 true
