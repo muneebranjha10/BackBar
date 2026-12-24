@@ -27,6 +27,7 @@ import com.backbar.crystal.xposed.prefs.ModulePrefs
 /** Short, sender-verified optical leases. Only send the public shell geometry. */
 internal object HomeLens {
     private const val ACTION = "com.backbar.crystal.action.BIXBY_LENS_V2"
+    private const val DISMISSED = "com.backbar.crystal.action.CENTER_DISMISSED"
     private const val HOME = "com.sec.android.app.launcher"
     private const val EXPIRY = 2250L
     private var current: Binding? = null
@@ -34,6 +35,15 @@ internal object HomeLens {
         Executors.newSingleThreadExecutor { task ->
             Thread(task,"HomeGlassPhoto").apply { isDaemon = true }
         }
+    }
+
+    // SystemUI sends only a timestamp after removing the center window.
+    fun centerDismissed(context: Context) {
+        val intent = Intent(DISMISSED).setPackage(HOME)
+            .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY or Intent.FLAG_RECEIVER_FOREGROUND)
+            .putExtra("at", SystemClock.uptimeMillis())
+        val opts = BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle()
+        context.sendOrderedBroadcast(intent,null,opts,null,null,0,null,null)
     }
 
     fun send(context: Context, stage: Stage, now: Long, top: Int = 0,
@@ -108,6 +118,20 @@ internal object HomeLens {
         private val main = Handler(Looper.getMainLooper())
         private val expire = Runnable { reset() }
         private var last = -1L
+        private var lastDismiss = -1L
+
+        // Window focus may return a few frames after SystemUI removes the panel.
+        private fun revealWhenReady(at: Long) {
+            if (current !== this || at != lastDismiss || SystemClock.uptimeMillis()-at !in 0L..700L ||
+                !eligible() || keyguard?.isDeviceLocked != false) return
+            val root = activity.window.decorView
+            if (!root.isAttachedToWindow || root.display?.displayId != 0) return
+            if (!root.hasWindowFocus()) {
+                main.postDelayed({ revealWhenReady(at) },16L)
+                return
+            }
+            FluidUnlock.onCenterDismissed(root)
+        }
         private var photoEpoch = 0L
         private val keyguard = activity.getSystemService(KeyguardManager::class.java)
         private fun eligible() = activity.window.decorView.isShown &&
@@ -132,6 +156,7 @@ internal object HomeLens {
         }
         fun register() {
             activity.registerReceiver(this,IntentFilter(ACTION).apply {
+                addAction(DISMISSED)
                 addAction(Intent.ACTION_USER_PRESENT)
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_WALLPAPER_CHANGED)
@@ -139,6 +164,17 @@ internal object HomeLens {
         }
         override fun onReceive(context: Context, intent: Intent) {
             if (this !== current) return
+            if (intent.action == DISMISSED) {
+                runCatching {
+                    val sender = ReportContract.SYSTEMUI_PACKAGE
+                    if (sentFromPackage != sender || sentFromUid != activity.packageManager.getPackageUid(sender,0)) return
+                    val at = intent.getLongExtra("at",-1L)
+                    if (at <= lastDismiss || SystemClock.uptimeMillis()-at !in 0L..700L) return
+                    lastDismiss = at
+                    revealWhenReady(at)
+                }.onFailure { HookEnv.log("Home reveal failed",it) }
+                return
+            }
             if (intent.action == Intent.ACTION_USER_PRESENT) {
                 val root = activity.window.decorView
                 root.postOnAnimation {
@@ -147,6 +183,7 @@ internal object HomeLens {
                 return
             }
             if (intent.action == Intent.ACTION_SCREEN_OFF || intent.action == Intent.ACTION_WALLPAPER_CHANGED) {
+                lastDismiss = SystemClock.uptimeMillis()
                 reset()
                 return
             }

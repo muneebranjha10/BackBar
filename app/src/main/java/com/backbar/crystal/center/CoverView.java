@@ -22,6 +22,7 @@ final class CoverView extends View {
 
     interface Host {
         void closed();
+        default void dismissed() { closed(); }
         void open(Note n);
         void dismiss(Note n);
         void torch();
@@ -41,6 +42,7 @@ final class CoverView extends View {
     private final RectF clockBox = new RectF();
     private boolean held;
     final List<Note> notes = new ArrayList<>();
+    private final CenterPolicy.Reveal reveal = new CenterPolicy.Reveal();
     private Host host;
     private final Glass wallGlass = new Glass(), shotGlass = new Glass();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG), bmp = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -136,7 +138,11 @@ final class CoverView extends View {
             @Override public void onAnimationCancel(Animator a) { cancelled = true; }
             @Override public void onAnimationEnd(Animator a) {
                 if (cancelled) return;
-                if (!open) { host.closed(); return; }
+                if (!open) {
+                    if (reveal.dismiss()) host.dismissed(); else host.closed();
+                    return;
+                }
+                reveal.opened();
                 if (wallAlpha >= 1) { closing = true; return; }
                 anim = ValueAnimator.ofFloat(wallAlpha, 1);
                 anim.setDuration(260);

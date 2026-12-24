@@ -2,6 +2,18 @@ package com.backbar.crystal.center;
 
 /** Stable endpoints shared by the initial drag and the open sheet. */
 final class CenterPolicy {
+    // Each open instance owns a fresh latch. Only a completed dismissal
+    // consumes it, not a short pull, an interrupted settle or a window teardown.
+    static final class Reveal {
+        private boolean opened;
+        void opened() { opened = true; }
+        boolean dismiss() {
+            boolean replay = opened;
+            opened = false;
+            return replay;
+        }
+    }
+
     static boolean open(boolean wasOpen, float fraction, float velocity, boolean cancelled) {
         if (cancelled || !Float.isFinite(fraction) || !Float.isFinite(velocity)) return wasOpen;
         if (wasOpen) return !(velocity < -600 || (velocity < 600 && fraction < .75f));

@@ -311,6 +311,13 @@ internal object GlassCenter {
             if (expand) runCatching { ctx.getSystemService("statusbar").call("expandNotificationsPanel") }
         }
         override fun closed() = close()
+        override fun dismissed() {
+            val replay = valid() && ready && runCatching { home(ctx) }.getOrDefault(false)
+            close()
+            if (replay) runCatching {
+                com.backbar.crystal.xposed.bixby.HomeLens.centerDismissed(ctx)
+            }.onFailure { HookEnv.log("Home reveal unavailable",it) }
+        }
         override fun open(n: CoverView.Note) {
             if (!valid()) return close()
             val pending = n.open as? PendingIntent ?: return fallback()

@@ -44,7 +44,14 @@ internal object FluidUnlock {
     private var coverTime = 0L
     private fun coverEnabled() = ModulePrefs.boolean(PrefKeys.ENABLED,false) &&
         ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS,false)
-    private fun sessionEnabled() = if (coverReveal) coverEnabled() else enabled()
+    private var centerReveal = false
+    private fun centerEnabled() = ModulePrefs.boolean(PrefKeys.ENABLED,false) &&
+        ModulePrefs.boolean(PrefKeys.GLASS_CENTER,false)
+    private fun sessionEnabled() = when {
+        centerReveal -> centerEnabled()
+        coverReveal -> coverEnabled()
+        else -> enabled()
+    }
     private data class Item(val view: WeakReference<View>, val anchorX: Float, val anchorY: Float,
         val delay: Long, val dock: Boolean)
     private fun enabled() = ModulePrefs.boolean(PrefKeys.ENABLED, false) &&
@@ -112,10 +119,18 @@ internal object FluidUnlock {
         Guard.run("$TAG.home", Unit) { schedule(root, 0L) }
     }
 
-    private fun schedule(root: View, delay: Long) {
+    // A user dismissal is a distinct event every time, independent of the
+    // native unlock callback debounce and the biometric animation preference.
+    fun onCenterDismissed(root: View) {
+        if (!centerEnabled() || !root.hasWindowFocus() || !root.isShown) return
+        Guard.run("$TAG.center", Unit) { schedule(root,0L,fromCenter = true) }
+    }
+
+    private fun schedule(root: View, delay: Long, fromCenter: Boolean = false) {
         val now = SystemClock.uptimeMillis()
-        if (coverReveal || (runningRoot?.get() === root && (animator != null || now-lastStart < 300L))) return
-        if (!enabled() || !ValueAnimator.areAnimatorsEnabled() || !root.isAttachedToWindow ||
+        if (coverReveal || (!fromCenter && runningRoot?.get() === root && (animator != null || now-lastStart < 300L))) return
+        val allowed = if (fromCenter) centerEnabled() else enabled()
+        if (!allowed || !ValueAnimator.areAnimatorsEnabled() || !root.isAttachedToWindow ||
             root.display?.displayId != 0) return
         finish()
         val grid = UnlockWorkspace(root, HookEnv.findClass(CELL))
@@ -124,6 +139,7 @@ internal object FluidUnlock {
             HookEnv.log("$TAG: no visible home tiles, keeping stock animation")
             return
         }
+        centerReveal = fromCenter
         workspace = grid
         runningRoot = WeakReference(root)
         root.addOnAttachStateChangeListener(detachListener)
@@ -251,7 +267,7 @@ internal object FluidUnlock {
             a.addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationStart(animation: Animator) {
                     if (animator !== a || grid == null) return
-                    if (!root.isShown || !root.hasWindowFocus() || !enabled() ||
+                    if (!root.isShown || !root.hasWindowFocus() || !sessionEnabled() ||
                         runCatching { grid.start(duration) }.isFailure) finish()
                 }
                 override fun onAnimationCancel(animation: Animator) {
@@ -276,7 +292,7 @@ internal object FluidUnlock {
                 }
             })
             a.start()
-            HookEnv.log("$TAG: ${if (coverReveal) "clock cover" else "native unlock"} fly-in, ${duration}ms")
+            HookEnv.log("$TAG: ${if (centerReveal) "center dismissal" else if (coverReveal) "clock cover" else "native unlock"} fly-in, ${duration}ms")
         } catch (t: Throwable) {
             finish()
             HookEnv.log("$TAG: animation failed; restored stock views",t)
@@ -368,6 +384,7 @@ internal object FluidUnlock {
         }
         items.clear()
         coverReveal = false
+        centerReveal = false
         coverTime = 0L
     }
 }

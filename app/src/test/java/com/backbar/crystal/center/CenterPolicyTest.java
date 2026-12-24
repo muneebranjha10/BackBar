@@ -21,6 +21,18 @@ public class CenterPolicyTest {
             assertEquals(mask==31, CenterPolicy.eligible((mask&1)!=0,(mask&2)==0,(mask&4)!=0,(mask&8)!=0,(mask&16)!=0));
         }
     }
+    @Test public void eachDismissalReplaysOnce() {
+        CenterPolicy.Reveal reveal = new CenterPolicy.Reveal();
+        for (int i=0;i<50;i++) {
+            reveal.opened();
+            reveal.opened(); // an interrupted close settled back open
+            assertTrue(reveal.dismiss());
+            assertFalse(reveal.dismiss());
+        }
+    }
+    @Test public void incompletePullDoesNotRevealHome() {
+        assertFalse(new CenterPolicy.Reveal().dismiss());
+    }
     @Test public void motionBounds() {
         assertEquals(420L,CenterPolicy.duration(50,0));
         assertEquals(180L,CenterPolicy.duration(100,9000));

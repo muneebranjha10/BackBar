@@ -298,7 +298,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                         }
                         item(key = "glass_center") {
                             RootedMenuRow("Glass Notification Center",
-                                "Pull down from the top left on unlocked Home. Tap here to customize the clock, tint and motion.",
+                                "Pull from the top left on Home. Swipe up or go back to replay the unlock animation. Tap here to customize.",
                                 R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.GLASS_CENTER), enabled,
                                 { requestGlass(GlassToggle.GLASS_CENTER, it) },
                                 { context.startActivity(Intent(context, com.backbar.crystal.center.CenterSettings::class.java)) })
