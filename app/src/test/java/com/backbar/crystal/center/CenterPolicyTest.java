@@ -33,6 +33,16 @@ public class CenterPolicyTest {
     @Test public void incompletePullDoesNotRevealHome() {
         assertFalse(new CenterPolicy.Reveal().dismiss());
     }
+    @Test public void cornersMeetBothEdgesWithoutJumping() {
+        float last = 0;
+        for(int y=0; y<=2400; y++) {
+            float r=CenterPolicy.corners(y,2400,3);
+            assertTrue(r>=0 && r<=126.001f);
+            assertTrue(Math.abs(last-r)<1.01f);
+            if(y==0 || y==2400) assertEquals(0f,r,0f);
+            last=r;
+        }
+    }
     @Test public void motionBounds() {
         assertEquals(420L,CenterPolicy.duration(50,0));
         assertEquals(180L,CenterPolicy.duration(100,9000));

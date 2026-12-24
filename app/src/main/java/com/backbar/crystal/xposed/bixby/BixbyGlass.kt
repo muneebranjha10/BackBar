@@ -142,7 +142,34 @@ half4 main(float2 p) {
                 CompactAssistantState.supports(method.returnType.declaredFields
                     .filter { it.isEnumConstant }.map { it.name }.toSet())
         }?.singleOrNull()?.apply { isAccessible = true }
-            ?: return HookEnv.log("Bixby version has different compact UI states")
+        // Some versions inherit the window callbacks. Listen on the exact
+        // compact host, without installing hooks on shared framework classes.
+        val lifecycle = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                if (v is ViewGroup) runCatching { request(v,readState) }.onFailure(::report)
+            }
+            override fun onViewDetachedFromWindow(v: View) {
+                if (v is ViewGroup) runCatching { dismiss(v,true) }.onFailure(::report)
+            }
+        }
+        window.declaredConstructors.forEach { ctor ->
+            ctor.intercept { chain ->
+                val value = chain.proceed()
+                runCatching {
+                    (chain.thisObject as? ViewGroup)?.let {
+                        it.removeOnAttachStateChangeListener(lifecycle)
+                        it.addOnAttachStateChangeListener(lifecycle)
+                    }
+                }.onFailure(::report)
+                value
+            }
+        }
+        window.hookAllAfter("onPrepare") { c,_ ->
+            (c.thisObject as? ViewGroup)?.let { request(it,readState) }
+        }
+        window.hookAllBefore("onDismiss") { c ->
+            (c.thisObject as? ViewGroup)?.let { dismiss(it,false) }
+        }
         runCatching { installMeter() }.onFailure { HookEnv.log("Speech light unavailable",it) }
         window.hookAllAfter("onAttachedToWindow") { c,_ ->
             (c.thisObject as? ViewGroup)?.let { request(it,readState) }
@@ -159,16 +186,67 @@ half4 main(float2 p) {
         ModulePrefs.addListener {
             if (!enabled()) {
                 active?.stop()
+                compact?.stop()
             }
         }
         HookEnv.log("Bixby compact glass hooks installed")
     }
 
+    // Unknown compact layouts keep all Samsung controls. Only draw a
+    // non-interactive lens while that exact window owns the foreground.
+    private var compact: LensOnly? = null
+    private class LensOnly(val host: ViewGroup) : Runnable {
+        private val surface = BixbySurface(host.context)
+        private val start = SystemClock.uptimeMillis()
+        private var lease = -1L
+        private val xy = IntArray(2)
+        fun stop() {
+            if (compact !== this) return
+            compact = null
+            host.removeCallbacks(this)
+            surface.failure = null
+            host.overlay.remove(surface)
+            if (lease >= 0) HomeLens.send(host.context,Stage.CLOSED,SystemClock.uptimeMillis(),cancel=true)
+        }
+        override fun run() {
+            if (compact !== this) return
+            runCatching {
+                val ctx = host.context
+                val now = SystemClock.uptimeMillis()
+                if (!enabled() || !host.isAttachedToWindow || !host.isShown ||
+                    host.windowVisibility != View.VISIBLE || host.display?.displayId != 0 ||
+                    !host.isHardwareAccelerated || host.width <= 0 || host.height < host.width ||
+                    ctx.getSystemService(PowerManager::class.java)?.isInteractive != true ||
+                    ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false ||
+                    host.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true ||
+                    !host.hasWindowFocus()) return stop()
+                if (lease < 0L) {
+                    surface.failure = { host.post { stop() } }
+                    host.overlay.add(surface)
+                    surface.show(Stage.LISTENING,now=now)
+                }
+                if (surface.width != host.width || surface.height != host.height) {
+                    surface.measure(View.MeasureSpec.makeMeasureSpec(host.width,View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(host.height,View.MeasureSpec.EXACTLY))
+                    surface.layout(0,0,host.width,host.height)
+                }
+                if (lease < 0L || now-lease >= 900L) {
+                    host.getLocationOnScreen(xy)
+                    HomeLens.send(ctx,Stage.LISTENING,now,xy[1],centerX=xy[0]+host.width/2,
+                        unit=BixbyMotion.unit(host.width,host.height),openedAt=start)
+                    lease = now
+                }
+                host.postDelayed(this,120L)
+            }.onFailure { stop(); report(it) }
+        }
+    }
     private fun dismiss(host: ViewGroup, detached: Boolean) {
+        if (compact?.host === host) compact?.stop()
         if (pending.get() === host) pending.clear()
         if (active?.window === host) active?.stop(animate = !detached, detached = detached)
     }
-    private fun request(window: ViewGroup, readState: Method) {
+    private fun request(window: ViewGroup, readState: Method?) {
+        if (compact?.host === window) return
         if (active?.window === window) {
             if (active?.closing == true) active?.stop() else return
         }
@@ -178,11 +256,16 @@ half4 main(float2 p) {
         val startup = object : Runnable {
             private val start = SystemClock.uptimeMillis()
             private fun later() {
-                if (GlassTiming.retryStartup(SystemClock.uptimeMillis()-start)) {
+                if (GlassTiming.retryStartup(SystemClock.uptimeMillis()-start) && (readState != null || SystemClock.uptimeMillis()-start < 260L)) {
                     window.postOnAnimationDelayed(this,if (SystemClock.uptimeMillis()-start < 160L) 0L else 48L)
                 } else {
                     token.clear()
-                    if (enabled()) HookEnv.log("Compact glass timed out waiting for the Bixby layout")
+                    if (enabled() && active == null) runCatching {
+                        compact?.stop()
+                        val lens = LensOnly(window)
+                        compact = lens
+                        lens.run()
+                    }.onFailure(::report)
                 }
             }
             override fun run() {
@@ -196,15 +279,22 @@ half4 main(float2 p) {
                         window.context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false)
                         return later()
                     val model = window.call("getViewModel") ?: return later()
+                    val reader = readState ?: model.javaClass.declaredMethods.singleOrNull { method ->
+                        method.parameterCount == 0 && !java.lang.reflect.Modifier.isStatic(method.modifiers) &&
+                            method.returnType.isEnum && !method.isSynthetic &&
+                            CompactAssistantState.supports(method.returnType.declaredFields
+                                .filter { it.isEnumConstant }.map { it.name }.toSet())
+                    }?.apply { isAccessible = true } ?: return later()
                     val dim = window.part("flexible_dim_background") as? FrameLayout ?: return later()
                     if (!dim.isShown || dim.width <= 0 || dim.height <= 0) return later()
                     val area = dim.part("flexible_result_area") ?: return later()
                     val content = dim.part("flexible_content_area") as? ViewGroup ?: return later()
                     if (area.parent !== content || content.parent !== dim ||
-                        readState.invoke(model) !is Enum<*>) return later()
+                        reader.invoke(model) !is Enum<*>) return later()
                     token.clear()
+                    compact?.stop()
                     active?.stop()
-                    val session = Session(window,dim,content,area,model,readState)
+                    val session = Session(window,dim,content,area,model,reader)
                     active = session
                     session.run()
                 }.onFailure { token.clear(); report(it) }

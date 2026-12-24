@@ -30,7 +30,7 @@ public class CenterSettings extends Activity {
         setContentView(scroll);
 
         text("Notification Center", 28);
-        text("Swipe down from the left side of the status bar on Home. The right side stays with Android.", 14);
+        text("Pull down from the top left on Home or in an app. On Home the dock and icons animate as you close.", 14);
         preview = new CoverView(this, new CoverView.Host() {
             public void closed() { preview.setVisibility(View.GONE); }
             public void open(CoverView.Note n) { }

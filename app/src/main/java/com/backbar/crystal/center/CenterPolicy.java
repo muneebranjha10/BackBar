@@ -14,6 +14,13 @@ final class CenterPolicy {
         }
     }
 
+    static float corners(float bottom, float height, float unit) {
+        if (!(height > 0 && unit > 0 && bottom > 0 && bottom < height)) return 0;
+        float max = 42 * unit;
+        float t = Math.min(1f, Math.min(height-bottom, bottom)/(max*1.6f));
+        return max*t*t*(3-2*t);
+    }
+
     static boolean open(boolean wasOpen, float fraction, float velocity, boolean cancelled) {
         if (cancelled || !Float.isFinite(fraction) || !Float.isFinite(velocity)) return wasOpen;
         if (wasOpen) return !(velocity < -600 || (velocity < 600 && fraction < .75f));

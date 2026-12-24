@@ -22,6 +22,7 @@ final class CoverView extends View {
 
     interface Host {
         void closed();
+        default void closingHome() {}
         default void dismissed() { closed(); }
         void open(Note n);
         void dismiss(Note n);
@@ -42,6 +43,9 @@ final class CoverView extends View {
     private final RectF clockBox = new RectF();
     private boolean held;
     final List<Note> notes = new ArrayList<>();
+    private final Typeface headline = Typeface.create(Typeface.DEFAULT,590,false);
+    private final Typeface titleFace = Typeface.create(Typeface.DEFAULT,700,false);
+    private boolean opened, exiting;
     private final CenterPolicy.Reveal reveal = new CenterPolicy.Reveal();
     private Host host;
     private final Glass wallGlass = new Glass(), shotGlass = new Glass();
@@ -127,11 +131,17 @@ final class CoverView extends View {
     }
 
     void settle(boolean open, float vy) {
+        if (exiting) return;
         if (anim != null) anim.cancel();
+        if (!open && opened && !exiting) {
+            exiting = true;
+            host.closingHome();
+        }
         float target = open ? getHeight() : 0;
         anim = ValueAnimator.ofFloat(y, target);
         anim.setDuration(CenterPolicy.duration(cfg.speed,vy));
-        anim.setInterpolator(new PathInterpolator(.2f, .9f, .2f, 1f));
+        anim.setInterpolator(open ? new PathInterpolator(.2f,.9f,.2f,1f)
+                : new PathInterpolator(.26f,.12f,.20f,1f));
         anim.addUpdateListener(a -> { y = (float) a.getAnimatedValue(); invalidate(); });
         anim.addListener(new AnimatorListenerAdapter() {
             boolean cancelled;
@@ -142,6 +152,7 @@ final class CoverView extends View {
                     if (reveal.dismiss()) host.dismissed(); else host.closed();
                     return;
                 }
+                opened = true;
                 reveal.opened();
                 if (wallAlpha >= 1) { closing = true; return; }
                 anim = ValueAnimator.ofFloat(wallAlpha, 1);
@@ -189,16 +200,16 @@ final class CoverView extends View {
         c.drawColor(Color.argb((int) (90 * clamp(p * 2)), 0, 0, 0));
         if (y <= 1) return;
 
-        float rad = 52 * u * (closing || p < .995f ? 1 : 0);
+        float rad = CenterPolicy.corners(y,h,u);
         RectF sheet = new RectF(0, -rad - 4, w, y);
-        float power = cfg.refraction * u * .8f;
-        int tint = Color.argb(cfg.tint * 2, 45, 48, 54);
+        float power = cfg.refraction * u * .48f;
+        int tint = Color.argb(Math.round(cfg.tint * 1.55f), 35, 40, 49);
         if (wallAlpha < 1) {
-            if (shot != null) shotGlass.draw(c, sheet, rad, 34 * u, power, .55f, tint, 1);
-            else { paint.setShader(null); paint.setColor(0x4A34373D); c.drawRoundRect(sheet, rad, rad, paint); wallGlass.draw(c,sheet,rad,34*u,power,.55f,tint,.36f); }
+            if (shot != null) shotGlass.draw(c, sheet, rad, 29 * u, power, .76f, tint, 1);
+            else { paint.setShader(null); paint.setColor(0x39232A36); c.drawRoundRect(sheet, rad, rad, paint); wallGlass.draw(c,sheet,rad,29*u,power,.82f,tint,.68f); }
         }
         if (wallAlpha > 0) {
-            wallGlass.draw(c, sheet, rad, 34 * u, power, 0, 0, wallAlpha);
+            wallGlass.draw(c, sheet, rad, 29 * u, power, .14f, 0x12060A12, wallAlpha);
         }
 
         c.save();
@@ -222,7 +233,8 @@ final class CoverView extends View {
         String date = new java.text.SimpleDateFormat("EEE MMM d", Locale.getDefault()).format(now.getTime());
         int base = cfg.color == 6 ? auto : COLORS[Math.max(0, Math.min(cfg.color, COLORS.length - 1))];
         boolean glass = cfg.color == 0;
-        text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        text.setTypeface(headline);
+        text.setLetterSpacing(-.015f);
         text.setTextAlign(Paint.Align.CENTER);
         text.setTextSize(22 * u);
         text.setColor(Color.argb((int) (230 * alpha), 235, 248, 255));
@@ -271,7 +283,8 @@ final class CoverView extends View {
     }
 
     private void label(Canvas c, String s, float x, float yy, float size, boolean bold, float max, Paint.Align align, int color) {
-        text.setTypeface(Typeface.create(bold ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+        text.setTypeface(size >= 22 ? titleFace : bold ? headline : Typeface.DEFAULT);
+        text.setLetterSpacing(size >= 22 ? -.012f : size >= 15 ? -.016f : 0f);
         text.setTextSize(size * u);
         text.setTextAlign(align);
         text.setColor(color);
@@ -308,8 +321,9 @@ final class CoverView extends View {
     }
 
     private void wallOrShot(Canvas c, RectF r, float rad) {
-        Glass g = wallAlpha < .5f && shot != null ? shotGlass : wallGlass;
-        g.draw(c, r, rad, 14 * u, cfg.refraction * u * .3f, .9f, 0x33FFFFFF, 1);
+        if (shot != null && wallAlpha < 1)
+            shotGlass.draw(c,r,rad,14*u,cfg.refraction*u*.26f,.83f,0x38FFFFFF,1);
+        wallGlass.draw(c,r,rad,14*u,cfg.refraction*u*.26f,.83f,0x38FFFFFF,shot==null ? 1 : wallAlpha);
     }
 
     private void drawButtons(Canvas c, int w, float alpha) {
@@ -349,6 +363,7 @@ final class CoverView extends View {
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         if (!isEnabled()) return false;
+        if (exiting) return true;
         float x = e.getX(), py = e.getY();
         int a = e.getActionMasked();
         if (a == MotionEvent.ACTION_DOWN) {

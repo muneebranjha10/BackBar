@@ -14,10 +14,10 @@ final class Glass {
         "  float2 n=normalize(float2(sd(p+float2(1,0))-sd(p-float2(1,0)), sd(p+float2(0,1))-sd(p-float2(0,1)))+.0001);" +
         "  float t=clamp(1.+d/band,0.,1.); float2 s=p-n*t*t*power;" +
         "  float3 c=mix(float3(sharp.eval(s).rgb), float3(soft.eval(s).rgb), frost*(1.-t*.7));" +
-        "  c.r=mix(c.r, sharp.eval(s-n*t*3.).r, t*.5); c.b=mix(c.b, sharp.eval(s+n*t*3.).b, t*.5);" +
+        "  c.r=mix(c.r, sharp.eval(s-n*t*1.4).r, t*.5); c.b=mix(c.b, sharp.eval(s+n*t*1.4).b, t*.5);" +
         "  c=mix(c, tint.rgb, tint.a);" +
         "  float l=pow(abs(dot(n,normalize(float2(-.55,-.83)))),3.);" +
-        "  c+=smoothstep(-2.5,-.5,d)*(.12+.5*l)+t*t*.06;" +
+        "  c+=smoothstep(-2.5,-.5,d)*(.11+.38*l)+t*t*.045;" +
         "  return half4(c,1.); }";
 
     private static RuntimeShader create() {
@@ -49,7 +49,7 @@ final class Glass {
     static Bitmap blur(Bitmap b) {
         Bitmap soft = b.getConfig() == Bitmap.Config.HARDWARE ? b.copy(Bitmap.Config.ARGB_8888, false) : b;
         int w = soft.getWidth(), h = soft.getHeight();
-        for (int d = 2; d <= 16; d *= 2) soft = Bitmap.createScaledBitmap(soft, Math.max(1, w / d), Math.max(1, h / d), true);
+        for (int d = 2; d <= 8; d *= 2) soft = Bitmap.createScaledBitmap(soft, Math.max(1, w / d), Math.max(1, h / d), true);
         return soft;
     }
 

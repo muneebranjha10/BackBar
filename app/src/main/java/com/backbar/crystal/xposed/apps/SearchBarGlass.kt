@@ -387,17 +387,137 @@ half4 main(float2 p) {
 
     private fun isHome(view: View) = view.context.packageName == "com.sec.android.app.launcher"
 
+    private fun editor(v: View): EditText? {
+        if (v is EditText) return v
+        if (v is ViewGroup) for (i in 0 until v.childCount)
+            editor(v.getChildAt(i))?.let { return it }
+        return null
+    }
+
+    // Reserve space on the native row. The close target is a sibling in
+    // the decor so it remains tappable outside the clipped search plate.
+    private class FinderControls(val host: ViewGroup, val input: EditText,
+                                 val root: android.widget.FrameLayout, val lp: ViewGroup.MarginLayoutParams) {
+        private val d = host.resources.displayMetrics.density
+        private val size = (44*d+.5f).toInt()
+        private val gap = (8*d+.5f).toInt()
+        private val oldEnd = lp.marginEnd
+        private val oldWidth = lp.width
+        private val hints = input.hintTextColors
+        private val inks = input.textColors
+        private val icons = input.compoundDrawablesRelative
+        private val pad = input.compoundDrawablePadding
+        private val a = IntArray(2)
+        private val b = IntArray(2)
+        private val fill = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(0xcb434348.toInt(),0xba39393e.toInt(),0xcd49494e.toInt())).apply {
+            cornerRadius = size*.5f
+            setStroke((d*.65f).toInt().coerceAtLeast(1),0x55ffffff)
+        }
+        private val x = object : View(host.context) {
+            private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                strokeWidth = 1.8f*d
+                strokeCap = Paint.Cap.ROUND
+            }
+            override fun onDraw(c: Canvas) {
+                val l = width*.32f
+                val r = width-l
+                c.drawLine(l,l,r,r,pen)
+                c.drawLine(l,r,r,l,pen)
+            }
+        }
+        private val magnifier = object : Drawable() {
+            private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                color = 0xbbececf0.toInt()
+                strokeWidth = 1.45f*d
+                strokeCap = Paint.Cap.ROUND
+            }
+            override fun draw(c: Canvas) {
+                c.drawCircle(7*d,7*d,5.4f*d,pen)
+                c.drawLine(11*d,11*d,15*d,15*d,pen)
+            }
+            override fun setAlpha(alpha: Int) { pen.alpha = alpha }
+            override fun setColorFilter(filter: android.graphics.ColorFilter?) { pen.colorFilter = filter }
+            @Deprecated("legacy") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+        }
+        private var attached = false
+        fun mount() {
+            x.background = fill.constantState?.newDrawable()?.mutate()
+            x.contentDescription = host.context.getString(android.R.string.cancel)
+            x.setOnClickListener {
+                safe {
+                    input.text?.clear()
+                    input.windowInsetsController?.hide(android.view.WindowInsets.Type.ime())
+                    input.clearFocus()
+                    var ctx = host.context
+                    while (ctx is android.content.ContextWrapper && ctx !is Activity) {
+                        val next = ctx.baseContext
+                        if (next === ctx) break
+                        ctx = next
+                    }
+                    @Suppress("DEPRECATION")
+                    (ctx as? Activity)?.onBackPressed()
+                }
+            }
+            x.visibility = View.INVISIBLE
+            root.addView(x,android.widget.FrameLayout.LayoutParams(size,size,android.view.Gravity.TOP or android.view.Gravity.LEFT))
+            attached = true
+            if (oldWidth > 0) lp.width = oldWidth-size-gap else lp.marginEnd = oldEnd+size+gap
+            host.layoutParams = lp
+            input.setHintTextColor(0x99c6c6cc.toInt())
+            input.setTextColor(Color.WHITE)
+            if (icons[0] == null && host.findViewById<View>(host.resources.getIdentifier("search_mag_icon","id",host.context.packageName))?.isShown != true) {
+                magnifier.setBounds(0,0,(17*d).toInt(),(17*d).toInt())
+                input.setCompoundDrawablesRelative(magnifier,icons[1],icons[2],icons[3])
+                input.compoundDrawablePadding = gap
+            }
+        }
+        fun position() {
+            if (!attached) return
+            host.getLocationInWindow(a)
+            root.getLocationInWindow(b)
+            val left = a[0]-b[0]+host.width+gap
+            val top = a[1]-b[1]+(host.height-size)/2
+            x.x = left.toFloat()
+            x.y = top.toFloat()
+            x.alpha = host.alpha
+            x.visibility = if (left+size <= root.width && top >= 0 && input.isShown &&
+                host.hasWindowFocus() && host.alpha > .1f) View.VISIBLE else View.INVISIBLE
+        }
+        fun base(canvas: Canvas,w: Int,h: Int) {
+            val top = ((h-size)/2).coerceAtLeast(0)
+            fill.setBounds(0,top,w,h-top)
+            fill.draw(canvas)
+        }
+        fun release() {
+            if (!attached) return
+            attached = false
+            root.removeView(x)
+            if (lp === host.layoutParams) {
+                if (oldWidth > 0) lp.width = oldWidth else lp.marginEnd = oldEnd
+                host.layoutParams = lp
+            }
+            input.setHintTextColor(hints)
+            input.setTextColor(inks)
+            if (input.compoundDrawablesRelative[0] === magnifier) {
+                input.setCompoundDrawablesRelative(icons[0],icons[1],icons[2],icons[3])
+                input.compoundDrawablePadding = pad
+            }
+        }
+    }
+
     private class Surface(private val target: ViewGroup, val owner: ViewGroup) {
         private val finder = owner.javaClass.name.endsWith(".FinderSearchView") || isFinderPill(owner)
         private val field = if (owner.javaClass.name.endsWith(".FinderSearchView")) {
             val key = owner.resources.getIdentifier("search_src_text","id",owner.context.packageName)
-            if (key == 0) null else owner.findViewById<View>(key) as? EditText
+            (if (key == 0) null else owner.findViewById<View>(key) as? EditText) ?: editor(owner)
         } else null
+        private var controls: FinderControls? = null
         private val originalFace = field?.typeface
         private val appliedFace = field?.let { input ->
-            PinTypography.load(input.context,ios = true)?.let {
-                Typeface.create(it,originalFace?.style ?: Typeface.NORMAL)
-            }
+            Typeface.create(PinTypography.load(input.context,ios = true) ?: originalFace,590,false)
         }
         init {
             if (appliedFace != null) field?.typeface = appliedFace
@@ -464,6 +584,13 @@ half4 main(float2 p) {
         // children. Refract the current native Finder background behind its text.
         private fun attachFinder() {
             if (installed != null) return // yield if Samsung replaces our background
+            val lp = owner.layoutParams as? ViewGroup.MarginLayoutParams
+            val root = owner.rootView as? android.widget.FrameLayout
+            if (field != null && lp != null && root != null && owner.layoutDirection == View.LAYOUT_DIRECTION_LTR &&
+                owner.width > 230*owner.resources.displayMetrics.density) {
+                val chrome = FinderControls(owner,field,root,lp)
+                runCatching { chrome.mount(); controls = chrome }.onFailure { chrome.release() }
+            }
             original = target.background
             val wrapper = object : DrawableWrapper(original ?: android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)) {
                 override fun draw(canvas: Canvas) {
@@ -474,6 +601,11 @@ half4 main(float2 p) {
                     val w = target.width
                     val h = target.height
                     ready = false
+                    controls?.let {
+                        it.base(canvas,w,h)
+                        safe { this@Surface.draw(canvas) }
+                        return
+                    }
                     if (!isResult && original != null && w > 0 && h > 0 && w.toLong()*h <= 700_000) {
                         safe {
                             node.setPosition(0,0,w,h)
@@ -500,6 +632,7 @@ half4 main(float2 p) {
         fun update() {
             if (home) {
                 attachFinder()
+                controls?.position()
                 return
             }
             if (isResult) return // no copying or sampling of search results
@@ -688,6 +821,8 @@ half4 main(float2 p) {
         }
 
         fun release() {
+            controls?.release()
+            controls = null
             if (installed != null && target.background === installed) target.background = original
             installed = null
             original = null

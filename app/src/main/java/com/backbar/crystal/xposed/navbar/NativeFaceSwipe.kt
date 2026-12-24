@@ -126,6 +126,46 @@ internal object NativeFaceSwipe {
     private class Scan(val root: View, val panel: Any, val state: Any, val monitor: Any) :
         View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener, Runnable {
         private val glyph = FaceUnlockVisual(root)
+        private var icon: View? = null
+        private var saved = 1f
+        private var retry = 0L
+        private val pos = IntArray(2)
+        private val base = IntArray(2)
+        private fun restoreIcon() {
+            val v = icon ?: return
+            icon = null
+            if (v.transitionAlpha == 0f) v.transitionAlpha = saved
+        }
+        private fun overlaps(v: View): Boolean {
+            if (!v.isAttachedToWindow || !v.isShown || v.width !in 1..glyph.bounds.width() ||
+                v.height !in 1..glyph.bounds.height()) return false
+            v.getLocationInWindow(pos)
+            return glyph.bounds.contains(pos[0]-base[0]+v.width/2,pos[1]-base[1]+v.height/2)
+        }
+        private fun maskIcon() {
+            root.getLocationInWindow(base)
+            icon?.let {
+                if (overlaps(it)) {
+                    if (it.transitionAlpha != 0f) { saved = it.transitionAlpha; it.transitionAlpha = 0f }
+                    return
+                }
+                restoreIcon()
+            }
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now < retry) return
+            retry = now + 200L
+            for (name in listOf("lock_icon", "lock_icon_view", "keyguard_lock_icon",
+                "lock_icon_image", "keyguard_lock_icon_view", "lock_icon_container")) {
+                val id = root.resources.getIdentifier(name,"id","com.android.systemui")
+                if (id == 0) continue
+                val v = root.findViewById<View>(id) ?: continue
+                if (!overlaps(v)) continue
+                icon = v
+                saved = v.transitionAlpha
+                v.transitionAlpha = 0f
+                return
+            }
+        }
         private val tree = root.viewTreeObserver
         fun attach() {
             root.addOnAttachStateChangeListener(this)
@@ -134,9 +174,11 @@ internal object NativeFaceSwipe {
             main.postDelayed(this, ReferenceFaceMotion.TIMEOUT_MS)
             root.overlay.add(glyph)
             glyph.start()
+            maskIcon()
         }
         override fun onPreDraw(): Boolean {
             if (!Guard.run(TAG, false) { enabled() && showingScan(root, panel, state, monitor) }) run()
+            else runCatching { maskIcon() }.onFailure { run() }
             return true
         }
         override fun onViewAttachedToWindow(v: View) = Unit
@@ -146,6 +188,7 @@ internal object NativeFaceSwipe {
             main.removeCallbacks(this)
             root.removeOnAttachStateChangeListener(this)
             if (tree.isAlive) tree.removeOnPreDrawListener(this)
+            runCatching { restoreIcon() }
             runCatching { root.overlay.remove(glyph) }
             runCatching { glyph.stop() }
         }

@@ -35,7 +35,7 @@ internal object HomeFrame {
             !root.isShown || !root.isAttachedToWindow || root.display?.displayId != 0 ||
             root.width <= 0 || root.height <= root.width ||
             a.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) return null
-        val factor = minOf(1f, 640f / root.height)
+        val factor = minOf(1f, 1080f / root.height)
         val image = Bitmap.createBitmap((factor*root.width).toInt(),(factor*root.height).toInt(),Bitmap.Config.ARGB_8888)
         root.draw(Canvas(image).apply { scale(factor,factor) })
         return image

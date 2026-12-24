@@ -256,14 +256,26 @@ internal object IosNotificationCards {
         if (!v.isAttachedToWindow || !v.isShown || v.display?.displayId != 0 ||
             v.alpha <= 0f || row.alpha <= 0f) return
         val locked = IosNotificationGeometry.locked(row.parent.field("mStatusBarState") as? Int,
-            v.field("mOnKeyguard") == true || row.field("mOnKeyguard") == true)
+            v.field("mOnKeyguard") == true || row.field("mOnKeyguard") == true ||
+                (row.parent.field("mStatusBarState") == null &&
+                    v.context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true))
         if (!locked || !GlassConfig.lockCardGlass || PinKeyMotion.coversClock() ||
             !c.isHardwareAccelerated || !row.isShown || row.isPressed) return
         // During entry the stock drawing callback supplies the current bounds.
         // Clip the same moving material to them instead of popping in at rest.
-        val stock = v.field("mBackground") as? Drawable ?: return
-        if (!stock.isVisible) return
-        val rect = stock.bounds
+        // SemBlurInfo may supply the entire fill on Samsung. Only use the
+        // measured normal layer when its drawable supplies no geometry.
+        val stock = v.field("mBackground") as? Drawable
+        val samsung = !stacked && (v === row.field("mBackgroundNormal") ||
+            (v.id > 0 && runCatching { v.resources.getResourceEntryName(v.id) }.getOrNull() == "backgroundNormal"))
+        if (!samsung && stock?.isVisible != true) return
+        val rect = stock?.bounds?.takeIf { !it.isEmpty && it.bottom <= v.height && it.right <= v.width }
+            ?: if (samsung) {
+                val actual = (v.field("mActualHeight") as? Number)?.toInt()
+                    ?: (row.field("mActualHeight") as? Number)?.toInt() ?: row.height
+                if (actual <= 0 || v.width <= 0) return
+                Rect(0,0,v.width,minOf(v.height,actual))
+            } else return
         val clip = stackClip(v, rect) ?: return
         if (!stacked && locked && v === row.field("mBackgroundNormalEffect")) {
             val main = row.field("mBackgroundNormal") as? View
@@ -274,11 +286,11 @@ internal object IosNotificationCards {
         }
 
 
-        val alpha = if (stacked) drawableAlpha(v, stock)
+        val alpha = if (stacked) drawableAlpha(v, stock ?: return)
         else ((v.field("mDrawableAlpha") as? Number)?.toInt()?.takeIf { it >= 0 }
-            ?: stock.alpha).coerceIn(0, 255)
+            ?: stock?.alpha ?: 0).coerceIn(0, 255).let { if (samsung && it == 0) 255 else it }
         if (stacked) {
-            if (alpha <= 0 || !stock.isVisible || v.field("mIsPinned") == true ||
+            if (alpha <= 0 || stock?.isVisible != true || v.field("mIsPinned") == true ||
                 v.field("mExpandAnimationRunning") == true) return
         } else {
             val transient = v.isPressed || row.isPressed || stock.field("mIsPressed") == true ||
@@ -290,7 +302,7 @@ internal object IosNotificationCards {
         if (lockFrame(v) == null) return
         val d = v.resources.displayMetrics.density
         val normal = IosNotificationGeometry.radius(rect.width().toFloat(), rect.height().toFloat(), d)
-        val radius = if (stacked) StackContinuity.radius(rect.width(), rect.height(),
+        val radius = if (stacked || samsung) StackContinuity.radius(rect.width(), rect.height(),
             v.field("mCornerRadii") as? FloatArray, minOf(40f * d, rect.height() * .5f)) else normal
         if (radius <= 0f) return
         val card = cards[v] ?: GlassNotificationCard().also { cards[v] = it }
@@ -346,7 +358,7 @@ internal object IosNotificationCards {
                     return false
                 if (locked) {
                     glass.transmit(c, card.path, frame, x, y, b.width(), b.height(),
-                        (if (stacked) StackMaterial.TRANSMISSION else .72f - .34f * GlassConfig.lockCardTint) * alpha / 255f,
+                        (if (stacked) StackMaterial.TRANSMISSION else .93f - .36f * GlassConfig.lockCardTint) * alpha / 255f,
                         cardRadii = card.radii)
                     if (glass.lensDrawn) {
                         if (firstLens) {

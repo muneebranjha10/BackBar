@@ -298,7 +298,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                         }
                         item(key = "glass_center") {
                             RootedMenuRow("Glass Notification Center",
-                                "Pull from the top left on Home. Swipe up or go back to replay the unlock animation. Tap here to customize.",
+                                "Pull from the top left on Home or over apps. Swipe up to return. Tap here to customize.",
                                 R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.GLASS_CENTER), enabled,
                                 { requestGlass(GlassToggle.GLASS_CENTER, it) },
                                 { context.startActivity(Intent(context, com.backbar.crystal.center.CenterSettings::class.java)) })
@@ -482,7 +482,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                                 !status.launcherScoped -> "Select One UI Home in LSPosed for live icon refraction. Tap to preview."
                                 else -> "Up to 120 Hz in portrait and landscape. Hold the Side button for Bixby on One UI Home. The glow follows speech on supported versions. Tap for a weather demo."
                             }
-                            RootedMenuRow("Bixby Liquid Glass", note, R.drawable.ic_section_glass, bixbyGlass, enabled,
+                            RootedMenuRow("Siri-style Bixby Liquid Glass", note, R.drawable.ic_section_glass, bixbyGlass, enabled,
                                 { viewModel.onToggle(GlassToggle.BIXBY_GLASS, it) }) {
                                 if (root !is android.view.ViewGroup ||
                                     !com.backbar.crystal.assistant.BixbySurface.preview(root)) {

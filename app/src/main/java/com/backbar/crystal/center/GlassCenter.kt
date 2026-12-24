@@ -22,7 +22,7 @@ import com.backbar.crystal.xposed.systemui.WallpaperSurfaceSource
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
 
-/** Unlocked portrait Home only. SystemUI retains all notification data and actions. */
+/** Unlocked portrait surfaces. Only Home supplies an icon texture. SystemUI retains all notification data and actions. */
 internal object GlassCenter {
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
@@ -82,17 +82,19 @@ internal object GlassCenter {
     }
 
     @Suppress("DEPRECATION")
-    private fun home(ctx: Context) = ctx.getSystemService(ActivityManager::class.java)
-        ?.getRunningTasks(1)?.firstOrNull()?.topActivity?.packageName == HOME
+    private fun foreground(ctx: Context) = ctx.getSystemService(ActivityManager::class.java)
+        ?.getRunningTasks(1)?.firstOrNull()?.topActivity?.packageName
 
     private fun touch(bar: View, e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) {
             if (!enabled() || current != null || bar.width <= 0 || e.x !in 0f..(bar.width*zone/100f) ||
-                !safe(bar) || !home(bar.context) ||
+                !safe(bar) ||
                 bar.context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true)
                 return false
             val l = listener.get() ?: return false
-            val session = Session(bar,l,e.rawY)
+            val origin = foreground(bar.context) ?: return false
+            if (origin == "com.android.systemui") return false
+            val session = Session(bar,l,e.rawY,origin)
             current = session
             session.prepare()
         }
@@ -129,7 +131,7 @@ internal object GlassCenter {
         } finally { input.recycle(); out.recycle() }
     }
 
-    private class Session(val bar: View, val source: NotificationListenerService, val start: Float) : CoverView.Host {
+    private class Session(val bar: View, val source: NotificationListenerService, val start: Float, val origin: String) : CoverView.Host {
         val tracker = VelocityTracker.obtain()
         val ctx = bar.context
         val wm = ctx.getSystemService(WindowManager::class.java)!!
@@ -150,7 +152,7 @@ internal object GlassCenter {
         private val watch = object : Runnable {
             override fun run() {
                 if (current !== this@Session) return
-                if (!valid() || !runCatching { home(ctx) }.getOrDefault(false)) { close(); return }
+                if (!valid() || runCatching { foreground(ctx) }.getOrNull() != origin) { close(); return }
                 main.postDelayed(this,250)
             }
         }
@@ -168,7 +170,7 @@ internal object GlassCenter {
             main.postDelayed(abandoned,15000)
             main.post(watch)
             val background = java.util.concurrent.atomic.AtomicReference(WallpaperSurfaceSource.recentHomeBitmap())
-            if (background.get() == null) WallpaperSurfaceSource.requestHome { if (current === this) background.set(it) }
+            if (origin == HOME && background.get() == null) WallpaperSurfaceSource.requestHome { if (current === this) background.set(it) }
             io.execute {
                 runCatching {
                     val resolver = ctx.contentResolver
@@ -181,7 +183,7 @@ internal object GlassCenter {
                         resolver.openFileDescriptor(PrefsContract.BASE_URI.buildUpon().appendPath("center_font").build(),"r")
                             ?.use { Typeface.Builder(it.fileDescriptor).build() }
                     }.getOrNull()
-                    val shot = runCatching { homeImage(settings.getBinder("home"), background.get() ?: wallpaper) }.getOrNull()
+                    val shot = if (origin != HOME) null else runCatching { homeImage(settings.getBinder("home"), background.get() ?: wallpaper) }.getOrNull()
                     val rows = rows(cfg)
                     main.post {
                         if (!valid()) { close(); return@post }
@@ -311,13 +313,20 @@ internal object GlassCenter {
             if (expand) runCatching { ctx.getSystemService("statusbar").call("expandNotificationsPanel") }
         }
         override fun closed() = close()
-        override fun dismissed() {
-            val replay = valid() && ready && runCatching { home(ctx) }.getOrDefault(false)
-            close()
-            if (replay) runCatching {
+        override fun closingHome() {
+            if (origin != HOME || !valid() || !ready) return
+            val panel = sheet ?: return
+            // Return focus before the last glass frame. Keep consuming touch
+            // until removal so a release cannot tap the underlying Home.
+            runCatching {
+                if (foreground(ctx) != HOME) return
+                val lp = panel.layoutParams as WindowManager.LayoutParams
+                lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                wm.updateViewLayout(panel,lp)
                 com.backbar.crystal.xposed.bixby.HomeLens.centerDismissed(ctx)
             }.onFailure { HookEnv.log("Home reveal unavailable",it) }
         }
+        override fun dismissed() = close()
         override fun open(n: CoverView.Note) {
             if (!valid()) return close()
             val pending = n.open as? PendingIntent ?: return fallback()
