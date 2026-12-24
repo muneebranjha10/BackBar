@@ -61,7 +61,10 @@ uniform float onset;
 float4 panel(float d, float y, float x) {
     float folded = .14+.26*smoothstep(.48,1.,y);
     float3 ink = float3(.019,.019,.027)*(1.-.8*card)+float3(.05,.04,.09)*folded;
-    float transmit = mix(smoothstep(-.32,.82,y), smoothstep(-.23,1.,y),card);
+    // The shallow processing capsule needs a dark centre for its status text.
+    // Blend in the deeper search lens as the field grows vertically.
+    float fieldDepth = smoothstep(.082,.124,size.y/max(unit,.001)*.001);
+    float transmit = mix(smoothstep(mix(-.04,-.32,fieldDepth),.82,y), smoothstep(-.23,1.,y),card);
     // A translucent neutral bed behind the text, clearing towards the foot.
     float a = .998 - (.86+.01*card)*transmit;
     // Keep the text legible while transmitting the launcher through the shoulders.
