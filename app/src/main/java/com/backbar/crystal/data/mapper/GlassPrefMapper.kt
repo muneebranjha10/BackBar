@@ -37,6 +37,7 @@ object GlassPrefMapper {
         GlassToggle.IOS_NAV_BAR -> PrefKeys.IOS_NAV_BAR
         GlassToggle.FLUID_UNLOCK -> PrefKeys.FLUID_UNLOCK
         GlassToggle.FACE_UNLOCK_MOTION -> PrefKeys.FACE_UNLOCK_MOTION
+        GlassToggle.GLASS_CENTER -> PrefKeys.GLASS_CENTER
         GlassToggle.HOME_COVER_GLASS -> PrefKeys.HOME_COVER_GLASS
         GlassToggle.IOS_NOTIFICATION_CENTER -> PrefKeys.IOS_NOTIFICATION_CENTER
         GlassToggle.SETTINGS_PHOTO -> PrefKeys.SETTINGS_PHOTO
@@ -69,7 +70,7 @@ object GlassPrefMapper {
         GlassToggle.BIXBY_GLASS -> false
         GlassToggle.ASSISTANT_LIGHT -> false
         GlassToggle.PHONE_TABS, GlassToggle.CLOCK_TABS, GlassToggle.PIN_KEY_MOTION -> false
-        GlassToggle.CRYSTAL_PIN_SURFACES, GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, GlassToggle.IOS_LOCKSCREEN_GESTURES, GlassToggle.IOS_NAV_BAR, GlassToggle.FLUID_UNLOCK, GlassToggle.FACE_UNLOCK_MOTION, GlassToggle.HOME_COVER_GLASS, GlassToggle.IOS_NOTIFICATION_CENTER, GlassToggle.STACK_NOTIFICATIONS -> false
+        GlassToggle.CRYSTAL_PIN_SURFACES, GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, GlassToggle.IOS_LOCKSCREEN_GESTURES, GlassToggle.IOS_NAV_BAR, GlassToggle.FLUID_UNLOCK, GlassToggle.FACE_UNLOCK_MOTION, GlassToggle.GLASS_CENTER, GlassToggle.HOME_COVER_GLASS, GlassToggle.IOS_NOTIFICATION_CENTER, GlassToggle.STACK_NOTIFICATIONS -> false
         GlassToggle.SEARCH_BARS, GlassToggle.SWITCH_COLOR_GREEN, GlassToggle.SWITCHES, GlassToggle.LAUNCHER_POPUP, GlassToggle.NOTIFICATIONS,
         GlassToggle.SHADE_BACKGROUND, GlassToggle.INSTALLER_DIALOGS -> false
         GlassToggle.LOCKSCREEN_NOTIFICATIONS, GlassToggle.LOCKSCREEN_SHORTCUTS, GlassToggle.LOCKSCREEN_CLOCK, GlassToggle.FINGERPRINT, GlassToggle.BOUNCER -> PrefKeys.DEFAULT_LOCKSCREEN

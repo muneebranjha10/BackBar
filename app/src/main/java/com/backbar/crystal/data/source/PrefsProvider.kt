@@ -17,9 +17,32 @@ class PrefsProvider : ContentProvider() {
     @Volatile private var coverReceiver: android.os.IBinder? = null
     @Volatile private var coverWallpaper: Bundle? = null
 
+    @Volatile private var homeFrame: android.os.IBinder? = null
+
+    private fun centerAllowed(expected: String): Boolean {
+        val ctx = context ?: return false
+        val uid = Binder.getCallingUid()
+        if (UserHandle.getUserHandleForUid(uid) != Process.myUserHandle() ||
+            callingPackage != expected || ctx.packageManager.getPackagesForUid(uid)?.contains(expected) != true)
+            return false
+        val prefs = PrefsStorage.of(ctx)
+        return PrefsStorage.isUnlocked(ctx) && prefs.getBoolean(PrefKeys.ENABLED,false) &&
+            prefs.getBoolean(PrefKeys.GLASS_CENTER,false)
+    }
+
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (method == "register_home_frame") {
+            if (centerAllowed("com.sec.android.app.launcher")) homeFrame = extras?.getBinder("home")
+            return null
+        }
+        if (method == "center_style") {
+            if (!centerAllowed("com.android.systemui")) return null
+            return com.backbar.crystal.center.Store.get(context ?: return null).apply {
+                putBinder("home",homeFrame?.takeIf { it.isBinderAlive })
+            }
+        }
         // The remaining calls are exclusively for the Home slide. Keep
         // regular preferences available to System UI and the other hosts.
         if (!BuildConfig.HOME_SLIDE_AVAILABLE && method != PrefsContract.METHOD_READ) return null
@@ -161,6 +184,10 @@ class PrefsProvider : ContentProvider() {
             }
     }
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        if (uri == PrefsContract.BASE_URI.buildUpon().appendPath("center_font").build() && mode == "r") {
+            if (!centerAllowed("com.android.systemui")) throw FileNotFoundException()
+            return ParcelFileDescriptor.open(com.backbar.crystal.center.Store.fontFile(context ?: throw FileNotFoundException()),ParcelFileDescriptor.MODE_READ_ONLY)
+        }
         if (uri == PrefsContract.SETTINGS_PHOTO_URI && mode == "r") {
             val ctx = context ?: throw FileNotFoundException()
             val uid = Binder.getCallingUid()
@@ -189,7 +216,7 @@ class PrefsProvider : ContentProvider() {
         val prefs = PrefsStorage.of(ctx)
         if (!PrefsStorage.isUnlocked(ctx) || !prefs.getBoolean(PrefKeys.ENABLED,false) ||
             !(prefs.getBoolean(PrefKeys.PIN_KEY_MOTION,false) || prefs.getBoolean(PrefKeys.IOS_NAV_BAR,false) ||
-                prefs.getBoolean(PrefKeys.CRYSTAL_LOCKSCREEN_CARDS,false)))
+                prefs.getBoolean(PrefKeys.CRYSTAL_LOCKSCREEN_CARDS,false) || prefs.getBoolean(PrefKeys.GLASS_CENTER,false)))
             throw FileNotFoundException()
         return ParcelFileDescriptor.open(PinWallpaperAsset.file(ctx),ParcelFileDescriptor.MODE_READ_ONLY)
     }

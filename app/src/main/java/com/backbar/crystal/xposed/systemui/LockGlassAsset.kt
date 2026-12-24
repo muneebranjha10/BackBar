@@ -40,7 +40,10 @@ internal object LockGlassAsset {
     private var retryAfter = 0L
     private var retryIndex = 0
     private val retry = Runnable {
-        if (allowed() && !loading && image == null && !remoteReady()) refreshMaterials()
+        if (allowed() && !loading && image == null && !remoteReady()) {
+            retryAfter = 0L
+            refreshMaterials()
+        }
     }
     private fun remoteReady() = provider != null && SamsungLockWallpaper.latest(owner) != null
     private var listening = false
@@ -105,7 +108,8 @@ internal object LockGlassAsset {
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val sleeping = intent.action == Intent.ACTION_SCREEN_OFF
-            if (intent.action == Intent.ACTION_SCREEN_ON) {
+            if (intent.action == Intent.ACTION_SCREEN_ON || intent.action == Intent.ACTION_USER_UNLOCKED) {
+                retryIndex = 0
                 retryAfter = 0L
                 refreshMaterials()
                 return
@@ -128,6 +132,7 @@ internal object LockGlassAsset {
             val actions = IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_UNLOCKED)
                 addAction(Intent.ACTION_WALLPAPER_CHANGED)
                 addAction("android.intent.action.USER_SWITCHED")
             }
@@ -208,12 +213,12 @@ internal object LockGlassAsset {
     private fun load(app: Context, user: Int, request: Long) {
         if (request != epoch) return
         retryAfter = SystemClock.uptimeMillis() + 30_000L
-        if (!allowed() || app.call("getUserId") != user || !sameUser(user)) {
+        if (!allowed() || (app.call("getUserId") ?: android.os.Process.myUserHandle().call("getIdentifier")) != user || !sameUser(user)) {
             loading = false
             return
         }
         watch(app)
-        if (!listening) { loading = false; return }
+        // Loading is safe even if an OEM refused an observer.
         worker.execute {
             val picked = runCatching {
                 if (!sameUser(user)) return@runCatching null
@@ -248,9 +253,8 @@ internal object LockGlassAsset {
                 primary = tint
                 if (result == null) {
                     if (tintChanged) refreshMaterials()
-                    // A missing static selection is setup state. Wait for the
-                    // provider observer instead of repeatedly polling the file.
-                    if (service == null && !WallpaperSurfaceSource.animatedLock()) return@post
+                    // Provider startup and the first draw can race on wake.
+                    // Retry only within the bounded backoff window.
                     // While an animated surface is active, avoid decoding
                     // the wallpaper file again on every startup retry.
                     if (service != null && SamsungLockWallpaper.latest(user) != null) return@post

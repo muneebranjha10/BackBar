@@ -1,0 +1,20 @@
+package com.backbar.crystal.center;
+
+/** Stable endpoints shared by the initial drag and the open sheet. */
+final class CenterPolicy {
+    static boolean open(boolean wasOpen, float fraction, float velocity, boolean cancelled) {
+        if (cancelled || !Float.isFinite(fraction) || !Float.isFinite(velocity)) return wasOpen;
+        if (wasOpen) return !(velocity < -600 || (velocity < 600 && fraction < .75f));
+        return velocity > 600 || (velocity > -600 && fraction > .30f);
+    }
+
+    static long duration(int speed, float velocity) {
+        float base = 620 - Math.max(0,Math.min(100,speed)) * 4;
+        float v = Float.isFinite(velocity) ? Math.abs(velocity) : 0;
+        return (long)Math.max(180, base - Math.min(160, v / 40));
+    }
+
+    static boolean eligible(boolean enabled, boolean locked, boolean portrait, boolean primary, boolean sameUser) {
+        return enabled && !locked && portrait && primary && sameUser;
+    }
+}

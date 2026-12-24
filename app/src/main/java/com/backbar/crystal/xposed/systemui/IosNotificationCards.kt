@@ -165,7 +165,7 @@ internal object IosNotificationCards {
         (v.field("mBackground") as? Drawable)?.bounds?.let { stackClip(v, it) }
 
     private fun stackClip(v: View, bounds: Rect): StackMaterial.Clip? {
-        val height = (v.field("mActualHeight") as? Number)?.toInt() ?: -1
+        val height = (v.field("mActualHeight") as? Number)?.toInt()?.takeIf { it > 0 } ?: -1
         val top = (v.field("mClipTopAmount") as? Number)?.toInt() ?: 0
         val bottom = (v.field("mClipBottomAmount") as? Number)?.toInt() ?: 0
         return StackMaterial.clip(bounds.left, bounds.top, bounds.right, bounds.bottom, v.width,
@@ -263,7 +263,7 @@ internal object IosNotificationCards {
         val stock = v.field("mBackground") as? Drawable ?: return
         if (!stock.isVisible) return
         val rect = stock.bounds
-        val clip = if (stacked) stackClip(v, rect) ?: return else null
+        val clip = stackClip(v, rect) ?: return
         if (!stacked && locked && v === row.field("mBackgroundNormalEffect")) {
             val main = row.field("mBackgroundNormal") as? View
             if (main != null && main !== v && main.isShown && main.alpha >= .99f &&
@@ -271,9 +271,7 @@ internal object IosNotificationCards {
                 (main.field("mDrawableAlpha") as? Number)?.toInt() != 0 &&
                 (main.field("mBackground") as? Drawable)?.bounds?.isEmpty == false) return
         }
-        if (!stacked && !IosNotificationGeometry.visibleBounds(rect.left, rect.top, rect.right, rect.bottom,
-                v.width, v.height, (v.field("mClipTopAmount") as? Number)?.toInt() ?: 0,
-                (v.field("mClipBottomAmount") as? Number)?.toInt() ?: 0)) return
+
 
         val alpha = if (stacked) drawableAlpha(v, stock)
         else ((v.field("mDrawableAlpha") as? Number)?.toInt()?.takeIf { it >= 0 }
@@ -301,7 +299,7 @@ internal object IosNotificationCards {
         try {
             // Reuse the OEM's visible portion rather than dropping the
             // whole material when a card is clipped by even one pixel.
-            if (clip != null && !c.clipRect(rect.left, clip.top, rect.right, clip.bottom)) return
+            if (!c.clipRect(rect.left, clip.top, rect.right, clip.bottom)) return
             c.translate(card.bounds.left, card.bounds.top)
             if (stacked) {
                 c.clipPath(card.path)
@@ -420,7 +418,7 @@ internal object IosNotificationCards {
         if (root.width <= 0 || root.height <= root.width || DozeTracker.isDozing ||
             !GlassConfig.enabled || !root.isAttachedToWindow || !root.isShown ||
             root.display?.displayId != 0 || root.display?.state != android.view.Display.STATE_ON) return null
-        val user = v.context.call("getUserId") as? Int ?: return null
+        val user = v.context.call("getUserId") as? Int ?: android.os.Process.myUserHandle().call("getIdentifier") as? Int ?: return null
         if (user < 0) return null
         val time = v.drawingTime
         if (time > 0 && lockFrameTime == time && cachedUser == user && cachedRoot.get() === root)

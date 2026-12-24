@@ -123,6 +123,7 @@ class ModuleMain : XposedModule() {
                 if (!LauncherPopupGlass.claim()) return
                 HookEnv.init(this, param.classLoader)
                 ModulePrefs.init(this, param.applicationInfo?.deviceProtectedDataDir)
+                runCatching { com.backbar.crystal.center.HomeFrame.install() }.onFailure { HookEnv.log("Home glass unavailable", it) }
                 runCatching { HomeLens.install() }
                     .onFailure { HookEnv.log("Home lens unavailable", it) }
                 if (BuildConfig.HOME_SLIDE_AVAILABLE) {

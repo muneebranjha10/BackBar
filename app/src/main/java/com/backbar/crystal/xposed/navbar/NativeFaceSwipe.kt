@@ -1,6 +1,8 @@
 package com.backbar.crystal.xposed.navbar
 
 import android.animation.ValueAnimator
+import com.backbar.crystal.xposed.hook.call
+import java.lang.ref.WeakReference
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -24,12 +26,44 @@ internal object NativeFaceSwipe {
     private val main = Handler(Looper.getMainLooper())
     private var active: Scan? = null
 
+    private var panelRef = WeakReference<Any>(null)
+    private var monitorRef = WeakReference<Any>(null)
+    private val checkScan = Runnable {
+        Guard.run(TAG, Unit) {
+            if (!enabled()) stop()
+            else panelRef.get()?.let { onSwipe(it) }
+        }
+    }
+
+    private fun schedule() {
+        main.removeCallbacks(checkScan)
+        main.post(checkScan)
+        // Face detection may start before the shade gains focus.
+        main.postDelayed(checkScan, 120L)
+        main.postDelayed(checkScan, 420L)
+    }
+
     fun install(): Int {
-        DozeTracker.addListener { if (DozeTracker.isDozing) main.post { stop() } }
-        ModulePrefs.addListener { if (!enabled()) main.post { stop() } }
+        var count = 0
+        val controller = HookEnv.findClass("com.android.systemui.shade.NotificationPanelViewController")
+        for (name in listOf("onViewAttached", "onFinishInflate", "onBarStateChanged", "setDozing", "setBouncerShowing")) {
+            count += controller.hookAllAfter(name) { chain, _ ->
+                val panel = chain.thisObject ?: return@hookAllAfter
+                main.post { panelRef = WeakReference(panel); schedule() }
+            }
+        }
+        val monitor = HookEnv.findClass("com.android.keyguard.KeyguardUpdateMonitor")
+        for (name in listOf("setFaceRunningState", "onFaceRunningStateChanged", "handleStartedWakingUp", "updateFaceListeningState")) {
+            count += monitor.hookAllAfter(name) { chain, _ ->
+                val owner = chain.thisObject ?: return@hookAllAfter
+                main.post { monitorRef = WeakReference(owner); schedule() }
+            }
+        }
+        DozeTracker.addListener { if (DozeTracker.isDozing) main.post { stop() } else schedule() }
+        ModulePrefs.addListener { schedule() }
         // One UI always executes the original method first, even if a
         // drawable fails, another swipe arrives or the window detaches.
-        return HookEnv.findClass(CALLBACK).hookAllAfter("onUnlockExecuted") { chain, _ ->
+        return count + HookEnv.findClass(CALLBACK).hookAllAfter("onUnlockExecuted") { chain, _ ->
             if (Looper.myLooper() != Looper.getMainLooper()) return@hookAllAfter
             val panel = chain.thisObject.field("this\$0") ?: return@hookAllAfter
             Guard.run(TAG, Unit) { LockscreenHomeIndicator.onNativeTransition(panel) }
@@ -42,11 +76,11 @@ internal object NativeFaceSwipe {
 
     fun onSwipe(panel: Any) = Guard.run(TAG, Unit) {
         if (!enabled() || active?.panel === panel) return@run
-        val view = panel.field("mView") as? View ?: return@run
+        val view = (panel.field("mView") ?: panel.field("mPanelView")) as? View ?: return@run
         var root = view
         while (root.javaClass.name != ROOT) root = root.parent as? View ?: return@run
-        val state = panel.field("mKeyguardStateController") ?: return@run
-        val monitor = panel.field("mUpdateMonitor") ?: return@run
+        val state = panel.field("mKeyguardStateController") ?: panel.field("keyguardStateController") ?: return@run
+        val monitor = panel.field("mUpdateMonitor") ?: panel.field("mKeyguardUpdateMonitor") ?: monitorRef.get() ?: return@run
         if (!showingScan(root, panel, state, monitor)) return@run
         stop()
         val scan = Scan(root, panel, state, monitor)
@@ -61,15 +95,17 @@ internal object NativeFaceSwipe {
 
     private fun showingScan(root: View, panel: Any, state: Any, monitor: Any): Boolean =
         root.isAttachedToWindow && root.isShown && root.windowVisibility == View.VISIBLE &&
-            root.hasWindowFocus() && root.display?.displayId == 0 &&
+            root.display?.displayId == 0 &&
             root.width > 0 && root.height > 0 && !PinKeyMotion.showingPanel() &&
-            panel.field("mBarState") == 1 && panel.field("mDozing") == false &&
-            panel.field("mBouncerShowing") == false && state.field("mShowing") == true &&
-            state.field("mOccluded") == false && state.field("mKeyguardGoingAway") == false &&
-            state.field("mKeyguardFadingAway") == false && state.field("mPrimaryBouncerShowing") == false &&
-            state.field("mCanDismissLockScreen") == false &&
+            panel.field("mBarState") == 1 && panel.field("mDozing") != true &&
+            root.field("mBouncerShowing") != true && panel.field("mBouncerShowing") != true &&
+            (state.field("mShowing") ?: state.call("isShowing")) == true &&
+            (state.field("mOccluded") ?: state.call("isOccluded")) == false && state.field("mKeyguardGoingAway") != true &&
+            state.field("mKeyguardFadingAway") != true &&
+            (state.field("mPrimaryBouncerShowing") ?: state.call("isPrimaryBouncerShowing")) != true &&
+            (state.field("mCanDismissLockScreen") ?: state.call("canDismissLockScreen")) != true &&
             monitor.field("mPrimaryBouncerIsOrWillBeShowing") != true &&
-            monitor.field("mFaceRunningState") == 1
+            (monitor.field("mFaceRunningState") == 1 || monitor.call("isFaceDetectionRunning") == true)
 
     fun stop() {
         val scan = active ?: return

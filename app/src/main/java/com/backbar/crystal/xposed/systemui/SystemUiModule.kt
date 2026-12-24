@@ -39,6 +39,7 @@ object SystemUiModule {
         "LiquidBanners" to LiquidBanners::install,
         "IosNotificationCards" to IosNotificationCards::install,
         "LockscreenHomeIndicator" to LockscreenHomeIndicator::install,
+        "GlassCenter" to com.backbar.crystal.center.GlassCenter::install,
         "NativeFaceSwipe" to NativeFaceSwipe::install,
         "LockscreenGestureRouter" to LockscreenGestureRouter::install,
         "NativeCrystalSwitch" to { NativeCrystalSwitch.install(quickPanelDetails = true) { GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false) } },

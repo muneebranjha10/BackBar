@@ -71,6 +71,7 @@ object PrefKeys {
     const val DEFAULT_FLUID_UNLOCK_DURATION = 650f
     const val FLUID_UNLOCK = "fluid_unlock"
     const val FACE_UNLOCK_MOTION = "face_unlock_motion"
+    const val GLASS_CENTER = "glass_center_v1"
     const val HOME_COVER_GLASS = "home_cover_glass"
     const val SETTINGS_PHOTO = "settings_photo"
     const val BIXBY_GLASS = "bixby_glass"

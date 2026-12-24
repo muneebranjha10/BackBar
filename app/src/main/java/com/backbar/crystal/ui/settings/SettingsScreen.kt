@@ -126,8 +126,8 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         title = { Text("Lock screen wallpaper") },
         text = { Text("Static glass requires your lock screen photo. Choose the same image and crop. LiquidBar keeps a private copy and leaves your phone wallpaper unchanged.") },
         confirmButton = { TextButton(onClick = { pickPhoto() }) { Text("Choose photo") } },
-        dismissButton = { TextButton(onClick = { chooseSource = false; enablePending() }) {
-            Text("Use live wallpaper")
+        dismissButton = { TextButton(onClick = { chooseSource = false; if (pendingGlass == GlassToggle.GLASS_CENTER.name) pendingGlass = null else enablePending() }) {
+            Text(if (pendingGlass == GlassToggle.GLASS_CENTER.name) "Cancel" else "Use live wallpaper")
         } }
     )
     LifecycleResumeEffect(viewModel) {
@@ -296,8 +296,15 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                                 }
                             }
                         }
+                        item(key = "glass_center") {
+                            RootedMenuRow("Glass Notification Center",
+                                "Pull down from the top left on unlocked Home. Tap here to customize the clock, tint and motion.",
+                                R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.GLASS_CENTER), enabled,
+                                { requestGlass(GlassToggle.GLASS_CENTER, it) },
+                                { context.startActivity(Intent(context, com.backbar.crystal.center.CenterSettings::class.java)) })
+                        }
                         item(key = "face_unlock_motion") {
-                            RootedMenuRow("Face ID-style swipe animation", "Shows a glyph during a native face scan. PIN opens without an added wait.",
+                            RootedMenuRow("Face ID-style animation", "Shows the scan animation on the lock screen clock page while Samsung Face recognition is active.",
                                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FACE_UNLOCK_MOTION), enabled,
                                 { viewModel.onToggle(GlassToggle.FACE_UNLOCK_MOTION, it) })
                         }
@@ -347,7 +354,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                         val cardsOn = state.settings.isOn(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS)
                         item(key = "lock_card_glass") {
                             RootedMenuRow("Liquid Glass notifications",
-                                "Adds glass to lock screen notifications. Keeps Samsung’s layout and privacy settings.",
+                                if (cardsOn && !hasPinWallpaper) "Add a lock screen photo below or use a supported live wallpaper." else "Refracts your wallpaper behind Samsung’s notification cards.",
                                 R.drawable.ic_section_notifications, cardsOn, enabled,
                                 { requestGlass(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, it) })
                         }

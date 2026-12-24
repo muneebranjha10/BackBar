@@ -60,6 +60,8 @@
             android:label="Liquid Glass"
             android:theme="@style/Theme.GlassLayer" />
 
+        <activity android:name=".center.CenterSettings" android:exported="true" android:permission="android.permission.STATUS_BAR_SERVICE"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
         <service
             android:name=".ui.tile.GlassTileService"
             android:exported="true"
