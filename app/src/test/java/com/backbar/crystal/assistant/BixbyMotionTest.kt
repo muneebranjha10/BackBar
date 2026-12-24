@@ -9,6 +9,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BixbyMotionTest {
+    @Test fun dbFallbackRespectsVendorAndSilence() {
+        val light = SpeechLight()
+        light.offerDb(-2f,0)
+        light.offerDb(Float.NaN,1)
+        assertEquals(0f,light.amplitude(5),0f)
+        light.offerDb(11f,10)
+        assertTrue(light.amplitude(42) > .6f)
+        assertTrue(light.onset() > .9f)
+        light.offer(0f,50)
+        light.offerDb(12f,51)
+        assertTrue(light.amplitude(150) < .3f)
+        light.offerDb(11f,310)
+        assertTrue(light.amplitude(340) > .9f)
+        assertEquals(0f,light.amplitude(1500),0f)
+    }
+
+    @Test fun capsuleStaysNearCutoutAndUnfoldsDownwards() {
+        val motion = BixbyMotion()
+        motion.show(Stage.LISTENING,0)
+        var last = motion.sample(0)
+        for (now in 8L..320L step 8) {
+            val f = motion.sample(now)
+            assertTrue(f.w >= last.w && f.h >= last.h && f.top <= last.top)
+            assertTrue(f.top+f.h >= last.top+last.h)
+            last = f
+        }
+        assertEquals(.418f,last.w,.005f)
+        assertEquals(.312f,last.h,.013f)
+        motion.show(Stage.THINKING,330)
+        assertEquals(0f,motion.sample(370).dots,0f)
+        assertTrue(motion.sample(480).w > .54f)
+    }
     @Test fun noSpeechMeansNoRainbowEvenAfterLongSilence() {
         val light = SpeechLight()
         for (now in 0L..9000L step 8) assertEquals(0f,light.amplitude(now),0f)
@@ -115,14 +147,14 @@ class BixbyMotionTest {
     @Test fun geometryAndCancel() {
         val m = BixbyMotion()
         m.show(Stage.LISTENING,0)
-        assertEquals(.032f,m.sample(0).w,0f)
-        assertTrue(m.sample(216).w > 1.8f*m.sample(216).h)
+        assertEquals(.356f,m.sample(0).w,0f)
+        assertTrue(m.sample(216).h in .26f.. .29f)
         val before = m.sample(300)
         m.show(Stage.LISTENING,300)
         assertEquals(before,m.sample(300))
-        assertTrue(m.sample(490).h > .344f)
-        assertTrue(m.moving(1151))
-        assertFalse(m.moving(1152))
+        assertTrue(m.sample(490).h in .305f.. .318f)
+        assertTrue(m.moving(719))
+        assertFalse(m.moving(720))
         assertEquals(.418f,m.sample(1152).w,.003f)
         assertEquals(.312f,m.sample(1152).h,.004f)
         assertEquals(1f,m.sample(1152).wave,0f)

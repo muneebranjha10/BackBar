@@ -4,7 +4,7 @@ import kotlin.math.*
 
 /**
  * One compact session only. The callback and renderer can run on different
- * threads. Retain one scalar and a timestamp, never a buffer of speech.
+ * threads. Keep level statistics only. No audio buffers.
  */
 internal class SpeechLight {
     private var last = -1L
@@ -14,24 +14,43 @@ internal class SpeechLight {
     private var target = 0f
     private var value = 0f
 
+    private var vendorAt = -1L
+    private var accent = 0f
+
+    // Android's recognizer reports dB, unlike Samsung's linear UI callback.
+    // Never mix the two gain scales. Prefer Samsung when both are firing.
+    @Synchronized fun offerDb(db: Float, now: Long) {
+        if (!db.isFinite() || now < last || (vendorAt >= 0 && now-vendorAt < 250)) return
+        last = now
+        target = ((db-1.5f)/9f).coerceIn(0f,1f)
+    }
+
     @Synchronized fun offer(rms: Float, now: Long) {
         if (!rms.isFinite() || rms < 0f || now < last) return
         val dt = if (last < 0) 0f else (now-last).coerceAtMost(500).toFloat()
         last = now
-        // Both controller paths deliver RMS, but headset gain varies.
+        if (vendorAt < 0 || now-vendorAt > 900L) {
+            floor = 0f
+            peak = 0f
+        }
+        vendorAt = now
         val sample = rms.coerceAtMost(65535f)
         peak = max(sample,peak*exp(-dt/1900f))
         floor = min(sample,floor+(sample-floor)*(1f-exp(-dt/1600f)))
-        val span = max(if (peak <= 1f) .32f else 6f,peak-floor)
+        val span = max(peak.coerceIn(.32f,6f),peak-floor)
         val level = ((sample-floor)/span-.075f).coerceIn(0f,.925f)/.925f
         target = sqrt(level)
     }
+
+    @Synchronized fun onset() = accent
 
     @Synchronized fun amplitude(now: Long): Float {
         val dt = if (frame < 0) 8f else (now-frame).coerceIn(0,1000).toFloat()
         frame = max(frame,now)
         val drive = if (last < 0L || now-last > 110L) 0f else target
         val tau = if (drive > value) 31f else 115f
+        // Preserve the onset of a consonant between two display frames.
+        accent = max(accent*exp(-dt/76f), (drive-value).coerceAtLeast(0f))
         value += (drive-value)*(1f-exp(-dt/tau))
         return if (value < .002f) 0f else value
     }
@@ -87,7 +106,7 @@ internal class BixbyMotion {
         gather = if (stage.isOrb && from.wave > .999f && from.h > .29f) 0L else 160L
         duration = if (!animate) 0L else when (next) {
             Stage.THINKING -> 360L
-            Stage.LISTENING -> if (opening) 1152L else 300L
+            Stage.LISTENING -> if (opening) 720L else 300L
             Stage.ANSWER -> if (stage == next) 145L else 300L
             Stage.CLOSED -> gather + RELEASE
         }
@@ -95,7 +114,7 @@ internal class BixbyMotion {
         to = target
     }
     fun moving(now: Long) = now-start < duration
-    fun time(now: Long) = if (enabled) (now-born).coerceAtLeast(0L)/1600f else .85f
+    fun time(now: Long) = if (enabled) (now-born).coerceAtLeast(0L)/1000f else .85f
     fun closing(now: Long) = if (stage == Stage.CLOSED && enabled)
         ((now-start-gather)/1400f).coerceAtLeast(-1f) else -1f
     private fun smooth(a: Float,b: Float,x: Float): Float {
@@ -106,16 +125,22 @@ internal class BixbyMotion {
 
     // Seconds and 1000-unit coordinates from the real-time shot of the concept.
     private fun orb(t: Float,c: Float): Bubble {
-        val a = smooth(-.02f,.246f,t)
-        val b = smooth(.045f,.309f,t)
-        val tail = max(0f,t-.306f)
-        val squash = bell((t-.181f)*16f)
-        val lift = cos(32f*tail)*exp(-11.8f*tail)*b
+        // A black capsule extends downwards while its top stays near the cutout.
+        // Match the first 330 ms separately from the slower dismissal.
+        if (c < 0f && t < .72f) {
+            val grow = 1f - (1f + 15f*t)*exp(-15f*t)
+            val settle = smooth(.35f,.72f,t)
+            val depth = grow + (1f-grow)*settle
+            val breath = sin(5.1f*t)*smooth(.3f,.72f,t)
+            val w = .356f+.062f*depth+.0027f*breath
+            val h = .089f+.223f*depth-.0037f*breath
+            return Bubble(w,h,h*.5f,1f,0f,smooth(0f,.038f,t),.032f-.023f*depth)
+        }
         val kick = bell((c-.080f)*15f)
         val neck = bell((c-.258f)*17f)
-        val x = (a*(1f-.055f*lift)+.024f*squash)*(1f-smooth(.102f,.38f,c))*
+        val x = (1f-smooth(.102f,.38f,c))*
             (1f+.036f*kick-.073f*neck)
-        val y = (b*(1f+.133f*lift)+squash*.044f)*(1f-smooth(.13f,.432f,c))*
+        val y = (1f-smooth(.13f,.432f,c))*
             (1f+.060f*kick+.132f*neck)
         val breath = sin(5.1f*t)*smooth(.3f,.72f,t)*(1f-smooth(-.1f,.12f,c))
         val w = .032f+.386f*x+.0027f*breath
@@ -138,11 +163,20 @@ internal class BixbyMotion {
         }
         val t = ((now-start).toFloat() / duration).coerceIn(0f,1f)
         val u = 1f-t
-        val f = 1f - u*u*u*(1f+.95f*t)
+        // GlasmioSearchTransition, damping ratio 1 and stiffness 195.
+        // Normalize the analytic response at the end of our finite window.
+        fun spring(seconds: Float): Float {
+            val z = sqrt(195f)*seconds
+            return 1f-(1f+z)*exp(-z)
+        }
+        val f = if (stage == Stage.THINKING) spring(t*.36f)/spring(.36f)
+            else 1f - u*u*u*(1f+.95f*t)
         val v = from.blend(if (stage.isOrb) orb(age,-1f) else to, f)
         val kick = if (stage != Stage.CLOSED)
             .027f * sin(t*3.141593f) * sin(t*3.141593f) else 0f
-        return v.copy(h = v.h * (1f + kick))
+        val dots = if (stage == Stage.THINKING)
+            from.dots+(1f-from.dots)*smooth(.25f,.70f,f) else v.dots
+        return v.copy(h = v.h * (1f + kick), dots = dots)
     }
     companion object {
         const val RELEASE = 665L
@@ -174,7 +208,7 @@ internal class BixbyMotion {
         }
 
         const val TOP = .009f
-        private val rest = Bubble(.032f,.032f,.016f,0f,0f,0f,.030f)
+        private val rest = Bubble(.356f,.089f,.0445f,0f,0f,0f,.032f)
         val lens = Bubble(.418f,.312f,.156f,1f,0f,1f)
         private val capsule = Bubble(.632f,.156f,.078f,0f,0f,1f,.036f,1f)
         private val answer = Bubble(.94f,.52f,.12f,0f,1f,1f)

@@ -20,3 +20,4 @@ LiquidGlassShader.kt, BackdropV2Lens.kt and NativeToggleShaders.kt adapt
 NativeGlassRefraction.kt for Canvas sources and premultiplied RGBA.
 NativeToggleSpring.kt uses lift and release values from DampedDragAnimation.kt
 and pressed geometry from GlassControls.kt.
+BixbyMotion.kt uses the GlasmioSearchTransition critically damped spring for processing.

@@ -94,6 +94,23 @@ half4 main(float2 p) {
     // In 4.1.30.2 the compact UI receives RmsData through cw.n.l(float).
     // Only observe that scalar after Samsung has delivered it to its UI.
     private fun installMeter() {
+        // Only inside the compact assistant process. Observe the existing
+        // scalar listener callback, never request recognition or audio.
+        for (owner in listOf("android.speech.SpeechRecognizerImpl", "android.speech.SpeechRecognizer")) {
+            val type = HookEnv.findClass(owner + "\$InternalListener") ?: continue
+            val method = type.declaredMethods.singleOrNull { it.name == "onRmsChanged" &&
+                it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(java.lang.Float.TYPE))
+            } ?: continue
+            runCatching {
+                method.intercept { chain ->
+                    val result = chain.proceed()
+                    (chain.args.firstOrNull() as? Float)?.let {
+                        listener?.offerDb(it,SystemClock.uptimeMillis())
+                    }
+                    result
+                }
+            }
+        }
         val type = HookEnv.findClass("is.b") ?: return
         if (type.interfaces.none { it.name == "cw.n" } ||
             type.declaredFields.none { it.type.name == "is.c" }) return

@@ -38,7 +38,7 @@ float4 profile(float2 pos) {
     float2 uv = pos/size;
     float v = uv.y;
     float stretch = smoothstep(.09,.30,time)*(1.-smoothstep(.16,.38,releaseT));
-    float exponent = 2.+.35*stretch+.60*ga((time-.17)/.08);
+    float exponent = 2.+.35*stretch;
     float pinch = .39*ga((releaseT-.265)/.075)*ga((v+.14)*3.3);
     float ripple = .016*ga((time-.218)*13.2)*sin(5.2*v-24.*time);
     float shape = max(.15,1.+dentAt(time,releaseT)*(.20-v)*smoothstep(-.8,.28,v)+pinch+ripple);
@@ -51,17 +51,19 @@ float4 profile(float2 pos) {
     float scale = len/max(.0001,length(n/size));
     float sd = (1.-len)*clamp(scale,min(size.x,size.y)*.82,max(size.x,size.y)*1.04);
     n /= max(.00001,length(n));
-    return float4(mix(cardDistance(pos),sd,wave),n,len);
+    float roundness = smoothstep(.015,.245,time);
+    return float4(mix(cardDistance(pos),sd,wave*roundness),n,len);
 }
 """
     const val SHELL = PROFILE + """
 uniform float voice;
+uniform float onset;
 float4 panel(float d, float y, float x) {
     float folded = .14+.26*smoothstep(.48,1.,y);
     float3 ink = float3(.019,.019,.027)*(1.-.8*card)+float3(.05,.04,.09)*folded;
     float transmit = mix(smoothstep(.07,.96,y), smoothstep(-.23,1.,y),card);
     // A translucent neutral bed behind the text, clearing towards the foot.
-    float a = .998 - (.42+.45*card)*transmit;
+    float a = .998 - (.57+.30*card)*transmit;
     // Leave the text bed dark, with a continuous graphite-to-clear foot.
     ink += card*float3(.018,.019,.027)*(1.-transmit);
     float glint = card*ga((y-.90)*16.)*exp(-max(0.,d)*6./size.y);
@@ -79,7 +81,7 @@ float4 panel(float d, float y, float x) {
     float3 prism = .52 + .46*cos(phase + float3(0.,2.1,4.2));
     float lip = exp(-max(0.,d)/max(1.,unit*6.));
     float ribbon = ga((y-.67-.085*sin(phase))*6.)*(1.-card);
-    ink = addlight(ink,prism*(.52*lip + .43*ribbon));
+    ink = addlight(ink,prism*(.105*lip + .035*ribbon));
     a += (1.-a)*shine;
     return float4(ink*a,a);
 }
@@ -104,7 +106,7 @@ half4 main(float2 p) {
     float impulse = ga((age-.014)*21.)+ga((releaseT-.396)*27.);
     float ring = 19.+9.*smoothstep(-.08,.14,age)+20.*smoothstep(.26,.485,releaseT);
     float rr = length(float2(pos.x,p.y-originY))/unit;
-    float spark = impulse*(.72*ga((rr-ring)*.86)+.50*ga((rr-17.)*.085));
+    float spark = smoothstep(.1,.32,releaseT)*impulse*(.72*ga((rr-ring)*.86)+.50*ga((rr-17.)*.085));
     float fade = (1.-smoothstep(64.,106.,(abs(pos.x)-size.x)/unit))*
         (1.-smoothstep(64.,105.,(pos.y-size.y)/unit));
     float sh = fade*depth*(.17*smoothstep(-96.,0.,sd+10.)+.24*smoothstep(-24.,2.,sd+4.))*smoothstep(-1.,.13,v);
@@ -116,8 +118,8 @@ half4 main(float2 p) {
     float speed = sin(5.4*age);
     float bend = 1.-sqrt(sat(1.-len*len));
     float lower = smoothstep(-.38,.37,v);
-    float dome = -.012-.14*pow(ax,8.)+.012*speed;
-    float cap = 1.-smoothstep(dome-.034,dome+.075,v);
+    float dome = -.16-.14*pow(ax,8.)+.012*speed;
+    float cap = 1.-smoothstep(dome-.155,dome+.24,v);
     float openT = smoothstep(.007,.87,depth);
     float pass = openT*mix(.70+.30*smoothstep(-.08,.30,v),.021,cap);
     float3 col = (float3(.0025,.0032,.007)+float3(.016,.017,.024)*sq(bend))*(1.-pass);
@@ -165,37 +167,29 @@ half4 main(float2 p) {
     float gate=sat(1.-u*u);
     // No synthetic speech loop. A level of zero leaves a thin moving reflection.
     float amp = sat(voice)*smoothstep(.06,.27,age)*(1.-smoothstep(.0,.24,releaseT));
-    float t=age;
-    // Two rounded spectral folds share a moving crest. Idle colour remains
-    // visible even on devices without level events. Only speech widens the fold.
-    float curve=gate*gate;
-    float phase=5.1*t;
-    float h0=.028+.040*gate+.031*gate*sin(3.6*u+4.4*t);
-    h0+=amp*gate*(.039*sin(4.*u+7.*t)+.017*sin(8.*u-11.*t));
-    float dz=v-h0;
-    float roll=sin(phase+1.6+.42*u);
-    float seam=dz-(.052+.070*amp)*curve*sin(4.2*u-phase);
-    float spread=(.094+.115*amp)*curve*(1.+.21*sin(7.*t+3.1*u))+.012*gate;
-    float wide=1.-smoothstep(max(0.,spread-.026),spread+.028,abs(dz));
-    float m=.50+.54*u+.19*sin(phase+.7);
-    float3 cold=mix(float3(.28,.055,1.),float3(.015,.25,1.),smoothstep(.08,.38,m));
-    cold=mix(cold,float3(.0,.91,1.),smoothstep(.36,.61,m));
-    cold=mix(cold,float3(.12,.98,.69),smoothstep(.65,.78,m));
-    cold=mix(cold,float3(.28,.12,1.),smoothstep(.76,.98,m));
-    float3 warm=mix(float3(1.,.04,.25),float3(1.,.28,.018),smoothstep(.08,.4,m));
-    warm=mix(warm,float3(1.,.88,.18),smoothstep(.39,.55,m));
-    warm=mix(warm,float3(1.,.035,.10),smoothstep(.52,.72,m));
-    warm=mix(warm,float3(.85,.025,.75),smoothstep(.70,.94,m));
-    float3 band=mix(cold,warm,smoothstep(-.017,.017,seam*roll+spread*.34*cos(phase+1.6+.42*u)));
-    float light=smoothstep(.0,.48,gate)*beam*sat(1.-closing*1.5);
-    float white=ga(seam/(.017+.014*amp))*gate;
-    float core=light*wide;
-    float haze=light*ga(dz/(.105+.14*amp))*(.21+.17*amp);
-    col=mix(col,band,core*.97);
-    col=addlight(col,band*haze);
-    col=addlight(col,float3(.91,.97,1.)*light*(.86*white+.24*ga(seam*11.)*gate));
-    float horizon=ga((dz-spread-.01)*42.)*gate;
-    col+=float3(.48,.62,1.)*horizon*light*.25;
+    // A soft ivory caustic with blue and amber edges. A new syllable
+    // sweeps one end upward before the sustained vowel broadens the crest.
+    float attack = min(amp*2.,sat(onset));
+    float phase = age*6.2;
+    float curve = gate*gate;
+    float tilt = sin(phase+.3);
+    float crest = .102 + gate*(.042*sin(phase+u*3.1)+.022*tilt)
+        + amp*curve*(.105*sin(phase*1.83+u*4.1)-.040)
+        + attack*curve*(.15*sin(phase-4.2*u));
+    float dz = v-crest;
+    float spread = .017 + curve*(.042+.068*amp+.029*attack);
+    float light = smoothstep(.04,.93,gate)*beam*sat(1.-closing*1.5)*smoothstep(.085,.29,age);
+    float core = light*ga(dz/spread);
+    float flip = sin(phase+u*2.7);
+    float fringeWidth = .022+.018*amp;
+    float cool = ga((dz+spread*.83*flip)/fringeWidth);
+    float warm = ga((dz-spread*.86*flip)/fringeWidth);
+    float3 fringes = float3(.19,.62,1.)*cool + float3(1.,.61,.14)*warm;
+    float haze = light*smoothstep(-.52,-.26,v)*ga(dz/(.16+.10*amp));
+    col = addlight(col,float3(.90,.92,1.)*haze*(.32+.18*amp));
+    col = addlight(col,fringes*light*(.48+.29*amp));
+    col = addlight(col,float3(1.,.962,.913)*core*(.65+.24*amp));
+    col += float3(.11,.069,.038)*light*ga((dz-.104)*7.);
     col+=float3(.138,.218,.36)*shine*ga((v-.18)*3.8)*gate*beam;
     float flash=ga((age-.19)*16.)+ga((releaseT-.274)*20.);
 
@@ -219,12 +213,15 @@ half4 main(float2 p) {
 uniform shader content;
 half4 main(float2 p) {
     float2 pos = p-center;
-    if (abs(pos.x)>size.x*1.14 || abs(pos.y)>size.y || card+wave<.001) return half4(0.);
+    if (abs(pos.x)>size.x*1.14 || abs(pos.y)>size.y) return half4(0.);
     float4 surface = profile(pos);
     if (surface.x<=0.) return half4(0.);
     float edge = smoothstep(0.,2.,surface.x);
     float lip = 1.-smoothstep(0.,size.y*.26,surface.x);
-    float2 delta = -pos*(.15*wave+.034*card)+surface.yz*(lip*size.y*.16);
+    float2 side = sign(pos)*max(abs(pos)-size+radius,0.);
+    side /= max(1.,length(side));
+    float2 delta = -pos*(.15*wave+.034*card)+mix(side,surface.yz,wave)*(lip*size.y*.16);
+    delta.y += sat(1.-wave-card)*size.y*.28*smoothstep(-.2,.9,pos.y/size.y);
     return content.eval(p+edge*delta)*half(edge);
 }
 """
@@ -256,8 +253,7 @@ half4 main(float2 p) {
     float2 pos = p-center;
     // The original content is already on screen behind this local layer.
     // Avoid re-painting it outside the lens or beyond the animated edges.
-    if (p.y<originY-80.*unit || abs(pos.x)>size.x*1.14 || abs(pos.y)>size.y ||
-        card+wave<.001) return half4(0.);
+    if (p.y<originY-80.*unit || abs(pos.x)>size.x*1.14 || abs(pos.y)>size.y) return half4(0.);
     float4 surface = profile(pos);
     float sd = surface.x;
     if (sd<=0.) return half4(0.);
@@ -287,7 +283,11 @@ half4 main(float2 p) {
     float edge = smoothstep(0.,2.,sd);
     // Bend the top row into the transparent belly of the lens.
     offset.y += size.y*.18*pull*smoothstep(.02,.38,v)*(1.-smoothstep(.65,1.,len));
-    float2 ray = p+edge*(wave*offset+card*foot);
+    // The processing capsule is the third optical state. Preserve the
+    // rounded-rectangle normal while it stretches into the result panel.
+    float capsule = sat(1.-wave-card);
+    float2 search = float2(-pos.x*.048, size.y*.32*smoothstep(-.2,.92,v))+n*refraction;
+    float2 ray = p+edge*(wave*offset+card*foot+capsule*search);
     float split = wave*pull*(.24+2.7*fall)*unit;
     half4 c = split>.55*unit ? nativeGlassAberrate(ray,split*normal,0.) : content.eval(ray);
     if (card>.001 && split<=.55*unit) {
@@ -297,7 +297,7 @@ half4 main(float2 p) {
     // Approximate the concept's mip chain with four extra taps at the rim
     // and horizon only. Keep the central scene in focus.
     float soft = wave*pull*(ga((v-.007)*4.95)+smoothstep(.81,1.008,len));
-    float footBlur = card*smoothstep(.08,.49,v)*(1.-smoothstep(.50,.86,v));
+    float footBlur = (card+.52*capsule)*smoothstep(.08,.49,v)*(1.-smoothstep(.50,.86,v));
     if (soft+footBlur>.12) {
         float2 delta = float2(unit*soft*3.1+size.x*.008*footBlur,0.);
         half4 blur = (content.eval(ray+delta)+content.eval(ray-delta)

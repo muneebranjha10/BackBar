@@ -148,7 +148,7 @@ internal class OrbBackdrop(
                 post(end)
                 return
             }
-            if (f.opacity > .001f && f.wave+f.card > .001f) {
+            if (f.opacity > .001f) {
                 root.getLocationOnScreen(rootXY)
                 host.getLocationOnScreen(hostXY)
                 val short = shortSide ?: BixbyMotion.unit(width,height)

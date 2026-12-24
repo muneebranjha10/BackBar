@@ -87,9 +87,9 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
             if (demo != null) {
                 val elapsed = now-birth
                 when {
-                    elapsed >= 5120L -> show(Stage.CLOSED,now=now)
-                    elapsed >= 3080L -> show(Stage.ANSWER,.57f,now)
-                    elapsed >= 1860L -> show(Stage.THINKING,now=now)
+                    elapsed >= DEMO_END -> show(Stage.CLOSED,now=now)
+                    elapsed >= DEMO_REPLY -> show(Stage.ANSWER,.57f,now)
+                    elapsed >= DEMO_WAIT -> show(Stage.THINKING,now=now)
                 }
             }
             val f = motion.sample(now)
@@ -103,6 +103,7 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
                 else -> speech?.amplitude(now) ?: 0f
             }
             shader.setFloatUniform("voice",voice)
+            shader.setFloatUniform("onset",if (voice > 0f) speech?.onset() ?: voice*.55f else 0f)
             val h = f.h*w
             val rx = w*f.w*.5f
             shell.alpha = (255*f.opacity).roundToInt().coerceIn(0,255)
@@ -111,23 +112,25 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
             if (f.dots > .01f) {
                 val cycle = if (animate) motion.time(now)*9f else 0f
                 val fade = f.dots*f.dots*f.opacity
-                val x0 = cx - (rx - .083f*w)*f.dots
+                val x0 = cx - (rx - .083f*w)*(1f-f.wave)
                 val y0 = top + h*.5f
                 light.color = Color.WHITE
                 repeat(6) { i ->
                     val angle = i*1.0471976f + .78f*(1f-f.dots)
-                    val pulse = .5f+.5f*cos(cycle-angle)
-                    val x = x0+cos(angle)*w*.034f*f.dots
-                    val y = y0+sin(angle)*w*.034f*f.dots
+                    val pulse = (.5f+.5f*cos(cycle-angle)).pow(2)
+                    val x = x0+cos(angle)*w*.034f*f.dots*f.dots
+                    val y = y0+sin(angle)*w*.034f*f.dots*f.dots
                     val radius = (.005f+.006f*pulse)*w
-                    light.alpha = (fade*pulse*26f).toInt()
+                    light.alpha = (fade*pulse*12f).toInt()
+                    canvas.drawCircle(x,y,radius*3.8f,light)
+                    light.alpha = (fade*pulse*32f).toInt()
                     canvas.drawCircle(x,y,radius*2.35f,light)
                     light.alpha = (fade*(100f+155f*pulse)).toInt()
                     canvas.drawCircle(x,y,radius,light)
                 }
             }
             if (demo != null && motion.stage == Stage.ANSWER) {
-                val age = now-birth-3080L
+                val age = now-birth-DEMO_REPLY
                 drawWeatherSample(canvas,cx,top,w,age)
                 if (animate && age < 500L) postInvalidateOnAnimation()
             }
@@ -219,6 +222,9 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
         }
     }
     companion object {
+        private const val DEMO_WAIT = 2520L
+        private const val DEMO_REPLY = 3860L
+        private const val DEMO_END = 7350L
         private var active: BixbySurface? = null
         private val resize = OnLayoutChangeListener { root,_,_,_,_,_,_,_,_ ->
             active?.takeIf { it.demo === root }?.let {
@@ -244,10 +250,10 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
                 view.show(Stage.LISTENING,now=view.birth)
                 root.overlay.add(view)
                 root.addOnLayoutChangeListener(resize)
-                view.postDelayed(view.closeDemo,1865L)
-                view.postDelayed(view.closeDemo,3085L)
-                view.postDelayed(view.closeDemo,5125L)
-                view.postDelayed(view.finishLater,5125L+BixbyMotion.MAX_CLOSE+60L)
+                view.postDelayed(view.closeDemo,DEMO_WAIT+5L)
+                view.postDelayed(view.closeDemo,DEMO_REPLY+5L)
+                view.postDelayed(view.closeDemo,DEMO_END+5L)
+                view.postDelayed(view.finishLater,DEMO_END+5L+BixbyMotion.MAX_CLOSE+60L)
                 true
             }.getOrElse { active?.finish?.run(); false }
         }

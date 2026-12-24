@@ -1,7 +1,7 @@
 name: LiquidBar PIN motion test
 on:
   push:
-    branches: [test/liquidbar-pin69, test/liquidbar-pin-motion, fix/siri-pin41, feature/glasmio-017]
+    branches: [test/liquidbar-pin70, test/liquidbar-pin-motion, fix/siri-pin41, feature/glasmio-017]
     paths:
       - '.github/workflows/pin-motion.yml'
       - 'app/**'
@@ -137,16 +137,21 @@ jobs:
               s = skia.Surface(448,264)
               s.getCanvas().clear(0)
               p = skia.Paint()
-              data = struct.pack('12f',224,132,w/2,h/2,r,wave,card,t,release,.775,132-h/2+28.675,voice)
+              data = struct.pack('13f',224,132,w/2,h/2,r,wave,card,t,release,.775,132-h/2+28.675,voice,voice*.55)
               p.setShader(shell.makeShader(skia.Data.MakeWithCopy(data)))
               s.getCanvas().drawPaint(p)
               return s.makeImageSnapshot().toarray()
           def chroma(pixels):
               return np.ptp(pixels[:,:,:3].astype(float),axis=2).max()
-          for age in (.02,.06,.10,.21,.76,1.35,2.1,4.2):
-              assert chroma(bubble(324,248,124,1,0,age)[104:169,120:328]) > 50, age
+          # The reference has a narrow, near-neutral caustic and a dark search bar.
+          for age in (.76,1.35,2.1,4.2):
+              quiet = bubble(324,248,124,1,0,age)
+              speaking = bubble(324,248,124,1,0,age,voice=1.)
+              assert quiet[105:173,160:288,:3].max() > 165
+              assert np.abs(quiet.astype(float)-speaking)[90:183,130:318].mean() > 5
+              assert np.array_equal(quiet[24:64],speaking[24:64])
           for age in (.2,1.4,2.9):
-              assert chroma(bubble(384,86,43,0,0,age)[152:168,80:368]) > 60, age
+              assert chroma(bubble(384,86,43,0,0,age)[152:168,80:368]) < 40
           calm = bubble(324,248,124,1,0,.76)
           live = bubble(324,248,124,1,0,1.90,voice=1.)
           wait = bubble(384,86,43,0,0,2.)
@@ -159,12 +164,12 @@ jobs:
           # actual premultiplication, with tinted glass above and clear glass below.
           strip = live[100:188,110:338,:3].astype(float)
           assert np.abs(live[100:188].astype(float)-bubble(324,248,124,1,0,1.90)[100:188]).mean()>5
-          assert (strip[:,:,0]-strip[:,:,2]).max() > 80
-          assert (strip[:,:,2]-strip[:,:,0]).max() > 80
+          assert (strip[:,:,0]-strip[:,:,2]).max() > 20
+          assert (strip[:,:,2]-strip[:,:,0]).max() > 20
           assert strip.min(axis=2).max() > 195
           assert calm[40,224,:3].max() < 12
           resting = calm[111:165,110:338,:3].astype(float)
-          assert (resting[:,:,0]-resting[:,:,2]).max() > 85 and (resting[:,:,2]-resting[:,:,0]).max() > 85
+          assert np.ptp(resting,axis=2).max() < 115
           assert 94 < reply[194,224,3] < 120
           drop = bubble(116,187,58,1,0,3.255,.265)
           print('neck',drop[111,175],drop[166,175],drop[121,224])
@@ -196,12 +201,13 @@ jobs:
               s.getCanvas().drawPaint(p)
               return s.makeImageSnapshot().toarray().astype(float)
           base, answer = homeFrame(0,0), homeFrame(1,1)
-          assert not base.any() and not answer[:10].any()
+          assert base[200,224,3] == 255 and not base[:10].any() and not answer[:10].any()
           orb = homeFrame(1,0)
           yy,xx=np.mgrid[:264,:448]
           flat=(.24+.13*np.sin((xx+.5)*.8)+.06*np.cos((yy+.5)*.43))*1.35*255
           # Actual displacement through the lower hemisphere, inside the rim.
           roi=np.s_[165:210,150:298]
+          assert np.abs(base[roi][:,:,1]-flat[roi]).mean()>5
           assert orb[roi][:,:,3].min() >= 250
           assert np.abs(orb[roi][:,:,1]-flat[roi]).mean()>5
           assert np.abs(base[200:244,70:378]-answer[200:244,70:378]).mean() > 3
@@ -210,7 +216,7 @@ jobs:
           lite = (profile+lightText).replace('uniform shader content;',texture).replace('content.eval(', 'testTexture(')
           lensEffect = skia.RuntimeEffect.MakeForShader(lite)
           assert np.abs(homeFrame(1,0)[roi][:,:,1]-flat[roi]).mean()>5
-          assert not homeFrame(0,0).any()
+          assert np.abs(homeFrame(0,0)[roi][:,:,1]-flat[roi]).mean()>5
           np.savez_compressed('orb-check.npz',frames=np.stack([bubble(324,248,124,1,0,t/10.) for t in range(0,56,2)]))
           print('Home refraction verified for listening and answering')
           # Compile the exact swipe edge and run its high- and low-refresh paths
@@ -451,12 +457,12 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
           cp glasmio-check.npz bixby-check.npz orb-check.npz dist/
-          apk=LiquidBar-2.9.0-pin.69.apk
+          apk=LiquidBar-2.9.0-pin.70.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='140' versionName='2.9.0-pin.69'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='141' versionName='2.9.0-pin.70'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -480,6 +486,6 @@ jobs:
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.69
+          name: LiquidBar-2.9.0-pin.70
           path: dist/*
           if-no-files-found: error
