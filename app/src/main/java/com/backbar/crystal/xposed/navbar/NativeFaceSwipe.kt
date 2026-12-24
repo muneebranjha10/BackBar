@@ -35,6 +35,11 @@ internal object NativeFaceSwipe {
         }
     }
 
+    fun observePanel(panel: Any) {
+        panelRef = WeakReference(panel)
+        schedule()
+    }
+
     private fun schedule() {
         main.removeCallbacks(checkScan)
         main.post(checkScan)
@@ -75,10 +80,15 @@ internal object NativeFaceSwipe {
         ModulePrefs.boolean(PrefKeys.FACE_UNLOCK_MOTION, false) && ValueAnimator.areAnimatorsEnabled()
 
     fun onSwipe(panel: Any) = Guard.run(TAG, Unit) {
-        if (!enabled() || active?.panel === panel) return@run
+        if (!enabled()) { stop(); return@run }
+        active?.let { old ->
+            if (old.panel === panel && showingScan(old.root,old.panel,old.state,old.monitor)) return@run
+            stop()
+        }
         val view = (panel.field("mView") ?: panel.field("mPanelView")) as? View ?: return@run
         var root = view
-        while (root.javaClass.name != ROOT) root = root.parent as? View ?: return@run
+        while (root.javaClass.name != ROOT && !root.javaClass.simpleName.endsWith("NotificationShadeWindowView"))
+            root = root.parent as? View ?: return@run
         val state = panel.field("mKeyguardStateController") ?: panel.field("keyguardStateController") ?: return@run
         val monitor = panel.field("mUpdateMonitor") ?: panel.field("mKeyguardUpdateMonitor") ?: monitorRef.get() ?: return@run
         if (!showingScan(root, panel, state, monitor)) return@run
@@ -96,8 +106,8 @@ internal object NativeFaceSwipe {
     private fun showingScan(root: View, panel: Any, state: Any, monitor: Any): Boolean =
         root.isAttachedToWindow && root.isShown && root.windowVisibility == View.VISIBLE &&
             root.display?.displayId == 0 &&
-            root.width > 0 && root.height > 0 && !PinKeyMotion.showingPanel() &&
-            panel.field("mBarState") == 1 && panel.field("mDozing") != true &&
+            root.width > 0 && root.height > 0 && !PinKeyMotion.coversClock() &&
+            (panel.field("mBarState") ?: panel.field("mStatusBarStateController").call("getState")) == 1 && panel.field("mDozing") != true &&
             root.field("mBouncerShowing") != true && panel.field("mBouncerShowing") != true &&
             (state.field("mShowing") ?: state.call("isShowing")) == true &&
             (state.field("mOccluded") ?: state.call("isOccluded")) == false && state.field("mKeyguardGoingAway") != true &&

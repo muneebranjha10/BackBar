@@ -55,6 +55,25 @@ jobs:
            p.setColor(0xffeeeeee if j%10==0 else 0xff151515)
            src.getCanvas().drawRect(sk.Rect.MakeXYWH(j,0,5,h),p)
           texture=src.makeImageSnapshot().makeShader(sk.TileMode.kClamp,sk.TileMode.kClamp,sk.SamplingOptions(sk.FilterMode.kLinear))
+          # Compile the same concatenated RuntimeShader string the pull-down uses.
+          import re,json
+          java=Path('app/src/main/java/com/backbar/crystal/center/Glass.java').read_text()
+          block=java.split('String SRC =',1)[1].split('private static RuntimeShader',1)[0]
+          center=sk.RuntimeEffect.MakeForShader(''.join(map(json.loads,re.findall(r'"[^"]*"',block))))
+          def sample_center(power):
+           b=sk.RuntimeShaderBuilder(center)
+           b.setChild('sharp',texture)
+           b.setChild('soft',texture)
+           for k,v in dict(r=[0.,0.,120.,96.],rad=16.,band=18.,power=power,frost=.55,tint=[.1,.1,.1,.1]).items(): b.setUniform(k,v)
+           out=sk.Surface(w,h)
+           q=sk.Paint()
+           q.setShader(b.makeShader())
+           out.getCanvas().drawPaint(q)
+           return out.makeImageSnapshot().toarray().astype(float)
+          change=abs(sample_center(0.)-sample_center(20.))
+          print('Notification Center refracted samples',np.sum(change[32:64,1:16,1]>15))
+          assert np.sum(change[32:64,1:16,1]>15)>32
+          assert change[32:64,34:86].max()<2
           def check(radii,amount):
            b=sk.RuntimeShaderBuilder(effect)
            b.setChild('image',texture)

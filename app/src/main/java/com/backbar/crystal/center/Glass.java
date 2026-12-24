@@ -13,18 +13,25 @@ final class Glass {
         "half4 main(float2 p){ float d=sd(p);" +
         "  float2 n=normalize(float2(sd(p+float2(1,0))-sd(p-float2(1,0)), sd(p+float2(0,1))-sd(p-float2(0,1)))+.0001);" +
         "  float t=clamp(1.+d/band,0.,1.); float2 s=p-n*t*t*power;" +
-        "  half3 c=mix(sharp.eval(s).rgb, soft.eval(s).rgb, frost*(1.-t*.7));" +
+        "  float3 c=mix(float3(sharp.eval(s).rgb), float3(soft.eval(s).rgb), frost*(1.-t*.7));" +
         "  c.r=mix(c.r, sharp.eval(s-n*t*3.).r, t*.5); c.b=mix(c.b, sharp.eval(s+n*t*3.).b, t*.5);" +
         "  c=mix(c, tint.rgb, tint.a);" +
         "  float l=pow(abs(dot(n,normalize(float2(-.55,-.83)))),3.);" +
         "  c+=smoothstep(-2.5,-.5,d)*(.12+.5*l)+t*t*.06;" +
         "  return half4(c,1.); }";
 
-    private final RuntimeShader shader = new RuntimeShader(SRC);
+    private static RuntimeShader create() {
+        try { return new RuntimeShader(SRC); }
+        catch (RuntimeException unsupported) { return null; }
+    }
+    private final RuntimeShader shader = create();
+    private BitmapShader fallback;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     void source(Bitmap b, Bitmap blurred, int w, int h) {
-        shader.setInputShader("sharp", fit(b, w, h));
+        fallback = fit(b,w,h);
+        if (shader == null) return;
+        shader.setInputShader("sharp", fallback);
         shader.setInputShader("soft", fit(blurred, w, h));
     }
 
@@ -48,6 +55,16 @@ final class Glass {
 
     void draw(Canvas c, RectF r, float rad, float band, float power, float frost, int tint, float alpha) {
         if (alpha <= 0.01f) return;
+        if (shader == null || !c.isHardwareAccelerated()) {
+            paint.setShader(fallback);
+            paint.setAlpha((int)(255*Math.min(1f,alpha)));
+            c.drawRoundRect(r,rad,rad,paint);
+            paint.setShader(null);
+            paint.setColor(tint);
+            paint.setAlpha((int)(Color.alpha(tint)*alpha));
+            c.drawRoundRect(r,rad,rad,paint);
+            return;
+        }
         shader.setFloatUniform("r", r.left, r.top, r.right, r.bottom);
         shader.setFloatUniform("rad", rad);
         shader.setFloatUniform("band", band);

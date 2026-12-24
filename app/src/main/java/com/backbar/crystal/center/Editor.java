@@ -159,8 +159,10 @@ final class Editor extends LinearLayout {
 
     private void circle(LinearLayout row, int size, boolean selected, int fill, Art art, OnClickListener click) {
         View v = new View(getContext()) {
+            private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override protected void onDraw(Canvas c) {
-                Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                p.reset();
+                p.setAntiAlias(true);
                 float s = getWidth();
                 p.setColor(fill);
                 c.drawCircle(s / 2, s / 2, s / 2, p);
@@ -182,28 +184,19 @@ final class Editor extends LinearLayout {
     }
 
     private void slider(int value, String key) {
-        View v = new View(getContext()) {
-            int now = value;
-            @Override protected void onDraw(Canvas c) {
-                Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-                float h = getHeight(), r = h * .3f, x = h / 2 + (getWidth() - h) * now / 100f;
-                p.setColor(0x22FFFFFF);
-                c.drawRoundRect(0, h / 2 - r, getWidth(), h / 2 + r, r, r, p);
-                p.setColor(0xFF666666);
-                c.drawCircle(x, h / 2, h * .42f, p);
-                p.setColor(0xFF000000);
-                c.drawCircle(x, h / 2, h * .33f, p);
+        SeekBar slider = new SeekBar(getContext());
+        slider.setContentDescription(key);
+        slider.setMax(100);
+        slider.setProgress(value);
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            boolean dragging;
+            public void onStartTrackingTouch(SeekBar b) { dragging=true; }
+            public void onProgressChanged(SeekBar b,int v,boolean user) {
+                if (user && !dragging) set(key,v);
             }
-            @Override public boolean onTouchEvent(MotionEvent e) {
-                getParent().requestDisallowInterceptTouchEvent(true);
-                float h = getHeight();
-                now = Math.round(100 * Math.max(0, Math.min(1, (e.getX() - h / 2) / (getWidth() - h))));
-                invalidate();
-                if (e.getActionMasked() == MotionEvent.ACTION_UP) set(key, now);
-                return true;
-            }
-        };
-        addView(v, new LayoutParams(-1, px(38)));
+            public void onStopTrackingTouch(SeekBar b) { dragging=false; set(key,b.getProgress()); }
+        });
+        addView(slider,new LayoutParams(-1,px(48)));
     }
 
     private void toggle(String name, String key, boolean on) {

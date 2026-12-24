@@ -9,7 +9,6 @@ import android.hardware.camera2.CameraManager
 import android.os.*
 import android.provider.MediaStore
 import android.service.notification.NotificationListenerService
-import android.service.notification.StatusBarNotification
 import android.view.*
 import android.view.accessibility.AccessibilityManager
 import android.window.OnBackInvokedDispatcher
@@ -27,8 +26,11 @@ import java.util.concurrent.Executors
 internal object GlassCenter {
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
-    private var listener = WeakReference<NotificationListenerService>(null)
-    private var current: Session? = null
+    @Volatile private var listener = WeakReference<NotificationListenerService>(null)
+    @Volatile private var sessionRef = WeakReference<Session>(null)
+    private var current: Session?
+        get() = sessionRef.get()
+        set(value) { sessionRef = WeakReference(value) }
     private var zone = 50
     private const val HOME = "com.sec.android.app.launcher"
 
@@ -38,6 +40,7 @@ internal object GlassCenter {
         for (name in listOf("onListenerConnected","onNotificationPosted","onNotificationRemoved")) {
             count += service.hookAllAfter(name) { chain,_ ->
                 val l = chain.thisObject as? NotificationListenerService ?: return@hookAllAfter
+                if (name != "onListenerConnected" && listener.get() === l && current == null) return@hookAllAfter
                 main.post { listener = WeakReference(l); current?.reload() }
             }
         }
@@ -89,8 +92,9 @@ internal object GlassCenter {
                 bar.context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true)
                 return false
             val l = listener.get() ?: return false
-            current = Session(bar,l,e.rawY)
-            current?.prepare()
+            val session = Session(bar,l,e.rawY)
+            current = session
+            session.prepare()
         }
         val s = current ?: return false
         if (s.bar !== bar || s.released) return false
@@ -134,6 +138,7 @@ internal object GlassCenter {
         var bottom = 0f
         var sheet: CoverView? = null
         private var ready = false
+        private var unavailable = false
         private var registered = false
         private var loading = false
         private var changed = false
@@ -162,8 +167,8 @@ internal object GlassCenter {
             main.postDelayed(timeout,950)
             main.postDelayed(abandoned,15000)
             main.post(watch)
-            val background = WallpaperSurfaceSource.recentHomeBitmap()
-            if (background == null) WallpaperSurfaceSource.requestHome { }
+            val background = java.util.concurrent.atomic.AtomicReference(WallpaperSurfaceSource.recentHomeBitmap())
+            if (background.get() == null) WallpaperSurfaceSource.requestHome { if (current === this) background.set(it) }
             io.execute {
                 runCatching {
                     val resolver = ctx.contentResolver
@@ -176,7 +181,7 @@ internal object GlassCenter {
                         resolver.openFileDescriptor(PrefsContract.BASE_URI.buildUpon().appendPath("center_font").build(),"r")
                             ?.use { Typeface.Builder(it.fileDescriptor).build() }
                     }.getOrNull()
-                    val shot = runCatching { homeImage(settings.getBinder("home"), background ?: wallpaper) }.getOrNull()
+                    val shot = runCatching { homeImage(settings.getBinder("home"), background.get() ?: wallpaper) }.getOrNull()
                     val rows = rows(cfg)
                     main.post {
                         if (!valid()) { close(); return@post }
@@ -191,6 +196,7 @@ internal object GlassCenter {
 
         private fun attach(cfg: Cfg, wall: Bitmap, shot: Bitmap?, font: Typeface?, rows: List<CoverView.Note>) {
             zone = cfg.zone
+            if (unavailable) return fallback()
             val v = CoverView(ctx,this)
             sheet = v
             v.cfg = cfg
@@ -220,6 +226,10 @@ internal object GlassCenter {
         }
 
         fun update() {
+            if (unavailable) {
+                if (released || bottom > ViewConfiguration.get(ctx).scaledTouchSlop) fallback()
+                return
+            }
             if (!ready) return
             val v = sheet ?: return
             v.pull(bottom)
@@ -274,7 +284,7 @@ internal object GlassCenter {
                     if (!valid()) { close(); return@post }
                     if (next == null) { fallback(); return@post }
                     if (!v.busy()) { v.notes.clear(); v.notes.addAll(next); v.invalidate() }
-                    main.postDelayed(refresh,if (changed || v.busy()) 180L else 30000L)
+                    main.postDelayed(refresh,if (changed || v.busy()) 180L else 60000L - System.currentTimeMillis()%60000L)
                 }
             }
         }
@@ -293,6 +303,10 @@ internal object GlassCenter {
         }
         private fun fallback() {
             val expand = valid() && bottom > ViewConfiguration.get(ctx).scaledTouchSlop
+            if (!expand && !released && valid() && sheet == null) {
+                unavailable = true
+                return
+            }
             close()
             if (expand) runCatching { ctx.getSystemService("statusbar").call("expandNotificationsPanel") }
         }

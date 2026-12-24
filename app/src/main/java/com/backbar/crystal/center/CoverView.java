@@ -36,6 +36,8 @@ final class CoverView extends View {
     Typeface custom;
     boolean editing;
     private int auto = 0xFFFFFFFF;
+    private String outlineKey;
+    private Path outline;
     private final RectF clockBox = new RectF();
     private boolean held;
     final List<Note> notes = new ArrayList<>();
@@ -74,13 +76,6 @@ final class CoverView extends View {
         float[] hsv = new float[3];
         Color.colorToHSV(one.getPixel(0, 0), hsv);
         auto = Color.HSVToColor(new float[]{hsv[0], Math.min(.45f, hsv[1]), 1f});
-        sourcesDirty = true;
-        invalidate();
-    }
-
-    void backdrop(Bitmap frame) {
-        shot = frame;
-        shotSoft = Glass.blur(frame);
         sourcesDirty = true;
         invalidate();
     }
@@ -161,7 +156,9 @@ final class CoverView extends View {
 
     private float listTop(float h) {
         float bottomSpace = (cfg.buttons ? 130 : 40) * u;
-        float min = 330 * u;
+        float min = Math.max(330 * u, 135 * u + (cfg.style == 2 ? 200 : cfg.style == 1 ? 130 : 88)
+                * u * (.8f + cfg.height / 100f * (cfg.style == 2 ? 1.2f : .7f)));
+        min = Math.min(min,h - bottomSpace - 124*u);
         if (cfg.underClock) return min - (h - y);
         float top = Math.max(min, h - bottomSpace - listHeight());
         return top - (h - y);
@@ -225,8 +222,13 @@ final class CoverView extends View {
         text.setColor(Color.argb((int) (230 * alpha), 235, 248, 255));
         if (cfg.date) c.drawText(date, w / 2f, 92 * u + shift, text);
 
-        Path path = Digits.time(t, cfg.style, u, cfg.weight, cfg.height, custom);
-        path.offset(w / 2f, 106 * u + shift);
+        String key = t + "/" + w + "/" + cfg.style + "/" + cfg.weight + "/" + cfg.height + "/" + System.identityHashCode(custom);
+        if (outline == null || !key.equals(outlineKey)) {
+            outline = Digits.time(t, cfg.style, u, cfg.weight, cfg.height, custom);
+            outlineKey = key;
+        }
+        Path path = new Path();
+        outline.offset(w / 2f, 106 * u + shift,path);
         RectF b = new RectF();
         path.computeBounds(b, true);
         clockBox.set(b);
@@ -334,7 +336,13 @@ final class CoverView extends View {
         return null;
     }
 
+    @Override public boolean performClick() {
+        super.performClick();
+        return true;
+    }
+
     @Override public boolean onTouchEvent(MotionEvent e) {
+        if (!isEnabled()) return false;
         float x = e.getX(), py = e.getY();
         int a = e.getActionMasked();
         if (a == MotionEvent.ACTION_DOWN) {
@@ -396,7 +404,7 @@ final class CoverView extends View {
                 else if (drag == 3 && touched.clearable && Math.abs(swipeX) > getWidth() * .35f) {
                     host.dismiss(touched);
                     notes.remove(touched);
-                } else if (drag == 0 && e.getActionMasked() == MotionEvent.ACTION_UP) tap(x, py);
+                } else if (drag == 0 && e.getActionMasked() == MotionEvent.ACTION_UP) { performClick(); tap(x, py); }
                 drag = 0; swipeX = 0;
                 invalidate();
                 break;

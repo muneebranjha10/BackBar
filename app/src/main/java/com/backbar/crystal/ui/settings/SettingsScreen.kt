@@ -367,11 +367,13 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                                 onOpen = { if (!importing) { pendingGlass = null; pickPhoto() } })
                         }
                         if (hasPinWallpaper && !importing) item(key = "pin_wallpaper_remove") {
-                            RootedMenuRow("Remove lock glass photo", "Pauses static glass. Supported live wallpapers can still supply glass.",
+                            RootedMenuRow("Remove lock glass photo", "Turns off Glass Notification Center and pauses static glass. Supported live wallpapers can still supply lock glass.",
                                 R.drawable.ic_section_lockscreen,onOpen = {
                                     scope.launch {
                                         withContext(Dispatchers.IO) { PinWallpaperAsset.remove(context); PinWallpaperAsset.changed(context) }
                                         hasPinWallpaper = withContext(Dispatchers.IO) { PinWallpaperAsset.exists(context) }
+                                        if (!hasPinWallpaper && state.settings.isOn(GlassToggle.GLASS_CENTER))
+                                            viewModel.onToggle(GlassToggle.GLASS_CENTER, false)
                                     }
                                 })
                         }

@@ -154,6 +154,19 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
     // surface, even when the decorative key effect is turned off.
     fun showingPanel(): Boolean = known.keys.any { visible(it) }
 
+    // Samsung can preinflate the bouncer behind the clock with alpha zero.
+    // Keep gesture exclusion conservative, but don't hide visual effects for
+    // an offscreen or fully transparent PIN panel.
+    fun coversClock(): Boolean = known.keys.any { panel ->
+        if (!visible(panel) || panel.width <= 0 || panel.height <= 0) return@any false
+        var node: View? = panel
+        while (node != null) {
+            if (node.alpha <= .01f || node.visibility != View.VISIBLE) return@any false
+            node = node.parent as? View
+        }
+        panel.getGlobalVisibleRect(android.graphics.Rect())
+    }
+
     private fun observe(root: ViewGroup, replay: Boolean) {
         if (known.put(root, true) == null) root.addOnAttachStateChangeListener(this)
         if (root.isAttachedToWindow && !watches.containsKey(root)) {
@@ -161,6 +174,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             root.viewTreeObserver.addOnGlobalLayoutListener(watch)
             watches[root] = watch
         }
+        if (enabled() && root.isAttachedToWindow) LockGlassAsset.watch(root.context)
         if (!enabled() || !visible(root)) {
             if (session?.root === root) stop()
             return
@@ -205,7 +219,11 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             safe {
                 HookReporter.pinSetting(GlassConfig.enabled && GlassConfig.pinKeyMotion)
                 if (!enabled() || session?.ios != GlassConfig.iosPin) stop()
-                if (enabled()) known.keys.firstOrNull { visible(it) }?.let { observe(it, false) }
+                if (enabled()) {
+                    val panels = known.keys.filter(::visible)
+                    val front = panels.firstOrNull { it.alpha > .01f && it.getGlobalVisibleRect(android.graphics.Rect()) }
+                    (front ?: panels.firstOrNull())?.let { observe(it, false) }
+                }
             }
         }
     }
@@ -213,7 +231,12 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
     fun onBackdropChanged() = safe {
         // A selected image is decoded asynchronously. Recheck previously
         // deferred keypads, including after the user removes the selection.
-        if (enabled() && known.keys.any { visible(it) }) refresh()
+        if (enabled() && known.keys.any { visible(it) }) {
+            refresh()
+            // A failed first decode or a deferred layout can leave the
+            // native keys cached. Rebind when a real texture arrives.
+            session?.root?.postInvalidateOnAnimation()
+        }
         session?.let { current ->
             runCatching { PinBackground.recheck(current.root) }
             current.refreshGlass()

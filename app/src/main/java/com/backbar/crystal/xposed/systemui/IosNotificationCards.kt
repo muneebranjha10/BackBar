@@ -257,9 +257,10 @@ internal object IosNotificationCards {
             v.alpha <= 0f || row.alpha <= 0f) return
         val locked = IosNotificationGeometry.locked(row.parent.field("mStatusBarState") as? Int,
             v.field("mOnKeyguard") == true || row.field("mOnKeyguard") == true)
-        if (!locked || !GlassConfig.lockCardGlass || PinKeyMotion.showingPanel() ||
+        if (!locked || !GlassConfig.lockCardGlass || PinKeyMotion.coversClock() ||
             !c.isHardwareAccelerated || !row.isShown || row.isPressed) return
-        if (!stacked && row.field("mDrawingAppearAnimation") == true) return
+        // During entry the stock drawing callback supplies the current bounds.
+        // Clip the same moving material to them instead of popping in at rest.
         val stock = v.field("mBackground") as? Drawable ?: return
         if (!stock.isVisible) return
         val rect = stock.bounds
@@ -346,8 +347,14 @@ internal object IosNotificationCards {
                 if (locked) {
                     glass.transmit(c, card.path, frame, x, y, b.width(), b.height(),
                         (if (stacked) StackMaterial.TRANSMISSION else .72f - .34f * GlassConfig.lockCardTint) * alpha / 255f,
-                        cardRadii = if (stacked) card.radii else null)
-                    if (stacked && glass.lensDrawn) return true
+                        cardRadii = card.radii)
+                    if (glass.lensDrawn) {
+                        if (firstLens) {
+                            firstLens = false
+                            HookEnv.log("$TAG: wallpaper refraction rendered")
+                        }
+                        return true
+                    }
                 }
             } finally {
                 c.restoreToCount(save)
@@ -517,7 +524,7 @@ internal object IosNotificationCards {
         Guard.run("$TAG.frame", Unit) {
             PinKeyMotion.onLiveTexture()
             com.backbar.crystal.xposed.navbar.LockscreenHomeIndicator.textureChanged()
-            if (active() && !PinKeyMotion.showingPanel()) {
+            if (active() && !PinKeyMotion.coversClock()) {
                 val kind = rowKind ?: return@run
                 for (v in cards.keys.toList()) {
                     if (v.isAttachedToWindow && v.isShown && v.alpha > 0f &&

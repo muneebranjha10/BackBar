@@ -157,7 +157,11 @@ internal object LockscreenHomeIndicator {
             if (controller != null && (panelRef?.get() !== controller || panelView.get() !== v)) {
                 panelView = WeakReference(v)
                 panelRef = WeakReference(controller)
-                v.post { discoverRoot(v); update() }
+                v.post {
+                    discoverRoot(v)
+                    update()
+                    NativeFaceSwipe.observePanel(controller)
+                }
             }
         }
         val controller = HookEnv.findClass(CONTROLLER)

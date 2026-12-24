@@ -32,7 +32,7 @@ public class CenterSettings extends Activity {
         text("Notification Center", 28);
         text("Swipe down from the left side of the status bar on Home. The right side stays with Android.", 14);
         preview = new CoverView(this, new CoverView.Host() {
-            public void closed() { preview.showOpen(); }
+            public void closed() { preview.setVisibility(View.GONE); }
             public void open(CoverView.Note n) { }
             public void dismiss(CoverView.Note n) { }
             public void torch() { }
@@ -43,11 +43,22 @@ public class CenterSettings extends Activity {
         preview.notes.add(sample);
         preview.cfg = Cfg.read(Store.get(this));
         preview.images(null, null);
+        new Thread(() -> {
+            try {
+                File photo = com.backbar.crystal.data.source.PinWallpaperAsset.INSTANCE.file(this);
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inSampleSize = 2;
+                Bitmap image = BitmapFactory.decodeFile(photo.getAbsolutePath(),opts);
+                if (image != null) runOnUiThread(() -> {
+                    if (!isDestroyed()) preview.images(image,null);
+                });
+            } catch (RuntimeException ignored) { /* keep the sample */ }
+        }).start();
         preview.setClipToOutline(true);
         preview.setOutlineProvider(new ViewOutlineProvider() {
             public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 36 * dp); }
         });
-        preview.setOnTouchListener((v, e) -> true);
+        preview.setEnabled(false);
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(px(260), px(563));
         plp.gravity = Gravity.CENTER_HORIZONTAL;
         plp.setMargins(0, px(14), 0, px(14));
