@@ -209,7 +209,7 @@ internal class BixbyMotion {
             val fold = smooth(0f,.84f,t)
             val b = from.blend(to,width)
             val h = from.h+(to.h-from.h)*fold+.009f*sin(PI.toFloat()*t*2f)*(1f-t)
-            return b.copy(h=h,r=min(h,b.w)*.5f,wave=from.wave*(1f-smooth(.09f,.48f,t)))
+            return b.copy(h=h,r=min(b.r,min(h,b.w)*.5f),wave=from.wave*(1f-smooth(.09f,.48f,t)))
         }
         val f = if (stage == Stage.THINKING) spring(t*.36f)/spring(.36f)
             else if (stage == Stage.ANSWER && from.dots > .5f) spring(t*.37f)/spring(.37f)
@@ -254,7 +254,7 @@ internal class BixbyMotion {
         private val rest = Bubble(.356f,.089f,.0445f,0f,0f,0f,.032f)
         val lens = Bubble(.382f,.312f,.156f,1f,0f,1f)
         const val TYPE_MS = 360L
-        private val search = Bubble(.94f,.258f,.129f,0f,0f,1f,.023f)
+        val search = Bubble(.94f,.258f,.129f,0f,0f,1f,.023f)
         private val capsule = Bubble(.632f,.156f,.078f,0f,0f,1f,.036f,1f)
         private val answer = Bubble(.94f,.52f,.12f,0f,1f,1f)
     }

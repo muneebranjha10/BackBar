@@ -9,6 +9,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BixbyMotionTest {
+    @Test fun answerToSearchKeepsCornersAndStaysOpen() {
+        val m = BixbyMotion()
+        m.show(Stage.ANSWER,0)
+        val card = m.sample(1100)
+        m.show(Stage.TYPING,1100)
+        assertEquals(card,m.sample(1100))
+        assertEquals(BixbyMotion.search,m.sample(1500))
+        m.show(Stage.TYPING,2600)
+        assertEquals(BixbyMotion.search,m.sample(4000))
+    }
+
     @Test fun searchWidensBeforeTheFieldSettles() {
         val m = BixbyMotion()
         m.show(Stage.LISTENING,0)

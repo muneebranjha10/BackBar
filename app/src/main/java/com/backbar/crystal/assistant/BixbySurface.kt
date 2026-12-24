@@ -90,6 +90,12 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
     fun replyFrame(now: Long): Bubble? =
         if (motion.stage == Stage.ANSWER) motion.sample(now) else null
 
+    var editorVisible = false
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
     fun show(stage: Stage, answerHeight: Float = .52f, now: Long = SystemClock.uptimeMillis(),
              answerWidth: Float = .94f) {
         val was = motion.stage
@@ -170,10 +176,10 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
                 label.alpha = (255*t*f.opacity).roundToInt().coerceIn(0,255)
                 val mid = top+h*(.5f+.09f*(1f-t))
                 val x = cx-rx+w*(if (typing) .105f else .178f)
-                canvas.drawText(if (typing) "Ask Bixby" else "Thinking…",x,
+                if (!typing || !editorVisible) canvas.drawText(if (typing) "Ask Bixby" else "Thinking…",x,
                     mid-(label.ascent()+label.descent())*.5f,label)
                 if (typing) {
-                    canvas.drawRoundRect(x-w*.012f,mid-w*.029f,x-w*.007f,mid+w*.029f,w*.002f,w*.002f,label)
+                    if (!editorVisible) canvas.drawRoundRect(x-w*.012f,mid-w*.029f,x-w*.007f,mid+w*.029f,w*.002f,w*.002f,label)
                     label.alpha = (255f*f.opacity*((reveal-.35f)/.45f).coerceIn(0f,1f)).roundToInt()
                     val mic = cx+rx-w*.112f
                     canvas.drawRoundRect(mic-.009f*w,mid-.023f*w,mic+.009f*w,mid+.006f*w,.009f*w,.009f*w,label)

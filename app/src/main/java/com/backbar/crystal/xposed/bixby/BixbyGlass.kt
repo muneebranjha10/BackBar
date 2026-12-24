@@ -6,6 +6,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.graphics.Rect
 import android.widget.ScrollView
+import android.widget.EditText
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.RuntimeShader
@@ -273,17 +274,15 @@ half4 main(float2 p) {
             schedule(0)
         }
 
-        // Restore the real toolbar before asking Bixby to handle input. Only
-        // known native buttons may be activated. Never synthesize a request.
+        // Both entry points keep the launcher lens alive during keyboard startup.
         private fun followUp(action: Int) {
             if (active !== this || !answering || !surface.sheet.open) return
-            nativeInput(action)
+            if (action == 1) beginTyping() else nativeInput(action)
         }
 
         private fun nativeInput(action: Int) {
             stop()
             val names = when (action) {
-                1 -> listOf("flexible_keyboard_button","keyboard_button","btn_keyboard","keyboard_icon")
                 2 -> listOf("flexible_mic_button","mic_button","btn_mic","microphone_button")
                 else -> return
             }
@@ -297,15 +296,47 @@ half4 main(float2 p) {
             }
         }
         private var typingUntil = 0L
+        private var keyboardRequested = false
+        private var keyboardSeen = false
+        private fun beginTyping() {
+            if (closing || typingUntil != 0L || keyguard?.isKeyguardLocked != false) return
+            val animate = ValueAnimator.areAnimatorsEnabled()
+            val fold = surface.sheet.open && animate
+            if (surface.sheet.open) toggleSheet(false)
+            typingUntil = SystemClock.uptimeMillis() + (if (fold) 450L else 0L) +
+                (if (animate) BixbyMotion.TYPE_MS else 0L)
+            schedule(0)
+        }
+
+        private fun updateKeyboard(now: Long, ime: Boolean): Boolean {
+            // Start the system keyboard during the last part of the expansion.
+            if (now < typingUntil-134L) return true
+            if (!keyboardRequested) {
+                keyboardRequested = true
+                val button = listOf("flexible_keyboard_button","keyboard_button","btn_keyboard","keyboard_icon")
+                    .firstNotNullOfOrNull { name ->
+                        window.part(name)?.takeIf { it.isShown && it.isEnabled && it.isClickable }
+                    } ?: return false
+                if (!button.performClick() || active !== this || closing) return false
+            }
+            if (keyboardSeen && !ime) return false
+            keyboardSeen = keyboardSeen || ime
+            if (now < typingUntil) return true
+            val input = window.findFocus() as? EditText
+            if (input == null || !input.isShown || input.width <= 0 || input.height <= 0)
+                return !surface.editorVisible && now-typingUntil < 850L
+            return placement.bindEditor(input)
+        }
         private val orbTap = View(window.context).apply {
             visibility = View.INVISIBLE
             contentDescription = "Type to Bixby"
             setOnClickListener {
-                if (active === this@Session && !closing && lastStage == Stage.LISTENING &&
+                if (active === this@Session && !closing && surface.editorVisible &&
+                    keyguard?.isKeyguardLocked == false) {
+                    nativeInput(2)
+                } else if (active === this@Session && !closing && lastStage == Stage.LISTENING &&
                     typingUntil == 0L && keyguard?.isKeyguardLocked == false) {
-                    typingUntil = SystemClock.uptimeMillis() +
-                        if (ValueAnimator.areAnimatorsEnabled()) BixbyMotion.TYPE_MS else 0L
-                    schedule(0)
+                    beginTyping()
                 }
             }
         }
@@ -343,8 +374,9 @@ half4 main(float2 p) {
                     if (!attached && GlassTiming.retryStartup(now-started)) return schedule(32L)
                     return stop()
                 }
+                val ime = window.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
                 if (dim.height < 1 || dim.width < min(window.rootView.width,window.rootView.height)*.90f ||
-                    window.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) {
+                    (ime && typingUntil == 0L)) {
                     if (!attached && GlassTiming.retryStartup(now-started)) return schedule(32L)
                     return stop()
                 }
@@ -368,8 +400,10 @@ half4 main(float2 p) {
                 // Silence isn't a dismissal. Only the window owns that lifecycle.
                 val routed = route.update(state,phase,result,now)
                 // Never give up the glass lease just because a placeholder is slow.
-                if (typingUntil != 0L && now >= typingUntil) return nativeInput(1)
-                val stage = if (typingUntil != 0L) Stage.TYPING
+                val typing = typingUntil != 0L
+                if (typing && !updateKeyboard(now,ime)) return stop()
+                val stage = if (typing && surface.sheet.progress(now) > 0f) Stage.ANSWER
+                    else if (typing) Stage.TYPING
                     else if (route.timedOut(now) && result && routed == Stage.LISTENING &&
                     state != "LISTENING") Stage.ANSWER else routed
                 // Silence and recognition gaps must not create fabricated peaks.
@@ -377,15 +411,20 @@ half4 main(float2 p) {
                 if (listen && listener == null) listener = SpeechLight()
                 if (!listen) listener = null
                 surface.speech = listener
-                if (stage.isOrb) {
+                if (stage.isOrb || surface.editorVisible) {
+                    val mic = surface.editorVisible
                     val lp = orbTap.layoutParams as FrameLayout.LayoutParams
-                    val w = (unit*BixbyMotion.lens.w).roundToInt()
+                    val w = (unit*(if (mic) .115f else BixbyMotion.lens.w)).roundToInt()
                     if (lp.width != w) {
                         lp.width = w
-                        lp.height = (unit*BixbyMotion.lens.h).roundToInt()
+                        lp.height = if (mic) w else (unit*BixbyMotion.lens.h).roundToInt()
+                        orbTap.contentDescription = if (mic) "Speak to Bixby" else "Type to Bixby"
                         orbTap.layoutParams = lp
                     }
-                    orbTap.y = unit*BixbyMotion.TOP
+                    orbTap.translationX = if (mic) unit*(BixbyMotion.search.w*.5f-.112f) else 0f
+                    dim.getLocationOnScreen(anchor)
+                    orbTap.y = if (mic) max(0f,unit*BixbyMotion.search.top-anchor[1]) +
+                        unit*BixbyMotion.search.h*.5f-w*.5f else unit*BixbyMotion.TOP
                     orbTap.visibility = View.VISIBLE
                 } else orbTap.visibility = View.INVISIBLE
                 answering = stage == Stage.ANSWER
@@ -446,7 +485,7 @@ half4 main(float2 p) {
                     lastUnit = unit
                     lastAnchor = anchor[1]
                 }
-                schedule(if (answering) 85L else 40L)
+                schedule(if (typing && !surface.editorVisible) 16L else if (answering) 85L else 40L)
             }.onFailure { report(it); stop() }
         }
         private fun schedule(ms: Long) {
@@ -498,7 +537,7 @@ half4 main(float2 p) {
             bar.visibility = View.INVISIBLE
             collapse.visibility = View.INVISIBLE
             surface.sheet.set(false,SystemClock.uptimeMillis(),false)
-            val canAnimate = surface.visibility == View.VISIBLE && attached &&
+            val canAnimate = !surface.editorVisible && surface.visibility == View.VISIBLE && attached &&
                 ValueAnimator.areAnimatorsEnabled() && power?.isInteractive == true &&
                 keyguard?.isKeyguardLocked == false && enabled()
             if (animate && canAnimate && dim.isAttachedToWindow) {
@@ -678,6 +717,81 @@ half4 main(float2 p) {
             clippedHeight = if (bottom == null) -1 else height
         }
 
+        // Keep the focused Samsung editor, its input connection and submit action.
+        // Never read the query. Unknown hierarchies fall back to the stock window.
+        private var editor: EditText? = null
+        private var branch: View? = null
+        private var undoEditor: (() -> Unit)? = null
+        fun bindEditor(input: EditText): Boolean {
+            if (editor != null) return editor === input && input.isEnabled
+            if (!input.isEnabled || !input.onCheckIsTextEditor() ||
+                input.transformationMethod is android.text.method.PasswordTransformationMethod ||
+                (input.inputType and android.text.InputType.TYPE_MASK_CLASS) != android.text.InputType.TYPE_CLASS_TEXT)
+                return false
+            var child: View = input
+            while (child.parent !== content) child = child.parent as? View ?: return false
+            if (child === area) return false
+            // The toolbar may paint a second opaque pill behind the field.
+            // Only clear plain decorative fills, leaving stateful controls intact.
+            val fills = mutableListOf<Pair<View,android.graphics.drawable.Drawable>>()
+            var parent = input.parent as? View
+            while (parent != null && parent !== content) {
+                val fill = parent.background
+                if (fill is android.graphics.drawable.ColorDrawable && !fill.isStateful)
+                    fills.add(parent to fill)
+                parent = parent.parent as? View
+            }
+            val originalWidth = input.layoutParams.width
+            val fieldWidth = (BixbyMotion.unit(surface.width,surface.height)*.65f).roundToInt()
+            val fit = fieldWidth > 0 && input.width > fieldWidth
+            val bg = input.background
+            val colors = input.textColors
+            val hints = input.hintTextColors
+            undoEditor = {
+                if (fit && input.layoutParams.width == fieldWidth)
+                    input.layoutParams = input.layoutParams.apply { width = originalWidth }
+                fills.forEach { (v,fill) -> if (v.background == null) v.background = fill }
+                if (input.background == null) input.background = bg
+                input.setTextColor(colors)
+                input.setHintTextColor(hints)
+            }
+            editor = input
+            branch = child
+            fills.forEach { (v,_) -> v.background = null }
+            if (fit) input.layoutParams = input.layoutParams.apply { width = fieldWidth }
+            input.background = null
+            input.setTextColor(android.graphics.Color.WHITE)
+            input.setHintTextColor(0xcfffffff.toInt())
+            return true
+        }
+
+        private fun placeEditor(dim: View, input: EditText): Boolean {
+            if (!input.hasFocus() || !input.isShown || branch?.parent !== content) return false
+            val w = BixbyMotion.unit(dim.width,dim.height)
+            val shape = BixbyMotion.search
+            // Let the real editor remeasure so horizontal scrolling and selection
+            // use the available width instead of clipping the cursor at the mic.
+            if (input.width > (w*.65f).roundToInt() && input.isLayoutRequested) return true
+            if (input.width !in (w*.22f).toInt()..(w*.65f).roundToInt() ||
+                input.height !in 1..(w*.21f).toInt()) return false
+            dim.getLocationOnScreen(xy)
+            val targetX = xy[0]+dim.width/2-((shape.w*.5f-.105f)*w).roundToInt()
+            val targetY = max(xy[1],(w*shape.top).roundToInt())+(w*shape.h*.5f).roundToInt()
+            input.getLocationOnScreen(xy)
+            horizontal.to(content.left+targetX-xy[0])
+            vertical.to(content.top+targetY-xy[1]-input.height/2)
+            content.getLocationOnScreen(xy)
+            val x = targetX-xy[0]
+            val y = targetY-xy[1]-input.height/2
+            if (x < 0 || y < 0 || x+input.width > content.width || y+input.height > content.height) return false
+            if (!clipping) previousClip = content.clipBounds
+            slice.set(x,y,x+input.width,y+input.height)
+            if (content.clipBounds != slice) content.clipBounds = slice
+            clipping = true
+            surface.editorVisible = true
+            return true
+        }
+
         var reserve = 0
         private var cardHeight = .52f
         fun height() = cardHeight
@@ -689,7 +803,7 @@ half4 main(float2 p) {
             val iterator = hidden.entries.iterator()
             while (iterator.hasNext()) {
                 val (child,shift) = iterator.next()
-                if (child.parent !== content || (child === area && answering)) {
+                if (child.parent !== content || child === branch || (child === area && answering)) {
                     shift.reset()
                     iterator.remove()
                 }
@@ -698,9 +812,10 @@ half4 main(float2 p) {
             // cannot intercept taps like alpha-zero buttons would.
             for (i in 0 until content.childCount) {
                 val child = content.getChildAt(i)
-                if (child === area && answering) continue
+                if (child === branch || (child === area && answering)) continue
                 hidden.getOrPut(child) { Shift(child,true) }.to(-2*dim.width-child.width)
             }
+            editor?.let { return placeEditor(dim,it) }
             if (!answering) {
                 resetSlice()
                 if (!preserveReveal) longReply = false
@@ -807,7 +922,12 @@ half4 main(float2 p) {
             lastOpacity = -1f
         }
         fun restore() {
+            surface.editorVisible = false
+            editor = null
+            branch = null
             resetSlice()
+            undoEditor?.invoke()
+            undoEditor = null
             trimParent(null)
             probe.reset()
             clearReplyEffect()

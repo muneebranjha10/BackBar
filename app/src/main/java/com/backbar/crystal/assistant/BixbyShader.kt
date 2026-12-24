@@ -61,9 +61,11 @@ uniform float onset;
 float4 panel(float d, float y, float x) {
     float folded = .14+.26*smoothstep(.48,1.,y);
     float3 ink = float3(.019,.019,.027)*(1.-.8*card)+float3(.05,.04,.09)*folded;
-    float transmit = mix(smoothstep(-.04,.88,y), smoothstep(-.23,1.,y),card);
+    float transmit = mix(smoothstep(-.32,.82,y), smoothstep(-.23,1.,y),card);
     // A translucent neutral bed behind the text, clearing towards the foot.
     float a = .998 - (.86+.01*card)*transmit;
+    // Keep the text legible while transmitting the launcher through the shoulders.
+    a -= (1.-card)*.16*smoothstep(.57,.98,abs(x))*smoothstep(-.68,.04,y)*(1.-transmit);
     // Leave the text bed dark, with a continuous graphite-to-clear foot.
     ink += card*float3(.018,.019,.027)*(1.-transmit);
     float glint = card*ga((y-.90)*16.)*exp(-max(0.,d)*6./size.y);
