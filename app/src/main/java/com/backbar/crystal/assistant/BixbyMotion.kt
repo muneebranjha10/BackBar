@@ -69,7 +69,7 @@ internal class SpeechLight {
 }
 
 internal enum class Stage {
-    CLOSED, LISTENING, THINKING, ANSWER;
+    CLOSED, LISTENING, THINKING, ANSWER, TYPING;
     val isOrb get() = this == LISTENING
 }
 
@@ -102,6 +102,7 @@ internal class BixbyMotion {
             Stage.CLOSED -> rest
             Stage.LISTENING -> lens
             Stage.THINKING -> capsule
+            Stage.TYPING -> search
             Stage.ANSWER -> answer.copy(h = height.coerceIn(.29f,1.12f),w = width.coerceIn(.94f,3.2f))
         }
         // Duplicate state polls must not restart an in-flight transition.
@@ -119,6 +120,7 @@ internal class BixbyMotion {
         gather = if (stage.isOrb && from.wave > .999f && from.h > .29f) 0L else 160L
         duration = if (!animate) 0L else when (next) {
             Stage.THINKING -> 360L
+            Stage.TYPING -> TYPE_MS
             Stage.LISTENING -> if (opening) 720L else 300L
             Stage.ANSWER -> if (stage == next) 145L else 300L
             Stage.CLOSED -> gather + RELEASE
@@ -132,6 +134,14 @@ internal class BixbyMotion {
         return if (stage == Stage.THINKING) Spinner.phase(age) else exitPhase
     }
     private var exitPhase = 0f
+    // Keep the initial spinner compact. A longer wait makes room for status.
+    fun statusProgress(now: Long): Float {
+        if (stage != Stage.THINKING) return 0f
+        if (!enabled) return 1f
+        val t = ((now-start-900L)/450f).coerceIn(0f,1f)
+        val x = sqrt(195f)*.45f
+        return (1f-(1f+x*t)*exp(-x*t))/(1f-(1f+x)*exp(-x))
+    }
     fun moving(now: Long) = now-start < duration
     fun time(now: Long) = if (enabled) (now-born).coerceAtLeast(0L)/1000f else .85f
     fun closing(now: Long) = if (stage == Stage.CLOSED && enabled)
@@ -151,7 +161,7 @@ internal class BixbyMotion {
             val settle = smooth(.35f,.72f,t)
             val depth = grow + (1f-grow)*settle
             val breath = sin(5.1f*t)*smooth(.3f,.72f,t)
-            val w = .356f+.062f*depth+.0027f*breath
+            val w = .356f+.026f*depth+.0027f*breath
             val h = .089f+.223f*depth-.0037f*breath
             return Bubble(w,h,h*.5f,1f,0f,smooth(0f,.038f,t),.032f-.023f*depth)
         }
@@ -162,13 +172,15 @@ internal class BixbyMotion {
         val y = (1f-smooth(.13f,.432f,c))*
             (1f+.060f*kick+.132f*neck)
         val breath = sin(5.1f*t)*smooth(.3f,.72f,t)*(1f-smooth(-.1f,.12f,c))
-        val w = .032f+.386f*x+.0027f*breath
+        val w = .032f+.350f*x+.0027f*breath
         val h = .032f+.280f*y-.0037f*breath
         val top = .030f-.021f*smooth(0f,.204f,t)*(1f-smooth(.15f,.43f,c))
         val alpha = smooth(-.06f,.08f,t)*(1f-smooth(.395f,.475f,c))
         return Bubble(w,h,min(w,h)*.5f,1f,0f,alpha,top)
     }
     fun sample(now: Long): Bubble {
+        if (stage == Stage.THINKING && now-start >= duration)
+            return capsule.blend(search.copy(dots = 1f),statusProgress(now))
         if (!enabled) return to
         if (now <= start && duration > 0) return from
         val age = time(now)
@@ -188,7 +200,7 @@ internal class BixbyMotion {
             val z = sqrt(195f)*seconds
             return 1f-(1f+z)*exp(-z)
         }
-        val f = if (stage == Stage.THINKING) spring(t*.36f)/spring(.36f)
+        val f = if (stage == Stage.THINKING || stage == Stage.TYPING) spring(t*.36f)/spring(.36f)
             else 1f - u*u*u*(1f+.95f*t)
         val v = from.blend(if (stage.isOrb) orb(age,-1f) else to, f)
         val kick = if (stage != Stage.CLOSED)
@@ -228,7 +240,9 @@ internal class BixbyMotion {
 
         const val TOP = .009f
         private val rest = Bubble(.356f,.089f,.0445f,0f,0f,0f,.032f)
-        val lens = Bubble(.418f,.312f,.156f,1f,0f,1f)
+        val lens = Bubble(.382f,.312f,.156f,1f,0f,1f)
+        const val TYPE_MS = 360L
+        private val search = Bubble(.94f,.204f,.102f,0f,0f,1f,.028f)
         private val capsule = Bubble(.632f,.156f,.078f,0f,0f,1f,.036f,1f)
         private val answer = Bubble(.94f,.52f,.12f,0f,1f,1f)
     }

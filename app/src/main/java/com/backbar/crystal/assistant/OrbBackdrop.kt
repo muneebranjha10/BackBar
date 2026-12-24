@@ -206,7 +206,8 @@ internal class OrbBackdrop(
                     android.util.Log.i("LiquidBarLens","Local refraction active " + regionW + "x" + regionH)
                 }
             }
-            if (moving || (animate && motion.stage.isOrb)) {
+            if (moving || (animate && (motion.stage.isOrb ||
+                    (motion.stage == Stage.THINKING && motion.statusProgress(now) < 1f)))) {
                 if (economical) postInvalidateDelayed(30L) else postInvalidateOnAnimation()
             }
         } catch (failure: Throwable) {

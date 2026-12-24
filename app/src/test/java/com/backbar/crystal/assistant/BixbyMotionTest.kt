@@ -9,6 +9,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BixbyMotionTest {
+    @Test fun typingAndStatusKeepContinuity() {
+        val m = BixbyMotion()
+        m.show(Stage.LISTENING,0)
+        val f = m.sample(1100)
+        m.show(Stage.TYPING,1100)
+        assertEquals(f,m.sample(1100))
+        assertTrue(m.sample(1260).w > .70f)
+        assertEquals(.94f,m.sample(1100+BixbyMotion.TYPE_MS).w,0f)
+        m.show(Stage.THINKING,1600)
+        assertEquals(.632f,m.sample(2400).w,0f)
+        assertTrue(m.sample(2600).w in .64f.. .93f)
+        val expanded = m.sample(3000)
+        assertEquals(.94f,expanded.w,.001f)
+        m.show(Stage.ANSWER,3000)
+        assertEquals(expanded,m.sample(3000))
+    }
+
     @Test fun glintTravelsClockwiseAndFreezesOnDismissal() {
         val m = BixbyMotion()
         m.show(Stage.THINKING,100)
@@ -59,7 +76,7 @@ class BixbyMotionTest {
             assertTrue(f.top+f.h >= last.top+last.h)
             last = f
         }
-        assertEquals(.418f,last.w,.005f)
+        assertEquals(.382f,last.w,.005f)
         assertEquals(.312f,last.h,.013f)
         motion.show(Stage.THINKING,330)
         assertEquals(0f,motion.sample(370).dots,0f)
@@ -179,7 +196,7 @@ class BixbyMotionTest {
         assertTrue(m.sample(490).h in .305f.. .318f)
         assertTrue(m.moving(719))
         assertFalse(m.moving(720))
-        assertEquals(.418f,m.sample(1152).w,.003f)
+        assertEquals(.382f,m.sample(1152).w,.003f)
         assertEquals(.312f,m.sample(1152).h,.004f)
         assertEquals(1f,m.sample(1152).wave,0f)
         m.show(Stage.ANSWER,1210)
@@ -244,7 +261,7 @@ class BixbyMotionTest {
         for (i in 0..400) {
             val t = 70L*i
             val v = m.sample(t)
-            m.show(Stage.entries[(i+1)%4],t)
+            m.show(Stage.entries[(i+1)%Stage.entries.size],t)
             assertEquals(v,m.sample(t))
             assertTrue(v.h >= v.r*2-.0001f)
             assertTrue(v.wave in 0f..1f && v.opacity in 0f..1f)

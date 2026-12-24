@@ -277,6 +277,10 @@ half4 main(float2 p) {
         // known native buttons may be activated. Never synthesize a request.
         private fun followUp(action: Int) {
             if (active !== this || !answering || !surface.sheet.open) return
+            nativeInput(action)
+        }
+
+        private fun nativeInput(action: Int) {
             stop()
             val names = when (action) {
                 1 -> listOf("flexible_keyboard_button","keyboard_button","btn_keyboard","keyboard_icon")
@@ -289,6 +293,19 @@ half4 main(float2 p) {
                     names.firstNotNullOfOrNull { name ->
                         window.part(name)?.takeIf { it.isShown && it.isEnabled && it.isClickable }
                     }?.performClick()
+                }
+            }
+        }
+        private var typingUntil = 0L
+        private val orbTap = View(window.context).apply {
+            visibility = View.INVISIBLE
+            contentDescription = "Type to Bixby"
+            setOnClickListener {
+                if (active === this@Session && !closing && lastStage == Stage.LISTENING &&
+                    typingUntil == 0L && keyguard?.isKeyguardLocked == false) {
+                    typingUntil = SystemClock.uptimeMillis() +
+                        if (ValueAnimator.areAnimatorsEnabled()) BixbyMotion.TYPE_MS else 0L
+                    schedule(0)
                 }
             }
         }
@@ -336,6 +353,7 @@ half4 main(float2 p) {
                     surface.failure = { stop() }
                     dim.addView(surface,0,FrameLayout.LayoutParams(-1,-1))
                     attached = true
+                    dim.addView(orbTap,FrameLayout.LayoutParams(1,1,Gravity.TOP or Gravity.CENTER_HORIZONTAL))
                     dim.addView(scroll,FrameLayout.LayoutParams(1,1))
                     dim.addView(expand,FrameLayout.LayoutParams((unit*.32f).roundToInt(),
                         (unit*.105f).roundToInt()))
@@ -350,13 +368,26 @@ half4 main(float2 p) {
                 // Silence isn't a dismissal. Only the window owns that lifecycle.
                 val routed = route.update(state,phase,result,now)
                 // Never give up the glass lease just because a placeholder is slow.
-                val stage = if (route.timedOut(now) && result && routed == Stage.LISTENING &&
+                if (typingUntil != 0L && now >= typingUntil) return nativeInput(1)
+                val stage = if (typingUntil != 0L) Stage.TYPING
+                    else if (route.timedOut(now) && result && routed == Stage.LISTENING &&
                     state != "LISTENING") Stage.ANSWER else routed
                 // Silence and recognition gaps must not create fabricated peaks.
                 val listen = stage == Stage.LISTENING && (state == "LISTENING" || state == "STREAMING")
                 if (listen && listener == null) listener = SpeechLight()
                 if (!listen) listener = null
                 surface.speech = listener
+                if (stage.isOrb) {
+                    val lp = orbTap.layoutParams as FrameLayout.LayoutParams
+                    val w = (unit*BixbyMotion.lens.w).roundToInt()
+                    if (lp.width != w) {
+                        lp.width = w
+                        lp.height = (unit*BixbyMotion.lens.h).roundToInt()
+                        orbTap.layoutParams = lp
+                    }
+                    orbTap.y = unit*BixbyMotion.TOP
+                    orbTap.visibility = View.VISIBLE
+                } else orbTap.visibility = View.INVISIBLE
                 answering = stage == Stage.ANSWER
                 if (!answering) surface.sheet.set(false,now,false)
                 val bottom = dim.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars() or
@@ -463,6 +494,7 @@ half4 main(float2 p) {
             listener = null
             surface.speech = null
             answering = false
+            orbTap.visibility = View.INVISIBLE
             bar.visibility = View.INVISIBLE
             collapse.visibility = View.INVISIBLE
             surface.sheet.set(false,SystemClock.uptimeMillis(),false)
@@ -486,6 +518,7 @@ half4 main(float2 p) {
             window.removeCallbacks(reveal)
             runCatching {
                 if (dim.viewTreeObserver.isAlive) dim.viewTreeObserver.removeOnPreDrawListener(this)
+                if (orbTap.parent === dim) dim.removeView(orbTap)
                 if (bar.parent === dim) dim.removeView(bar)
                 if (collapse.parent === dim) dim.removeView(collapse)
                 if (scroll.parent === dim) dim.removeView(scroll)

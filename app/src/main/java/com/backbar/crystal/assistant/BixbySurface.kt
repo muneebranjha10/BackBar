@@ -47,6 +47,16 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
             intArrayOf(0xffffffff.toInt(),0xbbfff8ed.toInt(),0x38fff4e8,0x00fff4e8),
             floatArrayOf(0f,.20f,.52f,1f),Shader.TileMode.CLAMP)
     }
+    // Keep the text bed dark while the lower lip still transmits Home.
+    private val bed = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(0f,0f,0f,1f,
+            intArrayOf(0xff08080a.toInt(),0xf008080a.toInt(),0xcc09090b.toInt(),0x0009090b),
+            floatArrayOf(0f,.65f,.85f,.988f),Shader.TileMode.CLAMP)
+    }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        typeface = Typeface.create("sans-serif-medium",Typeface.NORMAL)
+    }
     private val birth = SystemClock.uptimeMillis()
     var failure: (() -> Unit)? = null
     var speech: SpeechLight? = null
@@ -142,7 +152,36 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
                 postInvalidateOnAnimation()
             shell.alpha = (255*f.opacity*(1f-progress)).roundToInt().coerceIn(0,255)
             val pad = if (f.wave>.001f) w*.106f else 1f
+            if (f.card > 0f && progress < 1f && h > 0f) {
+                val layer = canvas.save()
+                canvas.translate(cx-rx,top)
+                canvas.scale(1f,h)
+                bed.alpha = (255f*f.opacity*f.card*(1f-progress)).roundToInt().coerceIn(0,255)
+                canvas.drawRoundRect(0f,0f,2f*rx,1f,w*f.r,w*f.r/h,bed)
+                canvas.restoreToCount(layer)
+            }
             if (shell.alpha>0) canvas.drawRect(cx-rx-pad,top-pad,cx+rx+pad,top+h+pad,shell)
+            val typing = motion.stage == Stage.TYPING
+            val reveal = if (typing) 1f-f.wave else motion.statusProgress(now)
+            if (reveal > .25f) {
+                val t = ReplySheet.barReveal(reveal)
+                label.textSize = w*.046f
+                label.alpha = (255*t*f.opacity).roundToInt().coerceIn(0,255)
+                val mid = top+h*.5f
+                val x = cx-rx+w*(if (typing) .082f else .178f)
+                canvas.drawText(if (typing) "Ask Bixby" else "Thinking…",x,
+                    mid-(label.ascent()+label.descent())*.5f,label)
+                if (typing) {
+                    canvas.drawRoundRect(x-w*.012f,mid-w*.029f,x-w*.007f,mid+w*.029f,w*.002f,w*.002f,label)
+                    val mic = cx+rx-w*.088f
+                    canvas.drawRoundRect(mic-.009f*w,mid-.023f*w,mic+.009f*w,mid+.006f*w,.009f*w,.009f*w,label)
+                    label.style = Paint.Style.STROKE
+                    label.strokeWidth = .004f*w
+                    canvas.drawArc(mic-.016f*w,mid-.017f*w,mic+.016f*w,mid+.015f*w,0f,180f,false,label)
+                    canvas.drawLine(mic,mid+.015f*w,mic,mid+.024f*w,label)
+                    label.style = Paint.Style.FILL
+                }
+            }
             if (f.dots > .01f) {
                 val cycle = motion.dotPhase(now)
                 val fade = f.dots*f.dots*f.opacity
