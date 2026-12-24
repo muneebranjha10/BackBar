@@ -16,6 +16,7 @@ internal class SpeechLight {
 
     private var vendorAt = -1L
     private var accent = 0f
+    private var noiseDb = Float.NaN
 
     // Android's recognizer reports dB, unlike Samsung's linear UI callback.
     // Never mix the two gain scales. Prefer Samsung when both are firing.
@@ -26,7 +27,18 @@ internal class SpeechLight {
     }
 
     @Synchronized fun offer(rms: Float, now: Long) {
-        if (!rms.isFinite() || rms < 0f || now < last) return
+        if (!rms.isFinite() || now < last) return
+        // Some meters expose a negative dB floor. Establish the quiet value
+        // first so a constant negative reading never drives the animation.
+        if (rms < 0f) {
+            if (rms < -120f) return
+            if (noiseDb.isNaN() || now-last > 900L) noiseDb = rms
+            noiseDb = min(rms,noiseDb)
+            target = ((rms-noiseDb-4f)/20f).coerceIn(0f,1f)
+            last = now
+            vendorAt = now
+            return
+        }
         val dt = if (last < 0) 0f else (now-last).coerceAtMost(500).toFloat()
         last = now
         if (vendorAt < 0 || now-vendorAt > 900L) {
@@ -97,6 +109,7 @@ internal class BixbyMotion {
             stage = next
             return
         }
+        exitPhase = dotPhase(now)
         from = sample(now)
         start = now
         enabled = animate
@@ -113,6 +126,12 @@ internal class BixbyMotion {
         stage = next
         to = target
     }
+    fun dotPhase(now: Long): Float {
+        if (!enabled) return 0f
+        val age = (now-start).coerceAtLeast(0L)
+        return if (stage == Stage.THINKING) Spinner.phase(age) else exitPhase
+    }
+    private var exitPhase = 0f
     fun moving(now: Long) = now-start < duration
     fun time(now: Long) = if (enabled) (now-born).coerceAtLeast(0L)/1000f else .85f
     fun closing(now: Long) = if (stage == Stage.CLOSED && enabled)
@@ -287,4 +306,13 @@ internal object ReplyViewport {
 
     fun offset(scroll: Int, result: Int, extent: Int) =
         scroll.coerceIn(0,(result-extent).coerceAtLeast(0))
+}
+
+/** Six white beads. The leading glint traverses one quadrant per 250 ms. */
+internal object Spinner {
+    fun phase(ms: Long) = (ms % 1000L)*.0062831853f
+    fun brightness(angle: Float, phase: Float): Float {
+        val x = .5f+.5f*cos(phase-angle)
+        return x*x*x
+    }
 }

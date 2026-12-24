@@ -9,6 +9,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BixbyMotionTest {
+    @Test fun glintTravelsClockwiseAndFreezesOnDismissal() {
+        val m = BixbyMotion()
+        m.show(Stage.THINKING,100)
+        for (i in 0..5) {
+            val phase = m.dotPhase(100L + (1000L*i+3)/6)
+            assertTrue(Spinner.brightness(i*1.0471976f,phase) > .999f)
+            assertTrue(Spinner.brightness(i*1.0471976f+3.141593f,phase) < .001f)
+        }
+        val before = m.dotPhase(864)
+        m.show(Stage.ANSWER,864)
+        assertEquals(before,m.dotPhase(915),0f)
+    }
+
+    @Test fun negativeDbMeterRespondsToSpeechAboveNoiseFloor() {
+        val light = SpeechLight()
+        light.offer(-62f,10)
+        assertEquals(0f,light.amplitude(20),0f)
+        light.offer(-60f,30)
+        assertEquals(0f,light.amplitude(40),0f)
+        light.offer(-30f,60)
+        assertTrue(light.amplitude(102) > .8f)
+        assertEquals(0f,light.amplitude(1200),0f)
+    }
+
     @Test fun dbFallbackRespectsVendorAndSilence() {
         val light = SpeechLight()
         light.offerDb(-2f,0)

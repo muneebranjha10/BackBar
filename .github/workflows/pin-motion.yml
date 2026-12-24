@@ -1,7 +1,7 @@
 name: LiquidBar PIN motion test
 on:
   push:
-    branches: [test/liquidbar-pin70, test/liquidbar-pin-motion, fix/siri-pin41, feature/glasmio-017]
+    branches: [test/liquidbar-pin71, test/liquidbar-pin-motion, fix/siri-pin41, feature/glasmio-017]
     paths:
       - '.github/workflows/pin-motion.yml'
       - 'app/**'
@@ -166,6 +166,10 @@ jobs:
           assert np.abs(live[100:188].astype(float)-bubble(324,248,124,1,0,1.90)[100:188]).mean()>5
           assert (strip[:,:,0]-strip[:,:,2]).max() > 20
           assert (strip[:,:,2]-strip[:,:,0]).max() > 20
+          assert np.ptp(strip,axis=2).max() > 135
+          for frame in (live, calm, wait):
+              silhouette = frame[:,:,3] > 4
+              assert np.abs(silhouette.sum(axis=0).astype(int)-silhouette.sum(axis=0)[::-1]).max() <= 2
           assert strip.min(axis=2).max() > 195
           assert calm[40,224,:3].max() < 12
           resting = calm[111:165,110:338,:3].astype(float)
@@ -457,12 +461,12 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
           cp glasmio-check.npz bixby-check.npz orb-check.npz dist/
-          apk=LiquidBar-2.9.0-pin.70.apk
+          apk=LiquidBar-2.9.0-pin.71.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='141' versionName='2.9.0-pin.70'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='142' versionName='2.9.0-pin.71'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -486,6 +490,6 @@ jobs:
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.70
+          name: LiquidBar-2.9.0-pin.71
           path: dist/*
           if-no-files-found: error

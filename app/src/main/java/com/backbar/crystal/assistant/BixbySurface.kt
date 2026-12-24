@@ -42,6 +42,11 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
     private val shader = RuntimeShader(BixbyShader.SHELL)
     private val shell = Paint(Paint.ANTI_ALIAS_FLAG).also { it.shader = shader }
     private val light = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bloom = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(0f,0f,1f,
+            intArrayOf(0xffffffff.toInt(),0xbbfff8ed.toInt(),0x38fff4e8,0x00fff4e8),
+            floatArrayOf(0f,.20f,.52f,1f),Shader.TileMode.CLAMP)
+    }
     private val birth = SystemClock.uptimeMillis()
     var failure: (() -> Unit)? = null
     var speech: SpeechLight? = null
@@ -110,22 +115,27 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
             val pad = if (f.wave>.001f) w*.106f else 1f
             if (shell.alpha>0) canvas.drawRect(cx-rx-pad,top-pad,cx+rx+pad,top+h+pad,shell)
             if (f.dots > .01f) {
-                val cycle = if (animate) motion.time(now)*9f else 0f
+                val cycle = motion.dotPhase(now)
                 val fade = f.dots*f.dots*f.opacity
                 val x0 = cx - (rx - .083f*w)*(1f-f.wave)
                 val y0 = top + h*.5f
                 light.color = Color.WHITE
                 repeat(6) { i ->
                     val angle = i*1.0471976f + .78f*(1f-f.dots)
-                    val pulse = (.5f+.5f*cos(cycle-angle)).pow(2)
-                    val x = x0+cos(angle)*w*.034f*f.dots*f.dots
-                    val y = y0+sin(angle)*w*.034f*f.dots*f.dots
-                    val radius = (.005f+.006f*pulse)*w
-                    light.alpha = (fade*pulse*12f).toInt()
-                    canvas.drawCircle(x,y,radius*3.8f,light)
-                    light.alpha = (fade*pulse*32f).toInt()
-                    canvas.drawCircle(x,y,radius*2.35f,light)
-                    light.alpha = (fade*(100f+155f*pulse)).toInt()
+                    val pulse = Spinner.brightness(angle,cycle)
+                    val x = x0+cos(angle)*w*.036f*f.dots*f.dots
+                    val y = y0+sin(angle)*w*.036f*f.dots*f.dots
+                    val radius = (.0062f+.007f*pulse)*w
+                    if (pulse > .01f) {
+                        val saveDot = canvas.save()
+                        canvas.translate(x,y)
+                        val extent = radius*3.4f
+                        canvas.scale(extent,extent)
+                        bloom.alpha = (fade*pulse*225f).toInt()
+                        canvas.drawCircle(0f,0f,1f,bloom)
+                        canvas.restoreToCount(saveDot)
+                    }
+                    light.alpha = (fade*(197f+58f*pulse)).toInt()
                     canvas.drawCircle(x,y,radius,light)
                 }
             }

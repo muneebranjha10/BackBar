@@ -130,7 +130,7 @@ half4 main(float2 p) {
     float closing = smoothstep(.055,.327,releaseT);
     float throat = ga((releaseT-.265)/.075);
     float beam = (.64+.36*smoothstep(.00,.155,age))*(1.-smoothstep(.06,.36,releaseT));
-    float face=(.53+.47*cos(theta-2.12+.17*speed));
+    float face=.53+.47*sin(theta);
     float under=smoothstep(-.55,.5,v);
     float ramp=smoothstep(-.96,.60,v);
     float bevel=ga(sd/(.061*h+1.))*(.065+.24*face);
@@ -158,7 +158,7 @@ half4 main(float2 p) {
     float slash=ga((theta-pi*.49+1.12*cos(10.*releaseT))/.20)*smoothstep(.01,.15,releaseT);
     float spec=(.17+.39*ramp+.235*under*face+.22*blink)*line;
     // Soft reflected strip follows the curvature even outside One UI Home.
-    spec+=.19*ga((len-.86)*14.)*ga((u+.42)*2.9)*cap*openT;
+    spec+=.19*ga((len-.86)*14.)*ga((ax-.42)*2.9)*cap*openT;
     spec+=inner*(.10*under+.22*blink)+bevel*smoothstep(-1.,.16,v);
     spec+=(edgeRun+slash)*(line+.60*ga(sd*.15)+.095*ga(sd*.038));
     col=addlight(col,float3(.95,.985,1.)*sat(spec));
@@ -172,10 +172,10 @@ half4 main(float2 p) {
     float attack = min(amp*2.,sat(onset));
     float phase = age*6.2;
     float curve = gate*gate;
-    float tilt = sin(phase+.3);
-    float crest = .102 + gate*(.042*sin(phase+u*3.1)+.022*tilt)
-        + amp*curve*(.105*sin(phase*1.83+u*4.1)-.040)
-        + attack*curve*(.15*sin(phase-4.2*u));
+
+    float crest = .102 + gate*(.052*sin(phase+ax*2.7))
+        + amp*curve*(.105*sin(phase*1.83+ax*4.1)-.040)
+        + attack*curve*(.15*sin(phase-4.2*ax));
     float dz = v-crest;
     float spread = .017 + curve*(.042+.068*amp+.029*attack);
     float light = smoothstep(.04,.93,gate)*beam*sat(1.-closing*1.5)*smoothstep(.085,.29,age);
@@ -191,6 +191,16 @@ half4 main(float2 p) {
     col = addlight(col,float3(1.,.962,.913)*core*(.65+.24*amp));
     col += float3(.11,.069,.038)*light*ga((dz-.104)*7.);
     col+=float3(.138,.218,.36)*shine*ga((v-.18)*3.8)*gate*beam;
+    // Put the moving colour on the two lips, leaving a bright white centre.
+    // Symmetric falloff keeps the apparent lens width even at peak volume.
+    float spectral = .5+.5*cos(phase+u*4.8);
+    float3 upper = mix(float3(.51,.20,1.),float3(.025,.83,1.),spectral);
+    float3 bottom = mix(float3(1.,.12,.42),float3(1.,.69,.035),spectral);
+    float width = .016+.029*amp;
+    float3 prism = upper*ga((dz+spread*1.13)/width)+bottom*ga((dz-spread*1.13)/width);
+    float heat = (.13+.72*amp+.13*attack)*light;
+    float weight = heat*max(prism.r,max(prism.g,prism.b));
+    col = col*(1.-weight)+prism*heat;
     float flash=ga((age-.19)*16.)+ga((releaseT-.274)*20.);
 
     float funnel=ga((v+.11)*15.)*throat;
@@ -267,9 +277,9 @@ half4 main(float2 p) {
     float sweep = smoothstep(.78,1.,len);
     float depth = depthAt(time,releaseT);
     float pull = depth*(1.-.5*smoothstep(.055,.327,releaseT));
-    float swing = sin(3.75*time+2.6*u);
+    float swing = sin(3.75*time+2.6*abs(u));
     float dv = (.025*swing+.020*sin(5.4*time)-.088*dentAt(time,releaseT))*(1.-len*len);
-    float xsrc = pos.x*(.71+.85*u*u+.19*v-.28*v*v-.26*fall)+size.x*(.14*bend*normal.x+.026*swing*v);
+    float xsrc = pos.x*(.71+.85*u*u+.19*v-.28*v*v-.26*fall)+size.x*(.14*bend*normal.x+.026*swing*v*u);
     float ysrc = size.y*(.026+v*1.06+.47*v*v-.38*u*u+.50*bend*normal.y-.28*fall+dv);
     float2 src = float2(xsrc*(1.-.44*sweep),ysrc*(1.-.20*sweep));
     float moving = ga((time-.335)*6.7)+ga((releaseT-.265)/.075);
