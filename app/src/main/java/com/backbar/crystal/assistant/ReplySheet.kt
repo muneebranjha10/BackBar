@@ -36,7 +36,7 @@ internal class ReplySheet {
     }
 }
 
-// Input is the launcher's blurred RenderNode. No cross-process pixels.
+// Input is the launcher’s local RenderNode. No cross-process pixels.
 internal const val FOLLOW_UP_LENS = """
 uniform shader content;
 uniform float2 center;
@@ -52,7 +52,14 @@ half4 main(float2 p) {
     float len = length(n);
     if (len >= radius) return content.eval(p);
     float u = clamp(1.-len/radius,0.,1.);
-    float shift = radius*.48*(1.-sqrt(u*(2.-u)));
-    return content.eval(p+n*(shift/max(1.,len)));
+    float lip = 1.-sqrt(u*(2.-u));
+    float2 normal = n/max(1.,len);
+    float2 ray = p-.16*n+normal*(radius*.98*lip);
+    float2 fringe = normal*radius*.064*lip;
+    half4 c = content.eval(ray);
+    half4 r = content.eval(ray+fringe);
+    half4 b = content.eval(ray-fringe);
+    return half4(min(r.r,c.a),c.g,min(b.b,c.a),c.a);
 }
 """
+

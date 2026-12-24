@@ -27,6 +27,9 @@ internal class OrbBackdrop(
     private val economical = host.context.useLightGlass()
     private val shader = RuntimeShader(if (economical) BixbyShader.LIGHT_LENS else BixbyShader.LENS)
     private val node = RenderNode("LiquidBar lens")
+    private val sheetNode = RenderNode("Reply blur")
+    private val strip = RenderNode("Follow-up glass")
+    private val mask = android.graphics.Path()
     private val hostXY = IntArray(2)
     private val rootXY = IntArray(2)
     private val wallpaperArea = RectF()
@@ -46,27 +49,62 @@ internal class OrbBackdrop(
     private var lastBlur = -1
     private var blur: RenderEffect? = null
     fun followUp(bounds: IntArray?) {
-        if (barBounds.contentEquals(bounds)) return
+        if (sheet.open == (bounds != null) && barBounds.contentEquals(bounds)) return
         if (bounds != null) barBounds = bounds
         sheet.set(bounds != null,SystemClock.uptimeMillis(),animate)
         invalidate()
     }
     private fun drawSheet(canvas: Canvas, bounds: IntArray, cx: Float, progress: Float, short: Int) {
         record(0,width,height)
+        // Keep one unfiltered source. A separate narrow strip samples that
+        // source before the sheet blur can erase the shapes under the bar.
+        node.setRenderEffect(null)
+        node.setAlpha(1f)
+        sheetNode.setPosition(0,0,width,height)
+        val blurred = sheetNode.beginRecording()
+        try { blurred.drawRenderNode(node) } finally { sheetNode.endRecording() }
         val radius = (short*.022f*progress).toInt().coerceAtLeast(1)
         if (radius != lastBlur) {
             lastBlur = radius
             blur = RenderEffect.createBlurEffect(radius.toFloat(),radius.toFloat(),android.graphics.Shader.TileMode.CLAMP)
         }
         val reveal = ReplySheet.barReveal(progress)
-        barShader.setFloatUniform("center",cx,bounds[0]-rootXY[1]+bounds[2]*(1f-reveal)*.5f)
+        sheetNode.setRenderEffect(blur)
+        sheetNode.setAlpha(progress)
+        canvas.drawRenderNode(sheetNode)
+        if (reveal <= 0f) return
+        val y = bounds[0]-rootXY[1]+bounds[2]*(1f-reveal)*.5f
+        val top = maxOf(0,(y-bounds[2]*1.3f).toInt())
+        val bottom = minOf(height,(y+bounds[2]*1.3f).toInt())
+        if (bottom <= top) return
+        strip.setPosition(0,top,width,bottom)
+        val local = strip.beginRecording()
+        try {
+            local.translate(0f,-top.toFloat())
+            local.drawRenderNode(node)
+        } finally { strip.endRecording() }
+        barShader.setFloatUniform("center",cx,y-top)
         barShader.setFloatUniform("span",bounds[1]*.5f)
         barShader.setFloatUniform("radius",bounds[2]*.5f*reveal)
         barShader.setFloatUniform("gap",bounds[3].toFloat())
-        node.setRenderEffect(RenderEffect.createChainEffect(
-            RenderEffect.createRuntimeShaderEffect(barShader,"content"),requireNotNull(blur)))
-        node.setAlpha(progress)
-        canvas.drawRenderNode(node)
+        val softness = maxOf(1f,short*.006f)
+        strip.setRenderEffect(RenderEffect.createChainEffect(
+            RenderEffect.createRuntimeShaderEffect(barShader,"content"),
+            RenderEffect.createBlurEffect(softness,softness,android.graphics.Shader.TileMode.CLAMP)))
+        strip.setAlpha(reveal*.86f)
+        val r = bounds[2]*.5f*reveal
+        val side = bounds[1]*.5f-r
+        val half = side-r-bounds[3]
+        if (half <= r) return
+        mask.rewind()
+        mask.addRoundRect(cx-half,y-r,cx+half,y+r,r,r,android.graphics.Path.Direction.CW)
+        mask.addCircle(cx-side,y,r,android.graphics.Path.Direction.CW)
+        mask.addCircle(cx+side,y,r,android.graphics.Path.Direction.CW)
+        val saved = canvas.save()
+        try {
+            canvas.clipPath(mask)
+            canvas.drawRenderNode(strip)
+        } finally { canvas.restoreToCount(saved) }
     }
     private var screenCenter: Int? = null
     private var shortSide: Int? = null
@@ -126,6 +164,8 @@ internal class OrbBackdrop(
         }
         wallpaper = null
         node.setRenderEffect(null)
+        sheetNode.discardDisplayList()
+        strip.discardDisplayList()
         node.discardDisplayList()
         super.onDetachedFromWindow()
     }

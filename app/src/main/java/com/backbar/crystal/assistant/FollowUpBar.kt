@@ -15,9 +15,9 @@ internal class FollowUpBar(context: Context, action: (Int) -> Unit) : LinearLayo
     val gap = (8*dp).roundToInt()
     val reserve get() = diameter+gap*3
     private fun glass() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(0x54ffffff,0x24ffffff,0x49ffffff)).apply {
+        intArrayOf(0x52ffffff,0x12ffffff,0x3cffffff)).apply {
         cornerRadius = diameter*.5f
-        setStroke((.8f*dp).roundToInt().coerceAtLeast(1),0x92ffffff.toInt())
+        setStroke((.8f*dp).roundToInt().coerceAtLeast(1),0xa8ffffff.toInt())
     }
     init {
         visibility = INVISIBLE
@@ -28,7 +28,7 @@ internal class FollowUpBar(context: Context, action: (Int) -> Unit) : LinearLayo
                 val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.WHITE
                     strokeCap = Paint.Cap.ROUND
-                    strokeWidth = dp*1.65f
+                    strokeWidth = 1.65f
                 }
                 override fun onDraw(canvas: Canvas) {
                     canvas.translate(width*.5f,height*.5f)
@@ -41,7 +41,8 @@ internal class FollowUpBar(context: Context, action: (Int) -> Unit) : LinearLayo
                 }
             } else TextView(context).apply {
                 text = if (i == 0) "+" else "Ask Bixby"
-                textSize = if (i == 0) 26f else 16f
+                textSize = if (i == 0) 26f else 17f
+                if (i == 1) letterSpacing = -.43f/17f
                 setTextColor(Color.WHITE)
                 gravity = if (i == 0) Gravity.CENTER else Gravity.CENTER_VERTICAL
                 isSingleLine = true
@@ -58,7 +59,14 @@ internal class FollowUpBar(context: Context, action: (Int) -> Unit) : LinearLayo
     fun reveal(progress: Float) {
         val t = ReplySheet.barReveal(progress)
         alpha = t
+        for (i in 0..2) {
+            val child = getChildAt(i)
+            val scale = if (i == 1) .91f+.09f*t else .72f+.28f*t
+            child.scaleX = scale
+            child.scaleY = scale
+        }
         translationY = (1f-t)*diameter*.5f
         visibility = if (t > .01f) VISIBLE else INVISIBLE
     }
 }
+

@@ -61,9 +61,9 @@ uniform float onset;
 float4 panel(float d, float y, float x) {
     float folded = .14+.26*smoothstep(.48,1.,y);
     float3 ink = float3(.019,.019,.027)*(1.-.8*card)+float3(.05,.04,.09)*folded;
-    float transmit = mix(smoothstep(.07,.96,y), smoothstep(-.23,1.,y),card);
+    float transmit = mix(smoothstep(-.04,.88,y), smoothstep(-.23,1.,y),card);
     // A translucent neutral bed behind the text, clearing towards the foot.
-    float a = .998 - (.57+.30*card)*transmit;
+    float a = .998 - (.86+.01*card)*transmit;
     // Leave the text bed dark, with a continuous graphite-to-clear foot.
     ink += card*float3(.018,.019,.027)*(1.-transmit);
     float glint = card*ga((y-.90)*16.)*exp(-max(0.,d)*6./size.y);
@@ -74,6 +74,9 @@ float4 panel(float d, float y, float x) {
     float rim = 1.-smoothstep(.4,clamp(unit*2.7,1.7,4.2),d);
     float shine = rim*clamp(.58+.38*y,.24,1.)*.73 + (.043+.012*card)*halo;
     shine += card*.11*exp(-max(0.,d)*19./size.y)*smoothstep(.35,1.,y);
+    // Directional reflection along the shoulder and lower bevel.
+    float arc = ga((y-.77+.18*x*x)*12.);
+    shine += (1.-card)*(.32*halo+.14*arc)*(.65+.35*cos(4.*x-1.6*y));
     ink = mix(ink,mix(float3(.8,.87,1.),float3(1.),rim),shine);
     // Carry a spectral reflection through processing and into the reply rim.
     // The effect is independent of speech events and stays outside the text bed.
@@ -231,7 +234,12 @@ half4 main(float2 p) {
     float2 side = sign(pos)*max(abs(pos)-size+radius,0.);
     side /= max(1.,length(side));
     float2 delta = -pos*(.15*wave+.034*card)+mix(side,surface.yz,wave)*(lip*size.y*.16);
-    delta.y += sat(1.-wave-card)*size.y*.28*smoothstep(-.2,.9,pos.y/size.y);
+    float u = sat(surface.x/size.y);
+    float bend = 1.-sqrt(u*(2.-u));
+    float2 normal = sign(pos)*max(abs(pos)-max(size-radius,0.),0.);
+    normal /= max(1.,length(normal));
+    delta += sat(1.-wave-card)*(normal*size.y*.74*bend +
+        float2(-pos.x*.07,size.y*.24*smoothstep(-.3,.85,pos.y/size.y)));
     return content.eval(p+edge*delta)*half(edge);
 }
 """
@@ -296,9 +304,16 @@ half4 main(float2 p) {
     // The processing capsule is the third optical state. Preserve the
     // rounded-rectangle normal while it stretches into the result panel.
     float capsule = sat(1.-wave-card);
-    float2 search = float2(-pos.x*.048, size.y*.32*smoothstep(-.2,.92,v))+n*refraction;
+    // Extended straight sides still have a vertical normal. The corner
+    // normal alone gives no displacement through the center of the field.
+    float2 searchN = float2(pos.x-clamp(pos.x,-max(0.,size.x-radius),max(0.,size.x-radius)),pos.y);
+    searchN /= max(1.,length(searchN));
+    float2 search = float2(-pos.x*.075, size.y*.26*smoothstep(-.3,.85,v))+
+        searchN*refraction*1.52;
+    search.x += size.y*.06*sin(u*4.4)*smoothstep(.1,.94,v);
     float2 ray = p+edge*(wave*offset+card*foot+capsule*search);
-    float split = wave*pull*(.24+2.7*fall)*unit;
+    float split = (wave*pull*(.24+2.7*fall)+capsule*2.7*refraction/size.y)*unit;
+    normal = mix(normal,searchN,capsule);
     half4 c = split>.55*unit ? nativeGlassAberrate(ray,split*normal,0.) : content.eval(ray);
     if (card>.001 && split<=.55*unit) {
         float2 delta = n*card*min(2.,refraction*.058);
@@ -318,3 +333,4 @@ half4 main(float2 p) {
 }
 """
 }
+

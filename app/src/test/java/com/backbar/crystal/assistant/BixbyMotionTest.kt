@@ -9,6 +9,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BixbyMotionTest {
+    @Test fun searchWidensBeforeTheFieldSettles() {
+        val m = BixbyMotion()
+        m.show(Stage.LISTENING,0)
+        m.show(Stage.TYPING,1000)
+        assertTrue(m.sample(1080).w in .54f.. .66f)
+        assertEquals(0f,m.fieldReveal(1080),0f)
+        assertTrue(m.sample(1160).w in .79f.. .89f)
+        assertTrue(m.sample(1160).h > m.sample(1280).h)
+        assertEquals(1f,m.fieldReveal(1250),0f)
+        assertEquals(.258f,m.sample(1360).h,.001f)
+    }
+
     @Test fun typingAndStatusKeepContinuity() {
         val m = BixbyMotion()
         m.show(Stage.LISTENING,0)

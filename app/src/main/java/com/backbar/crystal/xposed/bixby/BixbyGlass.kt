@@ -318,7 +318,7 @@ half4 main(float2 p) {
             setOnTouchListener { v,event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> down = event.rawY
-                    MotionEvent.ACTION_MOVE -> if (down-event.rawY > bar.diameter*.42f) toggleSheet(true)
+                    MotionEvent.ACTION_MOVE -> if (abs(down-event.rawY) > bar.diameter*.42f) toggleSheet(true)
                     MotionEvent.ACTION_UP -> if (abs(event.rawY-down) < bar.diameter*.42f) v.performClick()
                 }
                 true

@@ -55,7 +55,8 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
     }
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        typeface = Typeface.create("sans-serif-medium",Typeface.NORMAL)
+        typeface = Typeface.create(Typeface.DEFAULT,400,false)
+        letterSpacing = -.43f/17f
     }
     private val birth = SystemClock.uptimeMillis()
     var failure: (() -> Unit)? = null
@@ -137,7 +138,7 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
                 if (shadeHeight != height) {
                     shadeHeight = height
                     shade = LinearGradient(0f,0f,0f,height.toFloat(),
-                        intArrayOf(0xfc080809.toInt(),0xf309090b.toInt(),0x37090910),
+                        intArrayOf(0xfc080809.toInt(),0xf309090b.toInt(),0x20090910),
                         floatArrayOf(0f,.73f,1f),Shader.TileMode.CLAMP)
                 }
                 val side = (width*.5f-rx)*(1f-progress)
@@ -162,18 +163,19 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
             }
             if (shell.alpha>0) canvas.drawRect(cx-rx-pad,top-pad,cx+rx+pad,top+h+pad,shell)
             val typing = motion.stage == Stage.TYPING
-            val reveal = if (typing) 1f-f.wave else motion.statusProgress(now)
+            val reveal = if (typing) motion.fieldReveal(now) else motion.statusProgress(now)
             if (reveal > .25f) {
                 val t = ReplySheet.barReveal(reveal)
-                label.textSize = w*.046f
+                label.textSize = w*.0436f
                 label.alpha = (255*t*f.opacity).roundToInt().coerceIn(0,255)
-                val mid = top+h*.5f
-                val x = cx-rx+w*(if (typing) .082f else .178f)
+                val mid = top+h*(.5f+.09f*(1f-t))
+                val x = cx-rx+w*(if (typing) .105f else .178f)
                 canvas.drawText(if (typing) "Ask Bixby" else "Thinking…",x,
                     mid-(label.ascent()+label.descent())*.5f,label)
                 if (typing) {
                     canvas.drawRoundRect(x-w*.012f,mid-w*.029f,x-w*.007f,mid+w*.029f,w*.002f,w*.002f,label)
-                    val mic = cx+rx-w*.088f
+                    label.alpha = (255f*f.opacity*((reveal-.35f)/.45f).coerceIn(0f,1f)).roundToInt()
+                    val mic = cx+rx-w*.112f
                     canvas.drawRoundRect(mic-.009f*w,mid-.023f*w,mic+.009f*w,mid+.006f*w,.009f*w,.009f*w,label)
                     label.style = Paint.Style.STROKE
                     label.strokeWidth = .004f*w

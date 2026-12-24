@@ -142,6 +142,8 @@ internal class BixbyMotion {
         val x = sqrt(195f)*.45f
         return (1f-(1f+x*t)*exp(-x*t))/(1f-(1f+x)*exp(-x))
     }
+    fun fieldReveal(now: Long): Float = if (!enabled) 1f else
+        smooth(.26f,.64f,(now-start).toFloat()/TYPE_MS)
     fun moving(now: Long) = now-start < duration
     fun time(now: Long) = if (enabled) (now-born).coerceAtLeast(0L)/1000f else .85f
     fun closing(now: Long) = if (stage == Stage.CLOSED && enabled)
@@ -200,7 +202,17 @@ internal class BixbyMotion {
             val z = sqrt(195f)*seconds
             return 1f-(1f+z)*exp(-z)
         }
-        val f = if (stage == Stage.THINKING || stage == Stage.TYPING) spring(t*.36f)/spring(.36f)
+        // The top edge stays at the cutout. The sides arrive before the
+        // lower edge settles, with the waveform gone by the text reveal.
+        if (stage == Stage.TYPING) {
+            val width = spring(t*.51f)/spring(.51f)
+            val fold = smooth(0f,.84f,t)
+            val b = from.blend(to,width)
+            val h = from.h+(to.h-from.h)*fold+.009f*sin(PI.toFloat()*t*2f)*(1f-t)
+            return b.copy(h=h,r=min(h,b.w)*.5f,wave=from.wave*(1f-smooth(.09f,.48f,t)))
+        }
+        val f = if (stage == Stage.THINKING) spring(t*.36f)/spring(.36f)
+            else if (stage == Stage.ANSWER && from.dots > .5f) spring(t*.37f)/spring(.37f)
             else 1f - u*u*u*(1f+.95f*t)
         val v = from.blend(if (stage.isOrb) orb(age,-1f) else to, f)
         val kick = if (stage != Stage.CLOSED)
@@ -242,7 +254,7 @@ internal class BixbyMotion {
         private val rest = Bubble(.356f,.089f,.0445f,0f,0f,0f,.032f)
         val lens = Bubble(.382f,.312f,.156f,1f,0f,1f)
         const val TYPE_MS = 360L
-        private val search = Bubble(.94f,.204f,.102f,0f,0f,1f,.028f)
+        private val search = Bubble(.94f,.258f,.129f,0f,0f,1f,.023f)
         private val capsule = Bubble(.632f,.156f,.078f,0f,0f,1f,.036f,1f)
         private val answer = Bubble(.94f,.52f,.12f,0f,1f,1f)
     }
