@@ -7,6 +7,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.ColorFilter
@@ -61,7 +63,7 @@ class GlassAppearanceActivity : ComponentActivity() {
                 val value = draft.roundToInt().coerceIn(0,100).toFloat()
                 lifecycleScope.launch { container.setLevel(GlassLevel.GLOBAL_GLASS_TINT,value) }
             }
-            GlassLayerTheme(dark = true, glassTint = GlobalGlassTint.fraction(draft)) {
+            GlassLayerTheme(dark = true, greenSwitches = true, glassTint = GlobalGlassTint.fraction(draft)) {
                 PageScaffold("Liquid Glass", onBack = { finish() }) {
                     item(key = "scene") {
                         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp)) {
@@ -70,7 +72,7 @@ class GlassAppearanceActivity : ComponentActivity() {
                     }
                     item(key = "amount") {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                            Row(Modifier.fillMaxWidth().height(48.dp),
+                            Row(Modifier.fillMaxWidth().height(52.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 AppearanceIcon(R.drawable.ic_glass_clear, "Clear") {
@@ -87,8 +89,8 @@ class GlassAppearanceActivity : ComponentActivity() {
                                     draft=100f; save()
                                 }
                             }
-                            Text("Drag the slider to adjust tint. Try the preview switch above without changing any settings.",
-                                color=Color(0xFF8E8E93),fontSize=13.sp,lineHeight=18.sp,
+                            Text("Drag to adjust tint. Use the switch above to compare glass with a solid background.",
+                                color=Color(0xFF98989F),fontSize=15.sp,lineHeight=21.sp,fontWeight=FontWeight.Medium,
                                 modifier=Modifier.padding(top=7.dp))
                         }
                     }
@@ -100,7 +102,7 @@ class GlassAppearanceActivity : ComponentActivity() {
 
 @Composable
 private fun AppearanceIcon(icon: Int, label: String, onClick: () -> Unit) {
-    Box(Modifier.size(28.dp).clickable(role=Role.Button,onClick=onClick),
+    Box(Modifier.size(40.dp).clickable(role=Role.Button,onClick=onClick),
         contentAlignment=Alignment.Center) {
         Image(painterResource(icon),contentDescription=label,
             colorFilter=ColorFilter.tint(Color(0xFF8E8E93)),modifier=Modifier.size(24.dp))
@@ -112,6 +114,9 @@ private fun AppearanceIcon(icon: Int, label: String, onClick: () -> Unit) {
 private fun AppearancePreview() {
     var demoOn by rememberSaveable { mutableStateOf(true) }
     val backdrop = rememberLayerBackdrop()
+    // Adapted from the Glasmio 0.1.7 demo. The switch is local to this scene.
+    val surface = if (demoOn) Modifier.glass(backdrop, Capsule())
+        else Modifier.background(Color(0xFF303033), Capsule())
     Box(Modifier.fillMaxWidth().aspectRatio(1.04f).clip(RoundedCornerShape(30.dp))) {
         Canvas(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
             val w=size.width; val h=size.height
@@ -137,22 +142,22 @@ private fun AppearancePreview() {
         GlasmioSwitch(
             checked = demoOn, onCheckedChange = { demoOn = it }, backdrop = backdrop,
             modifier = Modifier.align(Alignment.TopEnd).padding(24.dp)
-                .semantics { contentDescription = "Preview switch" }
+                .semantics { contentDescription = "Show glass on search controls" }
         )
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp),
             horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-            Box(Modifier.size(46.dp).glass(backdrop, Capsule()),
+            Box(Modifier.size(46.dp).then(surface),
                 contentAlignment=Alignment.Center) {
                 Image(painterResource(R.drawable.ic_glass_preview_menu),null,
                     colorFilter=ColorFilter.tint(Color.White),modifier=Modifier.size(20.dp))
             }
-            Box(Modifier.weight(1f).height(46.dp).glass(backdrop, Capsule()),
+            Box(Modifier.weight(1f).height(46.dp).then(surface),
                 contentAlignment=Alignment.CenterStart) {
                 Row(Modifier.padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically,
                     horizontalArrangement=Arrangement.spacedBy(7.dp)) {
                     Image(painterResource(R.drawable.ic_glass_preview_search),null,
                         colorFilter=ColorFilter.tint(Color.White.copy(alpha=.85f)),modifier=Modifier.size(17.dp))
-                    Text("Search",color=Color.White.copy(alpha=.85f),fontSize=14.sp)
+                    Text("Search",color=Color.White.copy(alpha=.85f),fontSize=17.sp,fontWeight=FontWeight.SemiBold)
                 }
             }
         }

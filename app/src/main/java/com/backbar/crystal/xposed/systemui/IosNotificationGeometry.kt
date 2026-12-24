@@ -3,6 +3,10 @@ package com.backbar.crystal.xposed.systemui
 /** Measured reference values from ControlCenter-2.61 NotifCenter's
  * static constants; native row bounds remain the authority for sizing. */
 internal object IosNotificationGeometry {
+    // Explicit shade state wins over a stale row flag during unlock.
+    fun locked(hostState: Int?, rowKeyguard: Boolean): Boolean =
+        if (hostState == null) rowKeyguard else hostState == 1
+
     const val CARD_RADIUS=23f
     const val CARD_HEIGHT=65.27f
     const val CARD_FILL=0x329d9d9d

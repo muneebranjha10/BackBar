@@ -23,20 +23,7 @@ class PrefsProvider : ContentProvider() {
         // The remaining calls are exclusively for the Home slide. Keep
         // regular preferences available to System UI and the other hosts.
         if (!BuildConfig.HOME_SLIDE_AVAILABLE && method != PrefsContract.METHOD_READ) return null
-        if (method == PrefsContract.METHOD_COVER_STACK) {
-            val ctx = context ?: return null
-            val uid = Binder.getCallingUid()
-            val launcher = "com.sec.android.app.launcher"
-            if (UserHandle.getUserHandleForUid(uid) != Process.myUserHandle() ||
-                callingPackage != launcher || ctx.packageManager.getPackagesForUid(uid)?.contains(launcher) != true)
-                throw SecurityException("Home stack requires same-user One UI Home")
-            val token = Binder.clearCallingIdentity()
-            return try {
-                CoverNotificationListener.snapshot(ctx, arg?.toLongOrNull())
-            } finally {
-                Binder.restoreCallingIdentity(token)
-            }
-        }
+        if (method == PrefsContract.METHOD_COVER_STACK) return null
         if(method=="cover_clock_pack_info") {
             val ctx=context ?: return null
             enforceClockPackCaller(ctx)
@@ -201,7 +188,8 @@ class PrefsProvider : ContentProvider() {
             throw SecurityException("System UI only")
         val prefs = PrefsStorage.of(ctx)
         if (!PrefsStorage.isUnlocked(ctx) || !prefs.getBoolean(PrefKeys.ENABLED,false) ||
-            !(prefs.getBoolean(PrefKeys.PIN_KEY_MOTION,false) || prefs.getBoolean(PrefKeys.IOS_NAV_BAR,false)))
+            !(prefs.getBoolean(PrefKeys.PIN_KEY_MOTION,false) || prefs.getBoolean(PrefKeys.IOS_NAV_BAR,false) ||
+                prefs.getBoolean(PrefKeys.CRYSTAL_LOCKSCREEN_CARDS,false)))
             throw FileNotFoundException()
         return ParcelFileDescriptor.open(PinWallpaperAsset.file(ctx),ParcelFileDescriptor.MODE_READ_ONLY)
     }
@@ -219,4 +207,3 @@ class PrefsProvider : ContentProvider() {
 
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
 }
-

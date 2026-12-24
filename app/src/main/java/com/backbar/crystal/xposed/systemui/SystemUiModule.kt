@@ -31,12 +31,11 @@ object SystemUiModule {
             LockWallpaperTracker.install {
                 PinKeyMotion.onBackdropChanged()
                 LockscreenHomeIndicator.textureChanged()
-                if (GlassConfig.iosNotificationCenter || GlassConfig.stackNotifications)
+                if (GlassConfig.iosNotificationCenter || GlassConfig.lockCardGlass)
                     IosNotificationCards.onWallpaperChanged()
             }
         },
         "WallpaperSurfaceSource" to WallpaperSurfaceSource::install,
-        "LockNotificationStack" to LockNotificationStack::install,
         "LiquidBanners" to LiquidBanners::install,
         "IosNotificationCards" to IosNotificationCards::install,
         "LockscreenHomeIndicator" to LockscreenHomeIndicator::install,
@@ -58,7 +57,6 @@ object SystemUiModule {
         BackGestureGlass::refresh,
         PinKeyMotion::refresh,
         IosNavBar::refresh,
-        LockNotificationStack::refresh,
         IosNotificationCards::refresh,
         LockscreenHomeIndicator::refresh,
         NativeCrystalSwitch::refresh,

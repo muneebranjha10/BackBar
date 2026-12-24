@@ -1,5 +1,7 @@
 package com.backbar.crystal.xposed.systemui
 
+import com.backbar.crystal.xposed.prefs.ModulePrefs
+import com.backbar.crystal.data.source.PrefKeys
 import android.app.ActivityManager
 import android.graphics.Canvas
 import android.graphics.Rect
@@ -9,7 +11,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.Interpolator
 import com.backbar.crystal.xposed.glass.BackdropFrame
 import com.backbar.crystal.xposed.glass.BackdropV2Lens
 import com.backbar.crystal.xposed.hook.Guard
@@ -19,7 +20,6 @@ import com.backbar.crystal.xposed.hook.callStatic
 import com.backbar.crystal.xposed.hook.field
 import com.backbar.crystal.xposed.hook.findMethod
 import com.backbar.crystal.xposed.hook.intercept
-import com.backbar.crystal.xposed.hook.proceedWithArgs
 import com.backbar.crystal.xposed.notifications.GlassNotificationCard
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
@@ -33,7 +33,6 @@ import kotlin.math.roundToInt
 internal object IosNotificationCards {
     private const val TAG = "IosNotificationCards"
     private const val BG = "com.android.systemui.statusbar.notification.row.NotificationBackgroundView"
-    private const val ACTIVATABLE = "com.android.systemui.statusbar.notification.row.ActivatableNotificationView"
     private const val ROW = "com.android.systemui.statusbar.notification.row.ExpandableNotificationRow"
     private val main = Handler(Looper.getMainLooper())
     private val cards = WeakHashMap<View, GlassNotificationCard?>()
@@ -41,7 +40,6 @@ internal object IosNotificationCards {
     private var rowKind: Class<*>? = null
     private var backgroundKind: Class<*>? = null
     private var firstShell = true
-    private val spring = Interpolator { NotificationSpring.progress(it) }
     private val xy = IntArray(2)
     private var sharedLens: BackdropV2Lens? = null
     private var lensRetryAt = 0L
@@ -51,11 +49,11 @@ internal object IosNotificationCards {
     private val fallbackTint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
 
     private fun active() = GlassConfig.enabled && !DozeTracker.isDozing &&
-        (GlassConfig.iosNotificationCenter || GlassConfig.stackNotifications)
+        (GlassConfig.iosNotificationCenter || GlassConfig.lockCardGlass)
 
-    private fun onLockScreen(row: View) =
-        row.field("mOnKeyguard") == true || row.parent.field("mStatusBarState") == 1 ||
-            LockNotificationStack.inKeyguardHost(row)
+    private fun onLockScreen(row: View): Boolean =
+        IosNotificationGeometry.locked(row.parent.field("mStatusBarState") as? Int,
+            row.field("mOnKeyguard") == true)
 
     fun install(): Int {
         val type = HookEnv.findClass(BG) ?: return 0
@@ -71,8 +69,6 @@ internal object IosNotificationCards {
             }
             val row = if (active() || GlassConfig.headsUp) findRow(view, rowType) else null
             var banner = false
-            var stack = false
-            var stackMode = DrawMode.NATIVE
             val layer = Guard.run("$TAG.tint", -1) {
                 if (row == null) return@run -1
                 if (canvas.isHardwareAccelerated && GlassConfig.enabled && GlassConfig.headsUp && !DozeTracker.isDozing &&
@@ -82,26 +78,7 @@ internal object IosNotificationCards {
                     banner = saved >= 0
                     return@run saved
                 }
-                if (!active()) return@run -1
-                val locked = view.field("mOnKeyguard") == true || onLockScreen(row)
-                stack = locked && GlassConfig.stackNotifications
-                if (locked && view.isAttachedToWindow && view.isShown && view.display?.displayId == 0)
-                    LockNotificationStack.observe(row)
-                if (!stack || !LockNotificationStack.materialAllowed(row) || !safeRow(row))
-                    return@run -1
-                val binding = stackRows[row] ?: bindStack(row)
-                val mode = binding?.forView(view) ?: DrawMode.NATIVE
-                val stock = view.field("mBackground") as? Drawable ?: return@run -1
-                if (mode == DrawMode.NATIVE || !view.isAttachedToWindow || !view.isShown ||
-                    view.display?.displayId != 0 || view.alpha <= 0f || row.alpha <= 0f ||
-                    !stock.isVisible || drawableAlpha(view, stock) <= 0 || stackClip(view) == null ||
-                    view.field("mIsPinned") == true || view.field("mExpandAnimationRunning") == true)
-                    return@run -1
-                // A coincident second OEM pass is just ink. Never discard the
-                // complete native draw based on another layer's stale bounds.
-                val ink = if (mode == DrawMode.GLASS) StackMaterial.STOCK_INK
-                    else StackMaterial.COINCIDENT_INK
-                canvas.saveLayerAlpha(0f, 0f, view.width.toFloat(), view.height.toFloat(), ink).also { stackMode = mode }
+                -1
             }
             // Run the real callback exactly once: it assigns the bounds and
             // owns the native ripple, clipping, contents and interaction.
@@ -113,36 +90,18 @@ internal object IosNotificationCards {
                 if (banner) {
                     val bounds = (view.field("mBackground") as? Drawable)?.bounds
                     if (bounds != null) LiquidBanners.rim(view, canvas, bounds)
-                } else if (row != null && stack && LockNotificationStack.materialAllowed(row) && safeRow(row)) {
-                    if (stackMode == DrawMode.GLASS) draw(view, canvas, row, true)
-                    else if (stackRows[row]?.owner == StackMaterial.Layer.NONE)
-                        bindStack(row) // the native drawable just received its first real bounds
-                } else if (row != null && !stack && active()) draw(view, canvas, row, false)
+                } else if (row != null && active()) {
+                    draw(view, canvas, row, false)
+                }
             }
             result
         } ?: return 0
         rowKind = rowType
         backgroundKind = type
 
-        var count = 1
-        val activatable = HookEnv.findClass(ACTIVATABLE)
-        val interpolation = activatable?.findMethod("setCurrentAppearInterpolator") {
-            it.declaringClass == activatable &&
-                it.parameterTypes.contentEquals(arrayOf(Interpolator::class.java))
-        }
-        if (interpolation?.intercept { chain ->
-            val row = chain.thisObject as? View
-            if (row == null || !active() || Looper.myLooper() != Looper.getMainLooper() ||
-                !rowType.isInstance(row) || !GlassConfig.iosNotificationCenter ||
-                (GlassConfig.stackNotifications && onLockScreen(row)) ||
-                row.call("isPinned") == true || row.call("isHeadsUp") == true ||
-                row.call("isChildInGroup") == true || row.call("isGroupExpanded") == true ||
-                chain.args.firstOrNull() == null) chain.proceed()
-            else chain.proceedWithArgs { it[0] = spring }
-        } != null) count++
         DozeTracker.addListener(::refresh)
-        HookEnv.log("$TAG: background and spring hooks=$count")
-        return count
+        HookEnv.log("$TAG: native background hook installed")
+        return 1
     }
 
     private fun findRow(v: View, rowType: Class<*>): View? {
@@ -296,10 +255,13 @@ internal object IosNotificationCards {
     private fun draw(v: View, c: Canvas, row: View, stacked: Boolean) {
         if (!v.isAttachedToWindow || !v.isShown || v.display?.displayId != 0 ||
             v.alpha <= 0f || row.alpha <= 0f) return
-        val locked = stacked || v.field("mOnKeyguard") == true || onLockScreen(row)
-        if (!locked && !GlassConfig.iosNotificationCenter) return
+        val locked = IosNotificationGeometry.locked(row.parent.field("mStatusBarState") as? Int,
+            v.field("mOnKeyguard") == true || row.field("mOnKeyguard") == true)
+        if (!locked || !GlassConfig.lockCardGlass || PinKeyMotion.showingPanel() ||
+            !c.isHardwareAccelerated || !row.isShown || row.isPressed) return
         if (!stacked && row.field("mDrawingAppearAnimation") == true) return
         val stock = v.field("mBackground") as? Drawable ?: return
+        if (!stock.isVisible) return
         val rect = stock.bounds
         val clip = if (stacked) stackClip(v, rect) ?: return else null
         if (!stacked && locked && v === row.field("mBackgroundNormalEffect")) {
@@ -354,7 +316,7 @@ internal object IosNotificationCards {
             }
             // Finish above the wallpaper on both live and fallback paths.
             if (stacked) card.crystal(c, if (refracted) alpha / 3 else alpha, LockNotificationStack.tilt(row))
-            else card.reflect(c, alpha, if (locked) LockNotificationStack.tilt(row) else 0f, locked)
+            else card.reflect(c, alpha, 0f, locked)
         } finally {
             c.restoreToCount(save)
         }
@@ -383,7 +345,7 @@ internal object IosNotificationCards {
                     return false
                 if (locked) {
                     glass.transmit(c, card.path, frame, x, y, b.width(), b.height(),
-                        (if (stacked) StackMaterial.TRANSMISSION else .45f) * alpha / 255f,
+                        (if (stacked) StackMaterial.TRANSMISSION else .72f - .34f * GlassConfig.lockCardTint) * alpha / 255f,
                         cardRadii = if (stacked) card.radii else null)
                     if (stacked && glass.lensDrawn) return true
                 }
@@ -608,8 +570,7 @@ internal object IosNotificationCards {
 
     private val redraw = Runnable {
         Guard.run("$TAG.refresh", Unit) {
-            LockNotificationStack.refresh()
-            if (DozeTracker.isDozing || !GlassConfig.enabled) {
+            if (DozeTracker.isDozing || !GlassConfig.enabled || (!active() && !GlassConfig.pinKeyMotion && !ModulePrefs.boolean(PrefKeys.IOS_NAV_BAR,false))) {
                 stopSampling()
                 SamsungLockWallpaper.clear()
                 liveBitmap.clear()

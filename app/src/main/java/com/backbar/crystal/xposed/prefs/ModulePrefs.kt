@@ -63,6 +63,7 @@ object ModulePrefs {
     }
 
     fun boolean(key: String, default: Boolean): Boolean {
+        if (key == PrefKeys.STACK_NOTIFICATIONS) return false
         if (key == PrefKeys.HOME_COVER_GLASS && !BuildConfig.HOME_SLIDE_AVAILABLE) return false
         return read(key, default) { it.getBoolean(key, default) }
     }

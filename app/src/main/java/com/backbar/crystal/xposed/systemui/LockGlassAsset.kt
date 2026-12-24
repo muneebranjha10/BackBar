@@ -142,7 +142,7 @@ internal object LockGlassAsset {
 
     fun allowed() = WallpaperPolicy.allowGlass(
         GlassConfig.enabled,DozeTracker.isDozing,GlassConfig.pinKeyMotion,
-        GlassConfig.stackNotifications || GlassConfig.iosNotificationCenter,
+        GlassConfig.lockCardGlass || GlassConfig.iosNotificationCenter,
         ModulePrefs.boolean(PrefKeys.IOS_NAV_BAR,false)
     )
 
@@ -151,7 +151,7 @@ internal object LockGlassAsset {
 
     private fun refreshMaterials() {
         IosNotificationCards.forgetWallpaper()
-        if (GlassConfig.stackNotifications || GlassConfig.iosNotificationCenter) IosNotificationCards.refresh()
+        if (GlassConfig.lockCardGlass || GlassConfig.iosNotificationCenter) IosNotificationCards.refresh()
         PinKeyMotion.onBackdropChanged()
         LockscreenHomeIndicator.textureChanged()
     }

@@ -7,6 +7,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class IosNotificationGeometryTest {
+    @Test fun explicitShadeStateWinsDuringUnlock() {
+        assertTrue(IosNotificationGeometry.locked(1,false))
+        assertTrue(IosNotificationGeometry.locked(null,true))
+        assertFalse(IosNotificationGeometry.locked(null,false))
+        assertFalse(IosNotificationGeometry.locked(0,true))
+        assertFalse(IosNotificationGeometry.locked(2,true))
+    }
+    @Test fun nativeCardsAreIndependentFromRetiredStack() {
+        val key = GlassPrefMapper.key(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS)
+        assertTrue(key in SyncedPrefKeys.all)
+        assertFalse(GlassPrefMapper.default(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS))
+        assertNotEquals(key,GlassPrefMapper.key(GlassToggle.STACK_NOTIFICATIONS))
+    }
     @Test fun contourFitsNativeCard() {
         assertEquals(69f,IosNotificationGeometry.radius(1080f,300f,3f),0f)
         assertEquals(20f,IosNotificationGeometry.radius(1080f,40f,3f),0f)

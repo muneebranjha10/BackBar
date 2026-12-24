@@ -297,10 +297,23 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                                 }
                             }
                         }
-                        if (state.settings.isOn(GlassToggle.PIN_KEY_MOTION) || state.settings.isOn(GlassToggle.IOS_NAV_BAR))
+                        val cardsOn = state.settings.isOn(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS)
+                        item(key = "lock_card_glass") {
+                            RootedMenuRow("Liquid Glass notifications",
+                                "Adds glass to lock screen notifications. Keeps Samsung’s layout and privacy settings.",
+                                R.drawable.ic_section_notifications, cardsOn, enabled,
+                                { viewModel.onToggle(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, it) })
+                        }
+                        val needsPhoto = !hasPinWallpaper && active && state.settings.isOn(GlassToggle.PIN_KEY_MOTION) &&
+                            status.pinMotionEnabled && (status.pinMaterial == "tinted" || status.pinMaterial == "highlights")
+                        if (cardsOn || state.settings.isOn(GlassToggle.PIN_KEY_MOTION) || state.settings.isOn(GlassToggle.IOS_NAV_BAR))
                             item(key = "lock_glass_photo") {
                                 RootedMenuRow(if (hasPinWallpaper) "Change lock glass photo" else "Choose lock glass photo",
-                                    "Optional · System UI uses this local copy for lock glass until removed. Choose your current wallpaper.",
+                                    when {
+                                        needsPhoto -> "Wallpaper unavailable. Choose the same photo and crop to enable full refraction."
+                                        hasPinWallpaper -> "Uses a private copy for lock screen glass. Replace it when you change wallpapers."
+                                        else -> "If automatic detection fails, choose your lock screen photo. Your wallpaper stays unchanged."
+                                    },
                                     R.drawable.ic_section_lockscreen,onOpen = { chooseGlassPhoto.launch("image/*") })
                             }
                         if (hasPinWallpaper) item(key = "pin_wallpaper_remove") {
@@ -348,33 +361,9 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                             }
                         }
                         item(key = "ios_lockscreen_gestures") {
-                            RootedMenuRow("iPhone-style lock screen gestures", if (state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS))
-                                    "Swipe in the middle for notifications. Enable iOS navigation bar for the bottom slider."
-                                else "Swipe up in the middle for notifications. Enable iOS navigation bar for the bottom slider.",
+                            RootedMenuRow("iPhone-style lock screen gestures", "Swipe up in the middle for notifications. Enable iOS navigation bar for the bottom slider.",
                                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.IOS_LOCKSCREEN_GESTURES), enabled,
                                 { viewModel.onToggle(GlassToggle.IOS_LOCKSCREEN_GESTURES, it) })
-                        }
-                        item(key = "stack_notifications") {
-                            val summary = when {
-                                !enabled -> "Enable LiquidBar first"
-                                !active -> connection
-                                status.stackHooks == 0 -> "Lock screen stack unavailable. See Diagnostics."
-                                !state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS) ->
-                                    "Stack detailed lock screen notifications above the shortcuts."
-                                status.stackHooks == null -> "Waiting for the System UI report"
-                                !status.stackEnabled -> "Waiting for System UI to apply the stack setting"
-                                !status.stackDrawn ->
-                                    "Waiting for two separate, detailed notifications."
-                                else -> "Tap the stack to expand. Tap × to fold it again."
-                            }
-                            RootedMenuRow("Stack notifications", summary,
-                                R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS), enabled,
-                                { viewModel.onToggle(GlassToggle.STACK_NOTIFICATIONS, it) })
-                        }
-                        if (enabled && state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS)) item(key = "stack_preview") {
-                            GlassContainer(Panel, Modifier.fillMaxWidth(), exportForControls = false) {
-                                Column(Modifier.padding(16.dp)) { PreviewButtons(PreviewSurface.STACK) }
-                            }
                         }
                     }
                     EffectGroup.SYSTEM -> {

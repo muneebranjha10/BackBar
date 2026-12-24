@@ -23,3 +23,6 @@ and pressed geometry from GlassControls.kt.
 BixbyMotion.kt uses the GlasmioSearchTransition critically damped spring for processing.
 FollowUpBar.kt and ReplySheet.kt adapt GlassSearchBar, GlasmioFloatingSearch,
 GlasmioSearchTransition and NativeGlassRefraction for Android Views.
+
+
+GlassAppearanceActivity.kt adapts the LiquidGlassDemo scene controls and slider layout from Glasmio 0.1.7 with a locally drawn landscape and a glass comparison switch.
