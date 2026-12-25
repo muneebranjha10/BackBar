@@ -25,10 +25,18 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           image='system-images;android-36;google_apis;x86_64'
           sdkmanager --install emulator "$image" platform-tools > sdk.log || { tail sdk.log; exit 1; }
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n slider -k "$image" --force
-          emulator -avd slider -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -skin 720x1520 -memory 3072 -cores 2 -camera-back none -camera-front none >emulator.log 2>&1 &
+          ini=$(find "$HOME" -name slider.ini -print -quit)
+          if [ -n "$ini" ]; then export ANDROID_AVD_HOME=$(dirname "$ini"); fi
+          emulator -list-avds
+          emulator -avd slider -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader -skin 720x1520 -memory 3072 -cores 2 -camera-back none -camera-front none >emulator.log 2>&1 &
           trap 'tail -30 emulator.log' ERR
-          timeout 150 adb wait-for-device
+          pid=$!
+          sleep 4
+          kill -0 $pid
+          timeout 80 adb wait-for-device
           for i in {1..110}; do
             if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
             sleep 2
@@ -76,7 +84,7 @@ jobs:
           adb emu kill || true
       - if: always()
         run: |
-          timeout 5 adb logcat -d -b crash | tail -60 || true
+          timeout 5 "$ANDROID_HOME/platform-tools/adb" logcat -d -b crash | tail -60 || true
           tail -20 record.log || true
           tail -20 emulator.log || true
         timeout-minutes: 1
