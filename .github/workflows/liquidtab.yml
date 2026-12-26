@@ -54,6 +54,8 @@ jobs:
           unzip -p "$apk" classes4.dex > manager.dex
           grep -aFq 'Ltabs/LiquidMenuSpring;' manager.dex
           grep -aFq 'Ltabs/SourceMotionKt;' manager.dex
+          grep -aFq "Ltabs/AlertTiming;" manager.dex
+          test "$(unzip -Z1 "$apk" | grep -c "^lib/.*/libtabs_menu_sdf.so$")" = 4
           unzip -p "$apk" assets/press.agsl | grep -F 'nativePressGlow(target, p)'
           "$tools/aapt2" dump badging "$apk" > badging.txt
           grep -F "application: label='Liquid Bar Tabs'" badging.txt

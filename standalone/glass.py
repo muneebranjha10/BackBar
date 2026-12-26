@@ -65,7 +65,7 @@ def motion(dest,work):
         start=spec.index(channel+'.animateTo('+target+'f, spring(')
         ratio,k,eps=spec[start:].split('spring(',1)[1].split(')',1)[0].split(', ')
         out+=f'fun {name}() = LiquidMenuSpringSpec({ratio}, (2.0*PI/sqrt({k})).toFloat())\n'
-    (work/'SourceMotion.kt').write_text(out)
+    (work/'SourceMotion.kt').write_text(out+alert())
 def compile_manager(dest,work,classes,sdk):
     motion(dest,work)
     subprocess.run(['kotlinc',work/'SourceMotion.kt','-jvm-target','1.8','-Xno-param-assertions','-Xno-call-assertions','-Xno-receiver-assertions','-d',classes],check=True)
@@ -84,3 +84,31 @@ def package(out,work,dest):
     for file in ['LICENSE','THIRD_PARTY_NOTICES.md','render/NOTICE.md','render/LICENSE-AndroidLiquidGlass.txt']:
         out.write(dest/file,'assets/licenses/glasmio/'+Path(file).name)
     out.write(work/'press.agsl','assets/press.agsl')
+
+def navigation(decoded):
+    """Emit the manager's R8 tab spring table from the upstream Kotlin definitions."""
+    import struct
+    source=(folder.parent/'NavigationTabMotion.kt').read_text()
+    fields={'TrackingCenter':'D','BottomRestingCenter':'E','BottomTrackingWidth':'F','RestingWidth':'G','LensLift':'H'}
+    def bits(value):return '0x'+struct.pack('>f',float(value.strip().rstrip('f'))).hex()
+    tabs=decoded/'smali_classes2/f52.smali'
+    t=tabs.read_text()
+    a=t.index('    .locals',t.index('.method static constructor <clinit>'))
+    b=t.index('.end method',a)
+    lines=['    .locals 3']
+    for name,field in fields.items():
+        d,r=re.search(r'val '+name+r' = LiquidMenuSpringSpec\(([^,]+), ([^)]+)\)',source).groups()
+        assert 'Lf52;->'+field+':Lbh1;' in t[a:b]
+        lines+=['    new-instance v0, Lbh1;', '    const v1, '+bits(d), '    const v2, '+bits(r),
+                '    invoke-direct {v0, v1, v2}, Lbh1;-><init>(FF)V','    sput-object v0, Lf52;->'+field+':Lbh1;']
+    lift=re.search(r'const val MinimumLiftSeconds = (\S+)',source)[1]
+    assert bits(lift) in t[b:]
+    tabs.write_text(t[:a]+'\n'.join(lines)+'\n    return-void\n'+t[b:])
+    print('NavigationTabMotion source springs:',list(fields),'minimum lift',lift)
+
+def alert():
+    source=(folder.parent/'IosAlertMotion.kt').read_text()
+    timing=source[source.index('    const val InitialScale'):source.index('    suspend fun animate')]
+    timing=timing.replace('internal val Timing = Easing { fraction ->','fun timing(fraction: Float):Float { return')
+    timing=timing.replace('return\n        when','return when')
+    return '\nobject AlertTiming {\n'+timing+'}\n'

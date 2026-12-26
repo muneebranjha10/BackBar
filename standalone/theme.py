@@ -173,6 +173,7 @@ Mi Share|{0} · Home material and shortcut menu|{0} items|0 turns blur off. Syst
     import glass
     dest=glass.sources(work)
     glass.link(decoded,dest,work)
+    glass.navigation(decoded)
     run('b',decoded,'-o',work/'menu.apk')
     with zipfile.ZipFile(work/'menu.apk') as menu:
         dex=menu.read('classes.dex')

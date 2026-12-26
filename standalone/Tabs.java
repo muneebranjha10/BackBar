@@ -38,10 +38,81 @@ public final class Tabs {
         }catch(IOException|RuntimeException e){android.util.Log.e("LiquidBarTabs","Press renderer",e);}
         SharedPreferences welcome=a.getSharedPreferences("tabs_welcome",0);
         if(!welcome.getBoolean("seen",false)){
-            new AlertDialog.Builder(a,android.R.style.Theme_Material_Dialog_Alert).setTitle("Welcome to Liquid Bar Tabs")
-            .setMessage("Created by s23_hype\n\nJoin @s23_hype on Telegram for updates and support.")
-            .setPositiveButton("Open Telegram",(d,w)->telegram()).setNegativeButton("Continue",null)
-            .setOnDismissListener(d->welcome.edit().putBoolean("seen",true).apply()).show();
+            TextView intro=text("Created by s23_hype\n\nJoin @s23_hype on Telegram for updates and support.",16,INK,false);
+            intro.setGravity(Gravity.CENTER);
+            GlassAlert onboarding=new GlassAlert("Welcome to Liquid Bar Tabs",intro,true);
+            onboarding.setOnDismissListener(d->welcome.edit().putBoolean("seen",true).apply());
+            onboarding.show();
+        }
+    }
+    final class GlassAlert extends Dialog {
+        private final LinearLayout panel=box(false);
+        private boolean closing;
+        private android.animation.ValueAnimator fade;
+        GlassAlert(String title, View body, boolean welcome){
+            super(a,android.R.style.Theme_Material_Dialog_NoActionBar);
+            Window window=getWindow();
+            window.setWindowAnimations(0);
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(0);
+            panel.setGravity(Gravity.CENTER);
+            panel.setPadding(dp(20),dp(24),dp(20),dp(14));
+            GradientDrawable glassPanel=bg(0xea132138,32);
+            glassPanel.setStroke(dp(1),0x60daefff);
+            panel.setBackground(glassPanel);
+            panel.setClipToOutline(true);
+            TextView label=text(title,21,INK,true);
+            label.setGravity(Gravity.CENTER);panel.addView(label);
+            body.setPadding(dp(4),dp(15),dp(4),dp(18));
+            panel.addView(body,new LinearLayout.LayoutParams(-1,-2));
+            if(welcome)button("Open Telegram",()->{dismiss();telegram();});
+            button(welcome?"Continue":"Done",this::dismiss);
+            ScrollView container=new ScrollView(a);
+            container.addView(panel);
+            setContentView(container);
+            setCanceledOnTouchOutside(true);
+        }
+        void button(String title,Runnable action){
+            TextView item=text(title,16,BLUE,true);
+            item.setGravity(Gravity.CENTER);
+            item.setBackground(bg(0x223ebaff,26));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(50));lp.topMargin=dp(6);
+            panel.addView(item,lp);item.setOnClickListener(v->action.run());
+        }
+        public void show(){
+            super.show();
+            Window w=getWindow();
+            Rect bounds=a.getWindowManager().getCurrentWindowMetrics().getBounds();
+            w.setLayout(Math.min(dp(360),Math.max(dp(160),bounds.width()-dp(32))),-2);
+            w.setBackgroundBlurRadius(dp(28));
+            panel.setAlpha(0);panel.setScaleX(AlertTiming.InitialScale);panel.setScaleY(AlertTiming.InitialScale);
+            animatePanel(true);
+        }
+        void animatePanel(boolean opening){
+            if(fade!=null)fade.cancel();
+            float initial=panel.getAlpha();
+            fade=android.animation.ValueAnimator.ofFloat(initial,opening?1f:0f);
+            fade.setDuration(AlertTiming.DurationMillis);
+            fade.setInterpolator(f->AlertTiming.INSTANCE.timing(f));
+            fade.addUpdateListener(v->{
+                float alpha=(Float)v.getAnimatedValue();
+                panel.setAlpha(alpha);
+                getWindow().setDimAmount(alpha*.42f);
+                if(opening){
+                    float scale=AlertTiming.InitialScale+(1-AlertTiming.InitialScale)*alpha;
+                    panel.setScaleX(scale);panel.setScaleY(scale);
+                }
+            });
+            if(!opening)fade.addListener(new android.animation.AnimatorListenerAdapter(){
+                public void onAnimationEnd(android.animation.Animator animator){finishAlert();}
+            });
+            fade.start();
+        }
+        void finishAlert(){super.dismiss();}
+        public void dismiss(){
+            if(a.isFinishing()||a.isDestroyed()||!isShowing()){super.dismiss();return;}
+            if(!closing){closing=true;animatePanel(false);}
         }
     }
     int dp(int v){return Math.round(v*a.getResources().getDisplayMetrics().density);}
@@ -60,7 +131,7 @@ public final class Tabs {
             }catch(IOException ignored){}
             body.addView(text("Freddy",23,INK,true));
             TextView thanks=text("Freddy, your help made it possible for me to build Liquid Bar Tabs. Thank you so much for being part of it.\n\n— s23_hype",16,INK,false);thanks.setGravity(Gravity.CENTER);thanks.setPadding(0,dp(12),0,0);body.addView(thanks);
-            new AlertDialog.Builder(a,android.R.style.Theme_Material_Dialog_Alert).setTitle("Contributors").setView(body).setPositiveButton("Done",null).show();
+            new GlassAlert("Contributors",body,false).show();
     }
     void disable(RuntimeException e){
         glass=null;surface.setRenderEffect(null);
