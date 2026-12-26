@@ -248,10 +248,8 @@ Mi Share|{0} · Home material and shortcut menu|{0} items|0 turns blur off. Syst
             elif entry.filename=='META-INF/xposed/scope.list':
                 data=scope(data)
             elif entry.filename=='resources.arsc':data=launcher_color(rename(data))
-            elif entry.filename=='res/eo.xml':data=icon
-            elif entry.filename in ['res/E4.xml','res/av.xml']:
-                assert data.count(struct.pack('<I',0x7f050014))==1
-                data=data.replace(struct.pack('<I',0x7f050014),struct.pack('<I',0x7f050015))
+            import branding
+            entry.filename,data=branding.patch(entry.filename,data,icon)
             out.writestr(entry,data)
         out.writestr('classes4.dex',uiDex,compress_type=zipfile.ZIP_DEFLATED)
         glass.package(out,work,dest)
