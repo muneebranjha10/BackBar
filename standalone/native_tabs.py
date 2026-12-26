@@ -11,7 +11,7 @@ def install(d):
     assert 'filled-new-array/range {v1 .. v52}' in spec and 'filled-new-array/range {v1 .. v41}' in reg
     newreg=newspec=''
     for i,(key,name,pkg,act,alt,ids,labels) in enumerate([
-    ('samsung_gallery','Gallery','com.sec.android.gallery3d','com.samsung.android.gallery.app.activity.GalleryActivity','com.sec.android.gallery3d.app.GalleryActivity',['tab_layout','tab_layout_floating_container'],['Pictures','Albums','Stories','Menu','Search']),
+    ('samsung_gallery','Gallery','com.sec.android.gallery3d','com.samsung.android.gallery.app.activity.GalleryActivity','com.sec.android.gallery3d.app.GalleryActivity',['tab_layout','tab_layout_floating_container'],['Pictures','Albums','Collections','Menu','Search']),
     ('snapchat','Snapchat','com.snapchat.android','com.snap.mushroom.MainActivity','com.snap.catalina.core.CatalinaActivity',['navigation_bar','nav_bar_tab'],['Map','Chat','Camera','Stories','Spotlight'])]):
      path=d/a/key
      path.mkdir(exist_ok=True)
@@ -27,6 +27,22 @@ def install(d):
      (path/'TargetSpecKt.smali').write_text(s)
      s=(d/a/'mi_community/HookSignalsKt.smali').read_text().replace('/mi_community/','/'+key+'/').replace('com.xiaomi.vipaccount.ui.home.page.HomeFrameActivity',act).replace('com.xiaomi.vipaccount.ui.widget.tab.BottomNavView',alt).replace('onAttachedToWindow','onStart').replace('updateSelectedItemPos','onResume').replace('bindData','onCreate').replace('setSelectedItemPos','onConfigurationChanged')
      (path/'HookSignalsKt.smali').write_text(s)
+     # Samsung draws its own selected pill inside the source. Composite tab
+     # artwork above the moving glass so labels aren't sampled by its rim.
+     options = ''
+     if key == 'samsung_gallery':
+         for getter, value in [('ClearSourceSelectionSurfaces',1),
+                               ('ForegroundNavigationOverSelection',1),
+                               ('DrawsNavigationInOptics',0),
+                               ('UsesNavigationOpticalMix',0),
+                               ('RecheckNavigationBindingOnLayout',1)]:
+             options += f"""
+    .method public get{getter}()Z
+     .locals 1
+     const/4 v0, 0x{value}
+     return v0
+    .end method
+"""
      (path/'NativeAdapter.smali').write_text(f'''.class public final {cls}
     .super Ljava/lang/Object;
     .implements L{a}TargetAdapter;
@@ -48,6 +64,7 @@ def install(d):
      const-string v0, "{key}"
      return-object v0
     .end method
+    {options}
     .method public getOwnsNavigationFinding()Z
      .locals 1
      const/4 v0, 0x1

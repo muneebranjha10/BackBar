@@ -10,7 +10,7 @@ public final class NativeTabs {
     private static final String GALLERY = "com.samsung.android.gallery.widget.bottom.BottomTabLayout";
     private static final String HOVA = "com.snap.hova.api.HovaNavView";
     private static final String ICON = "com.snap.hova.api.HovaNavIconContainerView";
-    private static final String[] GALLERY_LABELS = {"photos","pictures","albums","stories","menu","more","search"};
+    private static final String[] GALLERY_LABELS = {"photos","pictures","albums","collections","stories","menu","more","search"};
     private static final String[] SNAP_LABELS = {"snap map","map","chat","chats","camera","stories","friends","spotlight","discover"};
     private NativeTabs() {}
 
@@ -65,6 +65,16 @@ public final class NativeTabs {
         return n;
     }
 
+    static boolean menuLabel(View v,int depth) {
+        CharSequence label=v instanceof TextView?((TextView)v).getText():v.getContentDescription();
+        if(label!=null && label.toString().trim().equalsIgnoreCase("menu"))return true;
+        if(depth>0 && v instanceof ViewGroup){
+            ViewGroup g=(ViewGroup)v;
+            for(int i=0;i<g.getChildCount();i++)if(menuLabel(g.getChildAt(i),depth-1))return true;
+        }
+        return false;
+    }
+
     public static boolean tap(ViewGroup g,int index,int total) {
         if(g==null || !g.isShown() || index<0 || index>=total || count(g)!=total)return false;
         // Use screen position even if the framework inserted children in another order.
@@ -78,6 +88,8 @@ public final class NativeTabs {
                 if(j!=i && slot(other) && other.getX()+other.getWidth()*.5f<center)rank++;
             }
             if(rank!=index)continue;
+            if(g.getParent() instanceof View && named((View)g.getParent(),GALLERY))
+                return GalleryGlass.select(g,c);
             View target=action(c,4);
             if(target==null)return c.isSelected() || c.isActivated();
             return target.isAttachedToWindow() && target.performClick();
@@ -109,9 +121,14 @@ public final class NativeTabs {
     private static ViewGroup gallery(ViewGroup host,int bottom,float dp,int[] xy) {
         // Gallery 15.9.02.2 uses a wrap-content floating host. Its first child is the tab strip.
         if(!host.isShown() || host.getChildCount()==0)return null;
-        View row=host.getChildAt(0);
-        if(!(row instanceof ViewGroup))return null;
-        return valid((ViewGroup)row,false,true,bottom,dp,xy)?(ViewGroup)row:null;
+        for(int i=0;i<host.getChildCount();i++){
+            View row=host.getChildAt(i);
+            if(row instanceof ViewGroup && valid((ViewGroup)row,false,true,bottom,dp,xy)){
+                GalleryGlass.hideIndicators((ViewGroup)row);
+                return (ViewGroup)row;
+            }
+        }
+        return null;
     }
 
     private static boolean valid(ViewGroup g,boolean snap,boolean anchored,int bottom,float dp,int[] xy) {
