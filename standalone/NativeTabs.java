@@ -146,7 +146,7 @@ public final class NativeTabs {
     }
 
     public static boolean tap(ViewGroup g,int index,int total) {
-        if(g==null || !g.isShown() || index<0 || index>=total || count(g)!=total)return false;
+        if(g==null || !g.isAttachedToWindow() || !g.isShown() || !g.isEnabled() || index<0 || index>=total || count(g)!=total)return false;
         // Use screen position even if the framework inserted children in another order.
         for(int i=0;i<g.getChildCount();i++){
             View c=g.getChildAt(i);
@@ -158,6 +158,13 @@ public final class NativeTabs {
                 if(j!=i && slot(other) && other.getX()+other.getWidth()*.5f<center)rank++;
             }
             if(rank!=index)continue;
+            if(!c.isEnabled() || !c.isShown() || !c.isAttachedToWindow())return false;
+            // Do not guess during a relayout where two slots share a center.
+            for(int j=0;j<g.getChildCount();j++){
+                View other=g.getChildAt(j);
+                if(j!=i && slot(other) && Math.abs(center-other.getX()-other.getWidth()*.5f)<1f)
+                    return false;
+            }
             if(g.getParent() instanceof View && named((View)g.getParent(),GALLERY))
                 return GalleryGlass.select(g,c);
             if(g.getParent() instanceof View && matches((View)g.getParent(),total)){
@@ -217,7 +224,7 @@ public final class NativeTabs {
                 if(slot(p) && Math.abs(x-p.getX()-p.getWidth()*.5f)<24*dp)return false;
             }
             k++;
-            if(known(c,snap,4))hits++;
+            if(!anchored && known(c,snap,4))hits++;
         }
         if(k<3 || k>5)return false;
         return anchored || hits>=2;

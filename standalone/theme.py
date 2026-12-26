@@ -232,8 +232,9 @@ Mi Share|{0} · Home material and shortcut menu|{0} items|0 turns blur off. Syst
     classes=work/'classes'
     classes.mkdir()
     glass.compile_manager(dest,work,classes,sdk)
-    call('javac','-encoding','UTF-8','-source','8','-target','8','-cp',str(jar)+os.pathsep+str(classes),'-d',classes,src/'Tabs.java',src/'NativeTabs.java',src/'GalleryGlass.java',work/'ManagerLibrary.java')
-    call(tools/'d8','--min-api','35','--lib',jar,'--output',work/'ui.zip',*classes.rglob('*.class'))
+    call('javac','-encoding','UTF-8','--release','8','-cp',str(jar)+os.pathsep+str(classes),'-d',classes,src/'Tabs.java',src/'NativeTabs.java',src/'GalleryGlass.java',work/'ManagerLibrary.java')
+    # D8 in build-tools 35 supports desugaring through API 34. Manifest stays at 35.
+    call(tools/'d8','--min-api','34','--lib',jar,'--output',work/'ui.zip',*classes.rglob('*.class'))
     with zipfile.ZipFile(work/'ui.zip') as ui: uiDex=ui.read('classes.dex')
     res=work/'res/drawable'
     res.mkdir(parents=True)

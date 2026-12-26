@@ -68,7 +68,7 @@ def motion(dest,work):
     (work/'SourceMotion.kt').write_text(out+alert())
 def compile_manager(dest,work,classes,sdk):
     motion(dest,work)
-    subprocess.run(['kotlinc',work/'SourceMotion.kt','-jvm-target','1.8','-Xno-param-assertions','-Xno-call-assertions','-Xno-receiver-assertions','-d',classes],check=True)
+    subprocess.run(['kotlinc',work/'SourceMotion.kt','-language-version','2.0','-jvm-target','1.8','-Xno-param-assertions','-Xno-call-assertions','-Xno-receiver-assertions','-d',classes],check=True)
     for cl in classes.rglob('*.class'):
         assert b'kotlin/jvm/internal/Intrinsics' not in cl.read_bytes(),cl
     tools=sorted((sdk/'ndk').glob('*/toolchains/llvm/prebuilt/linux-x86_64/bin'))[-1]

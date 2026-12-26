@@ -23,11 +23,15 @@ public final class Tabs {
     private float x,y;
     private boolean pressed;
     public static void show(Activity host){
+        if(host==null || host.isDestroyed() || host.isFinishing() ||
+                host.findViewById(android.R.id.content)==null)return;
+        Tabs previous=active();
+        if(previous!=null && previous.a==host)return;
         Tabs tabs=new Tabs(host);
         current=new java.lang.ref.WeakReference<>(tabs);
         tabs.surface.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
             public void onViewAttachedToWindow(View v){}
-            public void onViewDetachedFromWindow(View v){if(tabs.motion!=null)tabs.motion.cancel();}
+            public void onViewDetachedFromWindow(View v){tabs.clearPress();}
         });
     }
     Tabs(Activity host){
@@ -40,7 +44,10 @@ public final class Tabs {
         a.setTitle("Liquid Bar Tabs");
         surface=a.findViewById(android.R.id.content);
         try(InputStream stream=a.getAssets().open("press.agsl")){
-            glass=new RuntimeShader(new String(stream.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8));
+            java.io.ByteArrayOutputStream shader=new java.io.ByteArrayOutputStream();
+            byte[] buffer=new byte[4096];
+            for(int n;(n=stream.read(buffer))!=-1;)shader.write(buffer,0,n);
+            glass=new RuntimeShader(shader.toString("UTF-8"));
         }catch(IOException|RuntimeException e){android.util.Log.e("LiquidBarTabs","Press renderer",e);}
         SharedPreferences welcome=a.getSharedPreferences("tabs_welcome",0);
         if(!welcome.getBoolean("scope_guide_v1",false)){
@@ -286,8 +293,18 @@ public final class Tabs {
     }
     public static void touch(MotionEvent event){
         Tabs t=active();
-        if(t==null||t.glass==null||!android.animation.ValueAnimator.areAnimatorsEnabled())return;
+        if(t==null||t.glass==null)return;
+        if(!android.animation.ValueAnimator.areAnimatorsEnabled()){
+            if(t.pressed || t.motion!=null)t.clearPress();
+            return;
+        }
         try{t.onTouch(event);}catch(RuntimeException ex){t.disable(ex);}
+    }
+    void clearPress(){
+        if(motion!=null){motion.cancel();motion=null;}
+        pressed=false;
+        glow.reset(0);spread.reset(0);
+        if(glass!=null)surface.setRenderEffect(null);
     }
     static float clamp(float n){return Math.max(0,Math.min(1,n));}
     void onTouch(MotionEvent e){

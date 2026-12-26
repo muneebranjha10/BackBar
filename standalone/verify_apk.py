@@ -1,6 +1,6 @@
 """Check the assembled module with the same apktool used by the build.
 
-python3 standalone/verify_310.py LiquidTab-codigo Liquid-Bar-Tabs.apk
+python3 standalone/verify_apk.py LiquidTab-codigo Liquid-Bar-Tabs.apk
 """
 import subprocess
 import sys
@@ -8,19 +8,69 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+def audit_classes(d):
+    import re
+    definitions=set()
+    used=set()
+    methods=0
+    fields=0
+    for path in d.glob('smali*/**/*.smali'):
+        text=path.read_text()
+        cls=text.splitlines()[0].split()[-1]
+        assert cls not in definitions, cls
+        definitions.add(cls)
+        members=set()
+        for kind,sig in re.findall(r'(?m)^\.(method|field) (.+)$',text):
+            key=(kind,sig.split(' = ')[0].split()[-1])
+            assert key not in members,(cls,key)
+            members.add(key)
+            methods+=kind=='method'
+            fields+=kind=='field'
+        # Kotlin lambda descriptions contain pre-obfuscation names as strings.
+        code=re.sub(r'(?m)^\s*const-string(?:/jumbo)? [^\n]+','',text)
+        used.update(re.findall(r'L(?:io/github/offlineglass/|tabs/|LtWa)[\w/$]+;',code))
+    print(len(definitions),'classes,',methods,'methods,',fields,'fields')
+    assert not used-definitions, sorted(used-definitions)[:25]
+
+def check_preview(home):
+    import re
+    chat=home.split('.method chat(Landroid/view/View;LLtWaHome$Look;)V')[1].split('.end method')[0]
+    # Check assembled branch targets after baksmali has renamed all labels.
+    lines=[x.strip() for x in chat.splitlines() if x.strip() and not x.strip().startswith('.')]
+    guards=[i for i,line in enumerate(lines) if 'LLtWaHome;->CHAT:' in line]
+    assert len(guards)==2
+    for i,feature in zip(guards,['->SENDER:', '->two(']):
+        assert lines[i-1]=='move-object/from16 v0, p2'
+        assert lines[i+1].startswith('if-eq v0, v2, ')
+        assert '->PICKING:' in lines[i+2] and lines[i+3].startswith('if-ne v0, v2, ')
+        branch=lines.index(lines[i+1].split()[-1])
+        assert branch==i+4 and lines[branch+1].startswith('goto')
+        destination=lines.index(lines[branch+1].split()[-1])
+        bypass='\n'.join(lines[branch+2:destination])
+        assert feature in bypass
+        if feature=='->two(':
+            assert '->MESSAGE:' in bypass and '->FIRST_LINE:' in bypass
+            assert '->line(Landroid/view/View;I)' in bypass
+    print('Native chat and selection preview branches verified')
+
 def check(root, apk):
     with zipfile.ZipFile(apk) as z:
         assert z.testzip() is None
-        assert '3.1.0'.encode('utf-16le') in z.read('AndroidManifest.xml')
+        assert '3.1.1'.encode('utf-16le') in z.read('AndroidManifest.xml')
         assert b'io.github.offlineglass.hook.ModernHookEntry' in z.read('META-INF/xposed/java_init.list')
         scope=z.read('META-INF/xposed/scope.list').splitlines()
         for pkg in (b'com.whatsapp', b'com.instagram.android', b'com.sec.android.gallery3d', b'com.samsung.android.dialer', b'com.sec.android.app.clockpackage'):
             assert pkg in scope, pkg
+        assert len(scope)==len(set(scope))
+        assert all('lib/'+abi+'/libtabs_menu_sdf.so' in z.namelist()
+                   for abi in ('armeabi-v7a','arm64-v8a','x86','x86_64'))
+        assert b'nativePressGlow(target, p)' in z.read('assets/press.agsl')
         assert b'float light=0.5+0.5*dot(normal' in z.read('classes4.dex')
     with tempfile.TemporaryDirectory() as work:
         d=Path(work)/'decoded'
         subprocess.run(['java','-Xmx3g','-jar',root/'herramientas/apktool_2.10.0.jar',
                         'd','-r','-o',d,apk], check=True)
+        audit_classes(d)
         from samsung_apps import APPS, BASE
         adapters=d/'smali'/BASE
         registry=(adapters/'TargetAdapterRegistry.smali').read_text()
@@ -36,6 +86,7 @@ def check(root, apk):
         assert '->selectedSamsung(' in (adapters.parent/'GlassHostLayout.smali').read_text()
         wa=d/'smali_classes3'
         home=(wa/'LtWaHome.smali').read_text()
+        check_preview(home)
         assert 'LLtWaHome;->flow(' not in home and 'LLtWaHome;->two(' in home
         mic=(wa/'LtWaTalk.smali').read_text().split('.method private record(')[1].split('.end method')[0]
         assert 'send_container' in mic and '->fill:I' in mic
@@ -46,7 +97,7 @@ def check(root, apk):
         page=(ig/'InstagramNavigationState.smali').read_text().split('.method public feedCollapsePage(')[1].split('.end method')[0]
         assert '->getReels()Z' in page and '0x2ee' in page and 'FeedCollapsePage;-><init>' in page
         assert page.count('return-object')==2
-    print('3.1.0 package checks passed')
+    print('3.1.1 package checks passed')
 
 if __name__=='__main__':
     check(Path(sys.argv[1]),Path(sys.argv[2]))

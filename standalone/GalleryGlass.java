@@ -112,7 +112,7 @@ public final class GalleryGlass {
                     if((w.getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)!=0)return;
                     View decor=w.getDecorView();
                     for(View root:WindowInspector.getGlobalWindowViews()){
-                        if(root==decor || !root.isShown() || !PKG.equals(root.getContext().getPackageName()))continue;
+                        if(root==decor || root.getDisplay()==null || decor.getDisplay()==null || root.getDisplay().getDisplayId()!=decor.getDisplay().getDisplayId() || !root.isShown() || !PKG.equals(root.getContext().getPackageName()))continue;
                         View list=id(root,"bottom_menu_list_view");
                         if(list==null || !list.isShown())continue;
                         View panel=id(root,"parentPanel");
@@ -145,12 +145,14 @@ public final class GalleryGlass {
         int x=Math.max(0,pos[0]-origin[0]), y=Math.max(0,pos[1]-origin[1]);
         int width=Math.min(panel.getWidth(),decor.getWidth()-x);
         int height=Math.min(panel.getHeight(),decor.getHeight()-y);
-        if(width<64 || height<64)return;
+        if(width<64 || height<64 || width!=panel.getWidth() || height!=panel.getHeight()
+                || pos[0]<origin[0] || pos[1]<origin[1])return;
         final Bitmap bitmap=Bitmap.createBitmap(width/8,height/8,Bitmap.Config.ARGB_8888);
         PixelCopy.request(window,new Rect(x,y,x+width,y+height),bitmap,
             new PixelCopy.OnPixelCopyFinishedListener(){
                 public void onPixelCopyFinished(int result){
                     if(result!=PixelCopy.SUCCESS || !panel.isAttachedToWindow() || !panel.isShown()
+                       || !decor.isAttachedToWindow() || panel.getWidth()!=width || panel.getHeight()!=height
                        || (window.getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)!=0)return;
                     int[] now=new int[2];
                     panel.getLocationOnScreen(now);

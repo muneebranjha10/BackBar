@@ -15,7 +15,33 @@ def install(first,wa):
     text=home.read_text()
     call='    invoke-direct {v0, v2, v5, v1}, LLtWaHome;->flow(Landroid/widget/TextView;Landroid/view/ViewGroup;Landroid/view/View;)V'
     assert text.count(call)==1
-    home.write_text(text.replace(call,'    # Use the measured preview column, keeping two-line ellipsis.'))
+    text=text.replace(call,'    # Keep the measured preview column.')
+    # WhatsApp recycles the same holder for direct and group conversations.
+    # Bypass typography, forced wrapping and FIRST_LINE gravity in both chat
+    # modes even if the sender view is currently gone. Keep channel formatting.
+    start=text.index('.method chat(Landroid/view/View;LLtWaHome$Look;)V')
+    end=text.index('.end method',start)
+    body=text[start:end]
+    def guard(anchor, label, target):
+        nonlocal body
+        assert body.count(anchor)==1
+        body=body.replace(anchor, f"""
+    move-object/from16 v0, p2
+    sget-object v2, LLtWaHome;->CHAT:LLtWaHome$Look;
+    if-eq v0, v2, :native_{label}
+    sget-object v2, LLtWaHome;->PICKING:LLtWaHome$Look;
+    if-ne v0, v2, :style_{label}
+    :native_{label}
+    goto/16 :{target}
+    :style_{label}
+""" + anchor)
+    guard('    instance-of v2, v5, Landroid/widget/TextView;','sender','cond_17')
+    count='    invoke-static {v13}, LLtWaInbox;->count(Landroid/view/View;)Z'
+    assert body.count(count)==1
+    head,tail=body.split(count)
+    body=tail
+    guard('    instance-of v2, v6, Landroid/widget/TextView;','preview','cond_24')
+    home.write_text(text[:start]+head+count+body+text[end:])
 
     # Retain chat accent lookup for the recording draft. Leave the microphone,
     # its background, long-press and send transition to one native container.
