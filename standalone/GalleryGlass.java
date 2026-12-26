@@ -11,7 +11,7 @@ import android.view.*;
 import android.view.inspector.WindowInspector;
 
 /** Gallery-only bridge. Leave the dialog and all of its interactive views native. */
-final class GalleryGlass {
+public final class GalleryGlass {
     private static final String PKG="com.sec.android.gallery3d";
 
     static View id(View root,String name) {
@@ -29,28 +29,65 @@ final class GalleryGlass {
         }
     }
 
-    static boolean select(ViewGroup row,View tab) {
-        if(!tab.isEnabled() || !tab.isAttachedToWindow())return false;
-        View host=(View)row.getParent();
-        boolean menu=false;
+    private static final String HOST="com.samsung.android.gallery.widget.bottom.BottomTabLayout";
+    private static final class Methods {
+        final java.lang.reflect.Method selected,count,menu;
+        Methods(Class<?> type)throws ReflectiveOperationException {
+            selected=type.getMethod("getSelectedTabPosition");
+            count=type.getMethod("getTabCount");
+            menu=type.getMethod("getMenuTabView");
+        }
+    }
+    private static Methods cached;
+    private static Methods methods(View host)throws ReflectiveOperationException {
+        if(cached==null || !cached.menu.getDeclaringClass().isInstance(host))
+            cached=new Methods(host.getClass());
+        return cached;
+    }
+
+    // Called from GlassHostLayout on the UI thread. Return null to keep its
+    // existing state resolver for unrelated apps and incomplete layouts.
+    public static Integer selected(ViewGroup row,int slots) {
+        if(row==null || !(row.getParent() instanceof ViewGroup))return null;
+        ViewGroup host=(ViewGroup)row.getParent();
+        if(!HOST.equals(host.getClass().getName()) || host.getChildAt(0)!=row ||
+           slots<3 || slots>5 || row.getChildCount()!=slots || !host.isShown())return null;
         try {
-            Class<?> type=host.getClass();
-            Object menuTab=type.getMethod("getMenuTabView").invoke(host);
-            menu=menuTab!=null && (menuTab==tab || (menuTab instanceof View && inside((View)menuTab,tab)));
-            // Use the model at the real child index, including in RTL layouts.
-            java.lang.reflect.Method at=type.getMethod("getTabAt",int.class);
-            Object model=at.invoke(host,row.indexOfChild(tab));
-            if(model!=null){
-                type.getMethod("selectTab",at.getReturnType()).invoke(host,model);
-                if(menu)watch(host);
-                return true;
+            Methods m=methods(host);
+            if(((Integer)m.count.invoke(host))!=slots)return null;
+            int index=(Integer)m.selected.invoke(host);
+            if(index<0 || index>=slots)return null;
+            View current=row.getChildAt(index);
+            if(current==m.menu.invoke(host))return null;
+            float cx=current.getX()+current.getWidth()*.5f;
+            int visual=0;
+            for(int i=0;i<slots;i++){
+                View v=row.getChildAt(i);
+                if(v.getWidth()<=0 || v.getVisibility()!=View.VISIBLE)return null;
+                float x=v.getX()+v.getWidth()*.5f;
+                if(i!=index && x==cx)return null;
+                if(x<cx)visual++;
             }
-        }catch(java.lang.reflect.InvocationTargetException invoked){
-            // Never replay a partially dispatched selection.
-            return true;
-        }catch(ReflectiveOperationException | SecurityException ignored){}
+            return visual;
+        }catch(ReflectiveOperationException | RuntimeException ignored){return null;}
+    }
+
+    static boolean select(ViewGroup row,View tab) {
+        if(!(row.getParent() instanceof ViewGroup))return false;
+        ViewGroup host=(ViewGroup)row.getParent();
+        if(!host.isShown() || !host.isEnabled() || host.getChildAt(0)!=row ||
+           !tab.isShown() || !tab.isEnabled() || !tab.isAttachedToWindow())return false;
+        boolean menu;
+        try {
+            Methods m=methods(host);
+            if(((Integer)m.count.invoke(host))!=row.getChildCount())return false;
+            menu=m.menu.invoke(host)==tab;
+        }catch(ReflectiveOperationException | RuntimeException ignored){
+            menu=NativeTabs.menuLabel(tab,4);
+        }
+        // Follow SamsungTabs.select: issue one click, let Samsung's page state win.
         boolean handled=tab.performClick();
-        if(menu || NativeTabs.menuLabel(tab,4))watch(host);
+        if(menu)watch(host);
         return handled || tab.isSelected() || tab.isActivated();
     }
 

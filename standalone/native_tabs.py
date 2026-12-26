@@ -31,6 +31,13 @@ def install(d):
      # artwork above the moving glass so labels aren't sampled by its rim.
      options = ''
      if key == 'samsung_gallery':
+         options += """
+    .method public getNativeSelectionReliable()Ljava/lang/Boolean;
+     .locals 1
+     sget-object v0, Ljava/lang/Boolean;->TRUE:Ljava/lang/Boolean;
+     return-object v0
+    .end method
+"""
          for getter, value in [('ClearSourceSelectionSurfaces',1),
                                ('ForegroundNavigationOverSelection',1),
                                ('DrawsNavigationInOptics',0),
@@ -97,3 +104,40 @@ def install(d):
     ''')
     (d/'o83.smali').write_text(spec.replace('    filled-new-array/range {v1 .. v52}',newspec+'    filled-new-array/range {v1 .. v54}'))
     (d/a/'TargetAdapterRegistry.smali').write_text(reg.replace('    filled-new-array/range {v1 .. v41}',newreg+'    filled-new-array/range {v1 .. v43}'))
+    patch_gallery_selection(d)
+
+def patch_gallery_selection(d):
+    host=d/'io/github/offlineglass/hook/GlassHostLayout.smali'
+    code=host.read_text()
+    cls='Lio/github/offlineglass/hook/GlassHostLayout;'
+    def inject(signature, locals_count, body):
+        nonlocal code
+        anchor='.method private final '+signature+'\n    .locals '+str(locals_count)+'\n'
+        assert code.count(anchor)==1 and body not in code
+        code=code.replace(anchor,anchor+body)
+    inject('resolveSelectedFromViewState()Ljava/lang/Integer;',12,f"""
+    invoke-direct {{p0}}, {cls}->getTargetAdapter()Lio/github/offlineglass/hook/adapters/TargetAdapter;
+    move-result-object v0
+    instance-of v0, v0, Lio/github/offlineglass/hook/adapters/samsung_gallery/NativeAdapter;
+    if-eqz v0, :original_resolution
+    iget-boolean v0, p0, {cls}->touching:Z
+    if-nez v0, :original_resolution
+    iget-object v0, p0, {cls}->navigationSource:Landroid/view/ViewGroup;
+    iget v1, p0, {cls}->slotCount:I
+    invoke-static {{v0,v1}}, Ltabs/GalleryGlass;->selected(Landroid/view/ViewGroup;I)Ljava/lang/Integer;
+    move-result-object v0
+    if-eqz v0, :original_resolution
+    return-object v0
+    :original_resolution
+""")
+    # A single delayed redraw uses the current row, never an old target index.
+    inject('afterNativeNavigationClick()V',5,f"""
+    const-string v0, "com.sec.android.gallery3d"
+    invoke-static {{p0,v0}}, Lwi;->z({cls}Ljava/lang/String;)Z
+    move-result v0
+    if-eqz v0, :original_refresh
+    const-wide/16 v0, 0x1f4
+    invoke-virtual {{p0,v0,v1}}, Landroid/view/View;->postInvalidateDelayed(J)V
+    :original_refresh
+""")
+    host.write_text(code)
