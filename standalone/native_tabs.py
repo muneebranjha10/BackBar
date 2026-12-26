@@ -1,25 +1,23 @@
-"""Add native Gallery and Snapchat sources to the shared glass renderer."""
+"""Add native Gallery support to the shared glass renderer."""
 import re
-import json
+import json, shutil
 
 def install(d):
     a='io/github/offlineglass/hook/adapters/'
-    reg=(d/a/'TargetAdapterRegistry.smali').read_text().replace('.locals 42','.locals 44')
-    spec=(d/'o83.smali').read_text().replace('.locals 53','.locals 55')
-    if 'samsung_gallery/NativeAdapter' in reg or 'snapchat/NativeAdapter' in reg:
+    reg=(d/a/'TargetAdapterRegistry.smali').read_text()
+    spec=(d/'o83.smali').read_text()
+    if 'samsung_gallery/NativeAdapter' in reg:
         raise RuntimeError('Expected clean adapter registry')
     assert 'filled-new-array/range {v1 .. v52}' in spec and 'filled-new-array/range {v1 .. v41}' in reg
-    newreg=newspec=''
+
     for i,(key,name,pkg,act,alt,ids,labels) in enumerate([
     ('samsung_gallery','Gallery','com.sec.android.gallery3d','com.samsung.android.gallery.app.activity.GalleryActivity','com.sec.android.gallery3d.app.GalleryActivity',['tab_layout','tab_layout_floating_container'],['Pictures','Albums','Collections','Menu','Search']),
-    ('snapchat','Snapchat','com.snapchat.android','com.snap.mushroom.MainActivity','com.snap.catalina.core.CatalinaActivity',['navigation_bar','nav_bar_tab'],['Map','Chat','Camera','Stories','Spotlight'])]):
+    ]):
      path=d/a/key
      path.mkdir(exist_ok=True)
      cls='L'+a+key+'/NativeAdapter;'
-     newreg+=f'    sget-object v{42+i}, {cls}->INSTANCE:{cls}\n'
-     newspec+=f'    invoke-static {{}}, L{a}{key}/TargetSpecKt;->getTargetSpec()Ln83;\n    move-result-object v{53+i}\n'
      s=(d/a/'mi_community/TargetSpecKt.smali').read_text().replace('/mi_community/','/'+key+'/')
-     vals=iter([act,alt,*ids,'HovaNavView' if i else 'BottomTabLayout',act.split('.')[-1],'HovaNavIconContainerView' if i else 'FloatingBottomLayout',*labels,key,pkg,name])
+     vals=iter([act,alt,*ids,'BottomTabLayout',act.split('.')[-1],'FloatingBottomLayout',*labels,key,pkg,name])
      s=re.sub(r'const-string (v\d+), ".*?"',lambda m:'const-string '+m[1]+', '+json.dumps(next(vals)),s)
      s=s.replace('Ls1;->d:','Ls1;->e:').replace('const v1, -0x9700','const v1, -0xff7756')
      if not i:s=s.replace('invoke-direct {v11, v12, v12, v13}', 'const/4 v15, 0x3\n    invoke-direct {v11, v15, v12, v13}')
@@ -102,8 +100,30 @@ def install(d):
      return v0
     .end method
     ''')
-    (d/'o83.smali').write_text(spec.replace('    filled-new-array/range {v1 .. v52}',newspec+'    filled-new-array/range {v1 .. v54}'))
-    (d/a/'TargetAdapterRegistry.smali').write_text(reg.replace('    filled-new-array/range {v1 .. v41}',newreg+'    filled-new-array/range {v1 .. v43}'))
+    # Keep contiguous registers and array sizes; Gallery takes the removed entry.
+    assert reg.count('/facebook/FacebookAdapter;')==2
+    assert spec.count('/facebook/TargetSpecKt;')==1
+    (d/'o83.smali').write_text(spec.replace('/facebook/TargetSpecKt;', '/samsung_gallery/TargetSpecKt;'))
+    (d/a/'TargetAdapterRegistry.smali').write_text(reg.replace('/facebook/FacebookAdapter;', '/samsung_gallery/NativeAdapter;'))
+    for source in (d,d.parent/'smali_classes2'):
+        folder=source/a/'facebook'
+        if folder.is_dir(): shutil.rmtree(folder)
+    # Remove the obsolete version pair from the app compatibility table.
+    table=d/'kb.smali'
+    code=table.read_text()
+    pos=code.index('const-string v3, "com.facebook.katana"')
+    start=code.rindex('    new-instance v1, Lrb2;',0,pos)
+    end=code.index('    new-instance v0, Lrb2;',pos)
+    assert 'move-object/from16 v41, v0' in code[start:end]
+    code=code[:start]+'    move-object/from16 v41, v0\n'+code[end:]
+    for old,new in [('v42, v1',''),('v40, v42',''),('v42, v44',''),('v41, v43','v40, v43'),('v43, v0','v41, v44\n    move-object/from16 v42, v0')]:
+        instr='    move-object/from16 '+old+'\n'
+        assert code.count(instr)==(2 if old=="v43, v0" else 1)
+        if old=="v43, v0":
+            code=code[:code.rindex(instr)]+ "    move-object/from16 "+new+"\n"+code[code.rindex(instr)+len(instr):]
+            continue
+        code=code.replace(instr,('    move-object/from16 '+new+'\n') if new else '')
+    table.write_text(code.replace('filled-new-array/range {v1 .. v43}, [Lrb2;', 'filled-new-array/range {v1 .. v42}, [Lrb2;'))
     patch_gallery_selection(d)
 
 def patch_gallery_selection(d):

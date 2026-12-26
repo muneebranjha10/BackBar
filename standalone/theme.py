@@ -17,6 +17,16 @@ jar=sdk/'platforms/android-35/android.jar'
 tools=sdk/'build-tools/35.0.0'
 def call(*args):
     subprocess.run(args,check=True)
+
+def scope(data):
+    lines=[v for v in data.splitlines() if v and v not in (b'com.facebook.katana', b'com.snapchat.android', b'com.sec.android.gallery3d')]
+    return b'\n'.join(lines+[b'com.sec.android.gallery3d'])+b'\n'
+
+def launcher_color(data):
+    old=bytes.fromhex('ffe8eaff')
+    assert data.count(old)==1
+    return data.replace(old,bytes.fromhex('322e08ff'))
+
 def rename(data):
     b=bytearray(data)
     pos=12
@@ -236,8 +246,8 @@ Mi Share|{0} · Home material and shortcut menu|{0} items|0 turns blur off. Syst
             if entry.filename=='classes.dex':data=dex
             elif entry.filename=='classes2.dex':data=dex2
             elif entry.filename=='META-INF/xposed/scope.list':
-                data=data.rstrip()+b'\ncom.sec.android.gallery3d\ncom.snapchat.android\n'
-            elif entry.filename=='resources.arsc':data=rename(data)
+                data=scope(data)
+            elif entry.filename=='resources.arsc':data=launcher_color(rename(data))
             elif entry.filename=='res/eo.xml':data=icon
             elif entry.filename in ['res/E4.xml','res/av.xml']:
                 assert data.count(struct.pack('<I',0x7f050014))==1
