@@ -37,20 +37,96 @@ public final class Tabs {
             glass=new RuntimeShader(new String(stream.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8));
         }catch(IOException|RuntimeException e){android.util.Log.e("LiquidBarTabs","Press renderer",e);}
         SharedPreferences welcome=a.getSharedPreferences("tabs_welcome",0);
-        if(!welcome.getBoolean("seen",false)){
-            TextView intro=text("Created by s23_hype\n\nJoin @s23_hype on Telegram for updates and support.",16,INK,false);
-            intro.setGravity(Gravity.CENTER);
-            GlassAlert onboarding=new GlassAlert("Welcome to Liquid Bar Tabs",intro,true);
-            onboarding.setOnDismissListener(d->welcome.edit().putBoolean("seen",true).apply());
-            onboarding.show();
+        if(!welcome.getBoolean("scope_guide_v1",false)){
+            new SetupGuide(welcome).show();
         }
     }
-    final class GlassAlert extends Dialog {
+
+    // Informational only. The guide never changes module scope or requests root.
+    final class SetupGuide extends GlassAlert {
+        final SharedPreferences prefs;
+        final LinearLayout page=box(false);
+        final TextView next,back;
+        final String[] titles={"Welcome to Liquid Bar Tabs","Using a modded app?","Choose your apps","Make it yours"};
+        final String[] notes={
+            "Customize your tabs with Liquid Glass. This guide won’t change any of your settings.\n\nCreated by s23_hype",
+            "Leave modified apps unchecked in Liquid Bar Tabs’ LSPosed scope. If one is already selected, uncheck it.\n\nFor example, skip modded WhatsApp even if it appears as WhatsApp. Overlapping changes can cause crashes or missing tabs.",
+            "In LSPosed, open Modules → Liquid Bar Tabs. Enable the module and check only the supported, unmodified apps you want to customize. Review any preselected apps.\n\nKernelSU and Magisk manage root access. You don’t need to grant root to the apps you select.",
+            "Open a supported app in Liquid Bar Tabs to adjust its appearance. Close and reopen that app to see your changes.\n\nIf it stops opening, uncheck it in LSPosed and restart it. For help, visit @s23_hype."
+        };
+        int step;
+        SetupGuide(SharedPreferences p){
+            super("Quick setup",new LinearLayout(Tabs.this.a),true);
+            prefs=p;
+            setCanceledOnTouchOutside(false);
+            page.setGravity(Gravity.CENTER);
+            ((LinearLayout)bodyView).addView(page,new LinearLayout.LayoutParams(-1,-2));
+            next=button("Continue",()->{
+                if(step==titles.length-1){
+                    prefs.edit().putBoolean("seen",true).putBoolean("scope_guide_v1",true).remove("guide_step").apply();
+                    dismiss();
+                }else display(step+1);
+            });
+            back=button("Back",()->display(step-1));
+            button("Open Telegram",Tabs.this::telegram);
+            display(Math.min(titles.length-1,Math.max(0,p.getInt("guide_step",0))));
+        }
+        void display(int index){
+            if(index<0||index>=titles.length||closing)return;
+            int direction=index<step?-1:1;
+            step=index;
+            prefs.edit().putInt("guide_step",step).apply();
+            page.animate().cancel();
+            page.removeAllViews();
+            LinearLayout progress=box(true);
+            progress.setGravity(Gravity.CENTER);
+            for(int i=0;i<titles.length;i++){
+                View segment=new View(a);
+                segment.setBackground(bg(i<=step?BLUE:0x44ffffff,3));
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(36),dp(5));
+                lp.setMargins(dp(3),0,dp(3),dp(12));
+                progress.addView(segment,lp);
+            }
+            page.addView(progress);
+            page.addView(text("Step "+(step+1)+" of "+titles.length,14,MUTED,false));
+            TextView title=text(titles[step],20,step==1?0xffffcf85:INK,true);
+            title.setGravity(Gravity.CENTER);
+            title.setPadding(0,dp(10),0,dp(10));
+            title.setAccessibilityHeading(true);
+            page.addView(title);
+            TextView note=text(notes[step],16,INK,false);
+            note.setLineSpacing(dp(3),1f);
+            note.setGravity(Gravity.START);
+            page.addView(note,new LinearLayout.LayoutParams(-1,-2));
+            next.setText(step==titles.length-1?"Finish":"Continue");
+            back.setVisibility(step==0?View.GONE:View.VISIBLE);
+            container.scrollTo(0,0);
+            page.setAlpha(1f);
+            page.setTranslationX(0);
+            if(isShowing()){
+                title.announceForAccessibility(title.getText());
+                if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+                    page.setTranslationX(dp(32)*direction*(page.getLayoutDirection()==View.LAYOUT_DIRECTION_RTL?-1:1));
+                    page.setAlpha(0f);
+                    page.animate().translationX(0f).alpha(1f).setDuration(AlertTiming.DurationMillis)
+                        .setInterpolator(f->AlertTiming.INSTANCE.timing(f)).start();
+                }
+            }
+        }
+        @Override public void onBackPressed(){
+            if(step>0)display(step-1);else super.onBackPressed();
+        }
+    }
+    class GlassAlert extends Dialog {
+        final View bodyView;
+        final ScrollView container=new ScrollView(a);
+        boolean closing;
         private final LinearLayout panel=box(false);
-        private boolean closing;
+
         private android.animation.ValueAnimator fade;
         GlassAlert(String title, View body, boolean welcome){
             super(a,android.R.style.Theme_Material_Dialog_NoActionBar);
+            bodyView=body;
             Window window=getWindow();
             window.setWindowAnimations(0);
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -66,19 +142,18 @@ public final class Tabs {
             label.setGravity(Gravity.CENTER);panel.addView(label);
             body.setPadding(dp(4),dp(15),dp(4),dp(18));
             panel.addView(body,new LinearLayout.LayoutParams(-1,-2));
-            if(welcome)button("Open Telegram",()->{dismiss();telegram();});
-            button(welcome?"Continue":"Done",this::dismiss);
-            ScrollView container=new ScrollView(a);
+            if(!welcome)button("Done",this::dismiss);
             container.addView(panel);
             setContentView(container);
             setCanceledOnTouchOutside(true);
         }
-        void button(String title,Runnable action){
+        TextView button(String title,Runnable action){
             TextView item=text(title,16,BLUE,true);
             item.setGravity(Gravity.CENTER);
             item.setBackground(bg(0x223ebaff,26));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(50));lp.topMargin=dp(6);
-            panel.addView(item,lp);item.setOnClickListener(v->action.run());
+            panel.addView(item,lp);item.setOnClickListener(v->{if(!closing)action.run();});
+            return item;
         }
         public void show(){
             super.show();
