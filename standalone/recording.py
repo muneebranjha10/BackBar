@@ -2,7 +2,7 @@
 def install(root):
     from app_fixes import replace_body
     text=root/'smali/LtWaText.smali'
-    for signature in ('apply(Landroid/util/DisplayMetrics;F)V','fix(Landroid/content/Context;)V','install()V','watch(Landroid/app/Application;)V'):
+    for signature in ('apply(Landroid/util/DisplayMetrics;F)V','fix(Landroid/content/Context;)V','install()V'):
         replace_body(text,signature,'    .locals 0\n    return-void')
     text.write_text(text.read_text().replace('SCALE:F = 0.93f','SCALE:F = 1.0f'))
     source=root/'java/src/LtWaOnce.java'

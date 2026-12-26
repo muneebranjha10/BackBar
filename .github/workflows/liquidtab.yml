@@ -35,7 +35,9 @@ jobs:
       - name: Build Glasmio motion, shader and native menu sources
         run: python3 standalone/theme.py LiquidTab-codigo
       - name: Run tab regression tests
-        run: bash standalone/test.sh
+        run: |
+          bash standalone/test.sh
+          bash standalone/recording_test.sh
       - name: Assemble and align unsigned package for private signing
         run: |
           set -euo pipefail
