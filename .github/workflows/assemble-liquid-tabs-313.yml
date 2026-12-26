@@ -1,0 +1,29 @@
+name: Publish signed Liquid Bar Tabs 3.1.3
+on:
+  push:
+    branches: [assemble/liquid-tabs-3.1.3]
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Verify and publish APK on dedicated download branch
+        run: |
+          set -euo pipefail
+          apk=Liquid-Bar-Tabs-3.1.3.apk
+          cat apk-parts/part-[0-9] > "$apk"
+          echo "631416b99ff1f441d2a43f73018dd70c9d832a07fd4b5656a095456d6734e205  $apk" | sha256sum -c -
+          parent=203a7b4badf20179a307eaa5ae2b263c68e3acad
+          test "$(git rev-parse HEAD^)" = "$parent"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git read-tree "$parent"
+          git add -f -- "$apk"
+          tree=$(git write-tree)
+          commit=$(git commit-tree "$tree" -p "$parent" -m 'Add signed Liquid Bar Tabs 3.1.3 APK')
+          git push origin "$commit:refs/heads/download/liquid-tabs-3.1.3"
