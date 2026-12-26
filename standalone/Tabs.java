@@ -11,7 +11,8 @@ import java.util.*;
 import java.io.*;
 
 public final class Tabs {
-    private static final int INK=0xfff4f7ff, MUTED=0xffb3b5bb, BLUE=0xff82c4ff, PANEL=0xff19191d;
+    private final int INK,MUTED,BLUE,PANEL;
+    private final boolean night;
     private final Activity a;
     private static java.lang.ref.WeakReference<Tabs> current=new java.lang.ref.WeakReference<>(null);
     private View surface;
@@ -31,6 +32,11 @@ public final class Tabs {
     }
     Tabs(Activity host){
         a=host;
+        night=(a.getResources().getConfiguration().uiMode&48)==32;
+        INK=night?0xfff4f7ff:0xff10212b;
+        MUTED=night?0xffb7c8cf:0xff485c67;
+        BLUE=night?0xff67ead3:0xff006b60;
+        PANEL=night?0xff172a32:0xfff1f8fa;
         a.setTitle("Liquid Bar Tabs");
         surface=a.findViewById(android.R.id.content);
         try(InputStream stream=a.getAssets().open("press.agsl")){
@@ -43,9 +49,56 @@ public final class Tabs {
     }
 
     // Informational only. The guide never changes module scope or requests root.
+    final class StepRail extends View {
+        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final LiquidMenuSpring lens=new LiquidMenuSpring(.001f,.01f);
+        android.animation.ValueAnimator animator;
+        StepRail(){super(a);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);}
+        void select(int index){
+            if(animator!=null)animator.cancel();
+            if(!isAttachedToWindow()||!android.animation.ValueAnimator.areAnimatorsEnabled()){
+                lens.reset(index);invalidate();return;
+            }
+            // Glasmio NavigationTabMotion.BottomRestingCenter
+            lens.target(index,new LiquidMenuSpringSpec(.85f,.40f));
+            animator=android.animation.ValueAnimator.ofFloat(0,1);
+            animator.setDuration(680);
+            animator.setInterpolator(null);
+            animator.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener(){
+                long last;
+                public void onAnimationUpdate(android.animation.ValueAnimator v){
+                    long now=v.getCurrentPlayTime();
+                    lens.advance(Math.max(0,now-last)*.001f);
+                    last=now;
+                    if(v.getAnimatedFraction()>=1)lens.finish();
+                    invalidate();
+                }
+            });
+            animator.start();
+        }
+        protected void onDetachedFromWindow(){
+            if(animator!=null)animator.cancel();
+            super.onDetachedFromWindow();
+        }
+        protected void onDraw(Canvas c){
+            float w=getWidth(),h=getHeight(),r=h/2,cell=w/4;
+            paint.setColor(night?0x38aeeae9:0x22026874);
+            c.drawRoundRect(0,0,w,h,r,r,paint);
+            float p=lens.getValue();
+            float x=(getLayoutDirection()==LAYOUT_DIRECTION_RTL?3-p:p)*cell;
+            paint.setShader(new LinearGradient(0,0,0,h,0xff13c7ab,0xff006c76,Shader.TileMode.CLAMP));
+            c.drawRoundRect(x+dp(2),dp(2),x+cell-dp(2),h-dp(2),r,r,paint);
+            paint.setShader(null);
+            for(int i=0;i<4;i++){
+                paint.setColor(Math.abs(x-i*cell)<cell/2?Color.WHITE:BLUE);
+                c.drawCircle((i+.5f)*cell,r,dp(3),paint);
+            }
+        }
+    }
     final class SetupGuide extends GlassAlert {
         final SharedPreferences prefs;
         final LinearLayout page=box(false);
+        final StepRail rail=new StepRail();
         final TextView next,back;
         final String[] titles={"Welcome to Liquid Bar Tabs","Using a modded app?","Choose your apps","Make it yours"};
         final String[] notes={
@@ -60,13 +113,21 @@ public final class Tabs {
             prefs=p;
             setCanceledOnTouchOutside(false);
             page.setGravity(Gravity.CENTER);
-            ((LinearLayout)bodyView).addView(page,new LinearLayout.LayoutParams(-1,-2));
+            LinearLayout body=(LinearLayout)bodyView;
+            body.setOrientation(LinearLayout.VERTICAL);
+            body.setGravity(Gravity.CENTER_HORIZONTAL);
+            LinearLayout.LayoutParams railParams=new LinearLayout.LayoutParams(dp(168),dp(26));
+            railParams.bottomMargin=dp(12);
+            body.addView(rail,railParams);
+            body.addView(page,new LinearLayout.LayoutParams(-1,-2));
             next=button("Continue",()->{
                 if(step==titles.length-1){
                     prefs.edit().putBoolean("seen",true).putBoolean("scope_guide_v1",true).remove("guide_step").apply();
                     dismiss();
                 }else display(step+1);
             });
+            next.setTextColor(Color.WHITE);
+            next.setBackground(bg(0xff007568,26));
             back=button("Back",()->display(step-1));
             button("Open Telegram",Tabs.this::telegram);
             display(Math.min(titles.length-1,Math.max(0,p.getInt("guide_step",0))));
@@ -78,18 +139,9 @@ public final class Tabs {
             prefs.edit().putInt("guide_step",step).apply();
             page.animate().cancel();
             page.removeAllViews();
-            LinearLayout progress=box(true);
-            progress.setGravity(Gravity.CENTER);
-            for(int i=0;i<titles.length;i++){
-                View segment=new View(a);
-                segment.setBackground(bg(i<=step?BLUE:0x44ffffff,3));
-                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(36),dp(5));
-                lp.setMargins(dp(3),0,dp(3),dp(12));
-                progress.addView(segment,lp);
-            }
-            page.addView(progress);
+            rail.select(step);
             page.addView(text("Step "+(step+1)+" of "+titles.length,14,MUTED,false));
-            TextView title=text(titles[step],20,step==1?0xffffcf85:INK,true);
+            TextView title=text(titles[step],20,step==1?(night?0xffffcf85:0xff944300):INK,true);
             title.setGravity(Gravity.CENTER);
             title.setPadding(0,dp(10),0,dp(10));
             title.setAccessibilityHeading(true);
@@ -134,7 +186,7 @@ public final class Tabs {
             window.setDimAmount(0);
             panel.setGravity(Gravity.CENTER);
             panel.setPadding(dp(20),dp(24),dp(20),dp(14));
-            GradientDrawable glassPanel=bg(0xea132138,32);
+            GradientDrawable glassPanel=bg(night?0xf012242e:0xf5f6fbff,32);
             glassPanel.setStroke(dp(1),0x60daefff);
             panel.setBackground(glassPanel);
             panel.setClipToOutline(true);
@@ -150,7 +202,7 @@ public final class Tabs {
         TextView button(String title,Runnable action){
             TextView item=text(title,16,BLUE,true);
             item.setGravity(Gravity.CENTER);
-            item.setBackground(bg(0x223ebaff,26));
+            item.setBackground(bg(0x1c00a694,26));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(50));lp.topMargin=dp(6);
             panel.addView(item,lp);item.setOnClickListener(v->{if(!closing)action.run();});
             return item;
