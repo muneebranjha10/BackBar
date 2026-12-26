@@ -1,6 +1,5 @@
 package com.backbar.crystal.xposed.systemui
 
-import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.view.View
@@ -17,6 +16,8 @@ internal object PinBackgroundPolicy {
 
     fun window(visible: Boolean, sameWindow: Boolean, amount: Float) =
         visible && sameWindow && amount.isFinite() && amount > 0f
+
+    fun subtle(amount: Float): Float = if (amount.isFinite()) amount.coerceIn(0f,1f)*.22f else 0f
 
     fun capture(visible: Boolean, sameScreen: Boolean, bouncer: Boolean, type: String?) =
         visible && sameScreen && bouncer && type == "BOUNCER"
@@ -40,18 +41,26 @@ internal object PinBackground {
     private var captureType: String? = null
     private var amount = 0f
     private var white = false
-    private var cleared = false
+    private var reduced = false
     private var replaying = false
-    private var clipped = WeakReference<View>(null)
+    private var softened = WeakReference<View>(null)
     private var shaded = WeakReference<View>(null)
     private val shade = ColorDrawable(0x19000000)
-    private var prior: Rect? = null
-    private val empty = Rect()
-    private val current = Rect()
-    private val clearEffect by lazy {
-        runCatching {
-            View::class.java.getMethod("semSetBlurInfo", Class.forName("android.view.SemBlurInfo"))
-        }.getOrNull()
+    private var prior = 1f
+    private var applied = 1f
+
+    // Ask Samsung to render a lighter version of its live wallpaper blur.
+    // The effect stays behind all digits and the emergency button.
+    private fun soften(window: ViewGroup) {
+        val owner = helper.get() ?: return
+        if (replaying || owner.field("bouncerContainer") !== window) return
+        replaying = true
+        try {
+            val apply = owner.javaClass.getDeclaredMethod(APPLY, java.lang.Float.TYPE,
+                java.lang.Boolean.TYPE).apply { isAccessible = true }
+            apply.invoke(owner, PinBackgroundPolicy.subtle(amount), white)
+            reduced = true
+        } finally { replaying = false }
     }
 
     fun install() {
@@ -70,7 +79,7 @@ internal object PinBackground {
                         host = WeakReference(view)
                         amount = fraction
                         white = light
-                        cleared = false
+                        reduced = false
                     }
                     active.get()?.let { update(it) }
                 }
@@ -86,7 +95,7 @@ internal object PinBackground {
                     val showing = owner.field("bouncerShowing") == true
                     // Samsung ignores Quick Panel updates while the bouncer owns the layer.
                     if (kind != "BOUNCER" && showing) return@runCatching
-                    if (captured.get() !== layer || kind != "BOUNCER") restoreClip()
+                    if (captured.get() !== layer || kind != "BOUNCER") restoreLayer()
                     if (captured.get() !== layer) captured = WeakReference(layer)
                     captureOwned = showing
                     captureType = kind
@@ -106,9 +115,9 @@ internal object PinBackground {
     fun recheck(panel: ViewGroup) {
         if (active.get() !== panel) return
         val window = host.get()
-        if (cleared && window != null && window.rootView === panel.rootView &&
+        if (reduced && window != null && window.rootView === panel.rootView &&
             PinBackgroundPolicy.window(panel.isShown, true, amount)) {
-            clearEffect?.invoke(window, null as Any?)
+            runCatching { soften(window) }
         }
         update(panel)
     }
@@ -132,30 +141,24 @@ internal object PinBackground {
             target.background = shade
             shaded = WeakReference(target)
         }
-        if (!cleared && window != null && PinBackgroundPolicy.window(visible,
+        if (!reduced && window != null && PinBackgroundPolicy.window(visible,
                 window.rootView === panel.rootView, amount)) {
-            val method = clearEffect
-            if (method != null) {
-                // One UI caches the fraction. Clear once per changed request, never per frame.
-                cleared = true
-                runCatching { method.invoke(window, null as Any?) }.onFailure { cleared = false }
-            }
+            runCatching { soften(window) }
         }
         val layer = captured.get()
         if (layer == null || !PinBackgroundPolicy.capture(visible,
                 layer.isAttachedToWindow && layer.display?.displayId == 0,
                 captureOwned, captureType)) {
-            restoreClip()
+            restoreLayer()
             return
         }
-        if (clipped.get() !== layer) {
-            restoreClip()
-            clipped = WeakReference(layer)
-        }
-        if (!layer.getClipBounds(current) || current != empty) {
-            prior = layer.clipBounds
-            layer.clipBounds = empty
-        }
+        if (softened.get() !== layer) {
+            restoreLayer()
+            softened = WeakReference(layer)
+            prior = layer.transitionAlpha
+        } else if (layer.transitionAlpha != applied) prior = layer.transitionAlpha
+        applied = prior * .28f
+        if (layer.transitionAlpha != applied) layer.transitionAlpha = applied
     }
 
     private fun restoreShade() {
@@ -164,20 +167,19 @@ internal object PinBackground {
         if (target.background === shade) target.background = null
     }
 
-    private fun restoreClip() {
-        val layer = clipped.get() ?: return
-        clipped.clear()
-        if (layer.getClipBounds(current) && current == empty) layer.clipBounds = prior
-        prior = null
+    private fun restoreLayer() {
+        val layer = softened.get() ?: return
+        softened.clear()
+        if (layer.transitionAlpha == applied) layer.transitionAlpha = prior
     }
 
     fun end(panel: ViewGroup) {
         if (active.get() !== panel) return
         active.clear()
         runCatching { restoreShade() }
-        runCatching { restoreClip() }
-        if (!cleared) return
-        cleared = false
+        runCatching { restoreLayer() }
+        if (!reduced) return
+        reduced = false
         val owner = helper.get() ?: return
         val view = host.get() ?: return
         if (!view.isAttachedToWindow || amount <= 0f) return

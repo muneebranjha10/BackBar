@@ -121,7 +121,7 @@ jobs:
           shell, refract = [skia.RuntimeEffect.MakeForShader(profile+s) for s in (shellText,lensText)]
           reply = Path('app/src/main/java/com/backbar/crystal/xposed/bixby/BixbyGlass.kt').read_text().split('"""')[1]
           skia.RuntimeEffect.MakeForShader(reply)
-          skia.RuntimeEffect.MakeForShader(Path('app/src/main/java/com/backbar/crystal/xposed/apps/SearchBarGlass.kt').read_text().split('private const val FINDER_MATERIAL = """')[1].split('"""')[0])
+          skia.RuntimeEffect.MakeForShader(Path('app/src/main/java/com/backbar/crystal/xposed/apps/FinderLens.kt').read_text().split('const val OPTICS = """')[1].split('"""')[0])
           sample = """half4 sampleReply(float2 pos) {
               if (pos.y < 4.) return half4(.25,.29,.43,1.);
               if (pos.x < 20. && pos.y > 35.) return half4(.34,.78,1.,1.);
@@ -482,12 +482,12 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p dist
           cp clock-preview.png glasmio-check.npz bixby-check.npz orb-check.npz dist/
-          apk=LiquidBar-2.9.0-pin.72.5.apk
+          apk=LiquidBar-2.9.0-pin.72.17.apk
           cp app/build/outputs/apk/beta/*.apk "dist/$apk"
           cd dist
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > ../badging.txt
-          grep -F "package: name='com.backbar.crystal' versionCode='148' versionName='2.9.0-pin.72.5'" ../badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='161' versionName='2.9.0-pin.72.17'" ../badging.txt
           grep -F "targetSdkVersion:'37'" ../badging.txt
           if grep -q 'application-debuggable' ../badging.txt; then exit 1; fi
           unzip -tq "$apk"
@@ -511,6 +511,6 @@ jobs:
           sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidBar-2.9.0-pin.72.5
+          name: LiquidBar-2.9.0-pin.72.17
           path: dist/*
           if-no-files-found: error

@@ -11,10 +11,10 @@ object RecommendedGlassPreset {
             GlassToggle.INSTALLER_DIALOGS)) {
             put(GlassPrefMapper.key(toggle),true)
         }
-        // Never reactivate experimental PIN, retired notification glass,
+        // Never reactivate experimental PIN, retired shade effects,
         // or the legacy bouncer effect through the public beta preset.
         for (toggle in listOf(GlassToggle.CRYSTAL_PIN_SURFACES, GlassToggle.BOUNCER,
-            GlassToggle.NOTIFICATIONS, GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, GlassToggle.SHADE_BACKGROUND)) {
+            GlassToggle.NOTIFICATIONS, GlassToggle.SHADE_BACKGROUND)) {
             put(GlassPrefMapper.key(toggle),false)
         }
         put(GlassPrefMapper.key(GlassLevel.GLOBAL_GLASS_TINT),8f)

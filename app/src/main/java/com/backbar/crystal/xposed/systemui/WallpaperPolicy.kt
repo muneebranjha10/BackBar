@@ -34,6 +34,10 @@ internal object WallpaperPolicy {
     fun usableFrame(age: Long, sameSource: Boolean, idleLens: Boolean): Boolean =
         sameSource && age >= 0L && (idleLens || age <= 1000L)
 
+    fun sameTexture(verified: Int?, tracked: Int, owner: Int, user: Int): Boolean =
+        verified != null && verified != 0 && verified != Int.MIN_VALUE &&
+            verified == tracked && owner == user && user >= 0
+
     fun keepTracker(sourceId: Int, lockId: Int, sameUser: Boolean): Boolean =
         sameUser && lockId > 0 && sourceId == lockId
 
@@ -73,10 +77,13 @@ internal object LiveGlassPolicy {
         else -> false
     }
 
-    fun <T> choose(photo: T?, picked: Boolean, tracked: T?, surface: T?, moving: Boolean): T? {
+    fun <T> choose(photo: T?, picked: Boolean, tracked: T?, surface: T?, moving: Boolean, verifiedStatic: Boolean = false): T? {
         // An automatic preview must never stand in for the selected static photo.
         if (picked) return photo
-        return if (moving) surface ?: tracked else null
+        if (moving) return surface ?: tracked
+        // Only accept the current lock engine or a same-user file with a stable ID.
+        // Old previews, live snapshots and unrelated home images stay excluded.
+        return if (verifiedStatic) tracked ?: photo else null
     }
 
     fun refresh(picked: Boolean, moving: Boolean, missing: Boolean, visible: Boolean) =

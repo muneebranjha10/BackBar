@@ -6,6 +6,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WallpaperPolicyTest {
+    @Test fun sharedLockAndDedicatedLockAreDifferentSources() {
+        assertTrue(WallpaperPolicy.sameTexture(-42,-42,0,0))
+        assertTrue(WallpaperPolicy.sameTexture(42,42,0,0))
+        assertFalse(WallpaperPolicy.sameTexture(-42,42,0,0))
+        assertFalse(WallpaperPolicy.sameTexture(-42,-42,0,1))
+        assertFalse(WallpaperPolicy.sameTexture(Int.MIN_VALUE,Int.MIN_VALUE,0,0))
+        assertFalse(WallpaperPolicy.sameTexture(null,0,0,0))
+    }
+    @Test fun staticLockRequiresAConfirmedCurrentWallpaperAndNeverUsesVideoPreview() {
+        assertEquals("file",LiveGlassPolicy.choose("file",false,null,"old",false,true))
+        assertEquals("engine",LiveGlassPolicy.choose("file",false,"engine","old",false,true))
+        assertEquals(null,LiveGlassPolicy.choose("file",false,"engine","old",false,false))
+        assertEquals(null,LiveGlassPolicy.choose(null,false,null,"old",false,true))
+        assertEquals("selected",LiveGlassPolicy.choose("selected",true,"engine","old",false,true))
+        assertEquals("motion",LiveGlassPolicy.choose("file",false,"engine","motion",true,true))
+        assertEquals(null,LiveGlassPolicy.choose("file",false,null,null,true,true))
+    }
+
     @Test fun changingWallpaperSourceDoesNotReuseAnEqualNumericId() {
         assertEquals(11,WallpaperPolicy.sourceId(11,8))
         assertEquals(11,WallpaperPolicy.sourceId(11,42))

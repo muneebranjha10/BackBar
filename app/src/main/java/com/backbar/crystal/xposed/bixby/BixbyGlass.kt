@@ -132,7 +132,30 @@ half4 main(float2 p) {
         ModulePrefs.boolean(PrefKeys.BIXBY_GLASS,false)
 
     fun install() {
-        val window = HookEnv.findClass(WINDOW) ?: return HookEnv.log("Bixby compact window unavailable")
+        val window = HookEnv.findClass(WINDOW)
+        if (window == null) {
+            // Different Bixby builds may move the compact window to an Activity.
+            // Match only the three known compact resource IDs, never a generic dialog.
+            val count = android.app.Activity::class.java.hookAllAfter("onWindowFocusChanged") { chain,_ ->
+                val activity = chain.thisObject as? android.app.Activity ?: return@hookAllAfter
+                if (activity.packageName != ReportContract.BIXBY || chain.args.firstOrNull() != true ||
+                    !enabled() || compact != null || active != null) return@hookAllAfter
+                val decor = activity.window?.decorView ?: return@hookAllAfter
+                decor.post {
+                    runCatching {
+                        val dim = decor.part("flexible_dim_background") as? ViewGroup ?: return@runCatching
+                        val content = dim.part("flexible_content_area") as? ViewGroup ?: return@runCatching
+                        if (content.part("flexible_result_area") != null && dim.isAttachedToWindow &&
+                            dim.isShown && dim.hasWindowFocus() && enabled() && compact == null && active == null) {
+                            HookEnv.log("Bixby compact activity lens")
+                            showLens(dim)
+                        }
+                    }.onFailure(::report)
+                }
+            }
+            HookEnv.log("Bixby compact class unavailable, activity fallback hooks=$count")
+            return
+        }
         val modelType = window.findMethod("getViewModel") { it.parameterCount == 0 }?.returnType
         val readState = modelType?.findMethod("j") {
             it.parameterCount == 0 && it.returnType.name == "ks.h" && it.returnType.isEnum
@@ -174,6 +197,14 @@ half4 main(float2 p) {
         window.hookAllAfter("onAttachedToWindow") { c,_ ->
             (c.thisObject as? ViewGroup)?.let { request(it,readState) }
         }
+        // The window can stay attached across consecutive side-key requests.
+        window.hookAllAfter("onWindowFocusChanged") { c,_ ->
+            val host = c.thisObject as? ViewGroup ?: return@hookAllAfter
+            if (c.args.firstOrNull() == true && host.isAttachedToWindow && enabled() &&
+                host.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) != true) {
+                runCatching { request(host,readState) }.onFailure(::report)
+            }
+        }
         window.hookAllAfter("t") { c,_ ->
             (c.thisObject as? ViewGroup)?.let { request(it,readState) }
         }
@@ -195,6 +226,13 @@ half4 main(float2 p) {
     // Unknown compact layouts keep all Samsung controls. Only draw a
     // non-interactive lens while that exact window owns the foreground.
     private var compact: LensOnly? = null
+    private fun showLens(host: ViewGroup) {
+        if (active != null || !enabled() || !host.isAttachedToWindow) return
+        compact?.stop()
+        val lens = LensOnly(host)
+        compact = lens
+        lens.run()
+    }
     private class LensOnly(val host: ViewGroup) : Runnable {
         private val surface = BixbySurface(host.context)
         private val start = SystemClock.uptimeMillis()
@@ -215,7 +253,8 @@ half4 main(float2 p) {
                 val now = SystemClock.uptimeMillis()
                 if (!enabled() || !host.isAttachedToWindow || !host.isShown ||
                     host.windowVisibility != View.VISIBLE || host.display?.displayId != 0 ||
-                    !host.isHardwareAccelerated || host.width <= 0 || host.height < host.width ||
+                    !host.isHardwareAccelerated || host.width <= 0 || host.height <= 0 ||
+                    host.height < min(host.rootView.width,host.rootView.height)*.75f ||
                     ctx.getSystemService(PowerManager::class.java)?.isInteractive != true ||
                     ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false ||
                     host.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true ||
@@ -261,10 +300,8 @@ half4 main(float2 p) {
                 } else {
                     token.clear()
                     if (enabled() && active == null) runCatching {
-                        compact?.stop()
-                        val lens = LensOnly(window)
-                        compact = lens
-                        lens.run()
+                        HookEnv.log("Bixby compact layout changed, using foreground lens")
+                        showLens(window)
                     }.onFailure(::report)
                 }
             }
@@ -297,7 +334,11 @@ half4 main(float2 p) {
                     val session = Session(window,dim,content,area,model,reader)
                     active = session
                     session.run()
-                }.onFailure { token.clear(); report(it) }
+                }.onFailure {
+                    token.clear()
+                    report(it)
+                    if (active == null) runCatching { showLens(window) }.onFailure(::report)
+                }
             }
         }
         // A post alone can run after the first draw. Try the measured tree
@@ -388,6 +429,9 @@ half4 main(float2 p) {
         private var typingUntil = 0L
         private var keyboardRequested = false
         private var keyboardSeen = false
+        private val conversation = content.part("flexible_compose_conversation_area_container")
+            ?.takeIf { it.parent === content && it.part("flexible_conversation_area") != null }
+        private var composeInput = false
         private fun beginTyping() {
             if (closing || typingUntil != 0L || keyguard?.isKeyguardLocked != false) return
             val animate = ValueAnimator.areAnimatorsEnabled()
@@ -406,11 +450,29 @@ half4 main(float2 p) {
                 val button = listOf("flexible_keyboard_button","keyboard_button","btn_keyboard","keyboard_icon")
                     .firstNotNullOfOrNull { name ->
                         window.part(name)?.takeIf { it.isShown && it.isEnabled && it.isClickable }
-                    } ?: return false
-                if (!button.performClick() || active !== this || closing) return false
+                    }
+                if (button != null) {
+                    if (!button.performClick() || active !== this || closing) return false
+                } else {
+                    // Samsung 4.1.30.2 has no keyboard View ID. The keyboard,
+                    // voice and submit controls all belong to one Compose island.
+                    val native = conversation ?: return false
+                    if (!placement.bindConversation(native)) return false
+                    composeInput = true
+                    surface.nativeConversation = true
+                    // Click only the keyboard action labelled by Samsung. If it is
+                    // unavailable, the user can tap the real keyboard icon instead.
+                    native.postOnAnimation {
+                        if (active === this && !closing && keyguard?.isKeyguardLocked == false &&
+                            window.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) != true) {
+                            native.part("flexible_conversation_area")?.let { BixbyKeyboard.open(it) }
+                        }
+                    }
+                }
             }
             if (keyboardSeen && !ime) return false
             keyboardSeen = keyboardSeen || ime
+            if (composeInput) return conversation?.isShown == true
             if (now < typingUntil) return true
             val input = window.findFocus() as? EditText
             if (input == null || !input.isShown || input.width <= 0 || input.height <= 0)
@@ -491,7 +553,17 @@ half4 main(float2 p) {
                 val routed = route.update(state,phase,result,now)
                 // Never give up the glass lease just because a placeholder is slow.
                 val typing = typingUntil != 0L
-                if (typing && !updateKeyboard(now,ime)) return stop()
+                if (typing && !updateKeyboard(now,ime)) {
+                    // The IME also closes on submit. Restore the native strip and
+                    // let the same session deliver the thinking/reply animation.
+                    if (!keyboardSeen || ime) return stop()
+                    placement.restore()
+                    typingUntil = 0L
+                    keyboardRequested = false
+                    keyboardSeen = false
+                    composeInput = false
+                    return schedule(0)
+                }
                 val stage = if (typing && surface.sheet.progress(now) > 0f) Stage.ANSWER
                     else if (typing) Stage.TYPING
                     else if (route.timedOut(now) && result && routed == Stage.LISTENING &&
@@ -501,7 +573,7 @@ half4 main(float2 p) {
                 if (listen && listener == null) listener = SpeechLight()
                 if (!listen) listener = null
                 surface.speech = listener
-                if (stage.isOrb || surface.editorVisible) {
+                if (!composeInput && (stage.isOrb || surface.editorVisible)) {
                     val mic = surface.editorVisible
                     val lp = orbTap.layoutParams as FrameLayout.LayoutParams
                     val w = (unit*(if (mic) .115f else BixbyMotion.lens.w)).roundToInt()
@@ -812,6 +884,38 @@ half4 main(float2 p) {
         private var editor: EditText? = null
         private var branch: View? = null
         private var undoEditor: (() -> Unit)? = null
+        private var conversation: View? = null
+        fun bindConversation(view: View): Boolean {
+            if (view.parent !== content || !view.isShown || view.width <= 0 ||
+                view.height <= 0 || !view.isEnabled) return false
+            resetSlice()
+            trimParent(null)
+            vertical.reset()
+            horizontal.reset()
+            hidden.remove(view)?.reset()
+            branch = view
+            conversation = view
+            surface.editorVisible = true
+            return true
+        }
+
+        private fun placeConversation(dim: View, view: View): Boolean {
+            if (view.parent !== content || !view.isShown || !view.isAttachedToWindow) return false
+            val unit = BixbyMotion.unit(dim.width,dim.height)
+            val shape = BixbyMotion.search
+            if (view.width !in (unit*.44f).toInt()..dim.width ||
+                view.height !in 1..(unit*shape.h*1.25f).toInt()) return false
+            dim.getLocationOnScreen(xy)
+            val targetX = xy[0] + (dim.width-view.width)/2
+            val targetY = max(xy[1],(unit*shape.top).roundToInt()) +
+                (unit*shape.h-view.height).roundToInt()/2
+            view.getLocationOnScreen(xy)
+            // Move the existing container with its original hit targets, IME
+            // connection and font scale. No proxy input or query extraction.
+            horizontal.to(content.left+targetX-xy[0])
+            vertical.to(content.top+targetY-xy[1])
+            return true
+        }
         fun bindEditor(input: EditText): Boolean {
             if (editor != null) return editor === input && input.isEnabled
             if (!input.isEnabled || !input.onCheckIsTextEditor() ||
@@ -905,6 +1009,7 @@ half4 main(float2 p) {
                 if (child === branch || (child === area && answering)) continue
                 hidden.getOrPut(child) { Shift(child,true) }.to(-2*dim.width-child.width)
             }
+            conversation?.let { return placeConversation(dim,it) }
             editor?.let { return placeEditor(dim,it) }
             if (!answering) {
                 resetSlice()
@@ -1013,6 +1118,8 @@ half4 main(float2 p) {
         }
         fun restore() {
             surface.editorVisible = false
+            surface.nativeConversation = false
+            conversation = null
             editor = null
             branch = null
             resetSlice()

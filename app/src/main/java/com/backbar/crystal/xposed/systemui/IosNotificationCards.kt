@@ -51,9 +51,13 @@ internal object IosNotificationCards {
     private fun active() = GlassConfig.enabled && !DozeTracker.isDozing &&
         (GlassConfig.iosNotificationCenter || GlassConfig.lockCardGlass)
 
-    private fun onLockScreen(row: View): Boolean =
-        IosNotificationGeometry.locked(row.parent.field("mStatusBarState") as? Int,
-            row.field("mOnKeyguard") == true)
+    private fun onLockScreen(row: View, background: View): Boolean {
+        val state = row.parent.field("mStatusBarState") as? Int
+        return IosNotificationGeometry.locked(state,
+            background.field("mOnKeyguard") == true || row.field("mOnKeyguard") == true ||
+                (state == null && background.context.getSystemService(android.app.KeyguardManager::class.java)
+                    ?.isKeyguardLocked == true))
+    }
 
     fun install(): Int {
         val type = HookEnv.findClass(BG) ?: return 0
@@ -255,10 +259,7 @@ internal object IosNotificationCards {
     private fun draw(v: View, c: Canvas, row: View, stacked: Boolean) {
         if (!v.isAttachedToWindow || !v.isShown || v.display?.displayId != 0 ||
             v.alpha <= 0f || row.alpha <= 0f) return
-        val locked = IosNotificationGeometry.locked(row.parent.field("mStatusBarState") as? Int,
-            v.field("mOnKeyguard") == true || row.field("mOnKeyguard") == true ||
-                (row.parent.field("mStatusBarState") == null &&
-                    v.context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true))
+        val locked = onLockScreen(row,v)
         if (!locked || !GlassConfig.lockCardGlass || PinKeyMotion.coversClock() ||
             !c.isHardwareAccelerated || !row.isShown || row.isPressed) return
         // During entry the stock drawing callback supplies the current bounds.
@@ -450,7 +451,7 @@ internal object IosNotificationCards {
         cachedTint = null
         val remote = LockGlassAsset.remotePackage(user) != null
         val moving = remote || WallpaperSurfaceSource.animatedLock()
-        val tracked = if (moving) trackedFrame(root,user) else null
+        val tracked = trackedFrame(root,user)
         val recent = if (remote) {
             SamsungLockWallpaper.latest(user)?.let {
                 root.getLocationOnScreen(xy)
@@ -541,7 +542,7 @@ internal object IosNotificationCards {
                 for (v in cards.keys.toList()) {
                     if (v.isAttachedToWindow && v.isShown && v.alpha > 0f &&
                         v.windowVisibility == View.VISIBLE && v.display?.displayId == 0 &&
-                        findRow(v,kind)?.let(::onLockScreen) == true)
+                        findRow(v,kind)?.let { onLockScreen(it,v) } == true)
                         v.postInvalidateOnAnimation()
                 }
             }
@@ -584,6 +585,7 @@ internal object IosNotificationCards {
         // Ignore the tracker's frequent zoom callbacks during unlock.
         if (generation == LockWallpaperTracker.generation) return
         generation = LockWallpaperTracker.generation
+        forgetWallpaper()
         refresh()
     }
 

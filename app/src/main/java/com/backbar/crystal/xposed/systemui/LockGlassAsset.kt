@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import com.backbar.crystal.data.source.PrefsContract
 import android.graphics.BitmapFactory
+import com.backbar.crystal.xposed.hook.openHostWallpaper
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Handler
@@ -25,7 +26,7 @@ import java.util.concurrent.Executors
 import kotlin.math.ceil
 
 /**
- * Only the photo imported in LiquidBar can supply a static lock texture.
+ * Prefer an explicit photo, then the current lock engine or its wallpaper file.
  * No screenshots or window reads. Decode one small shared texture off the
  * draw thread. Invalidate pending work and discard it on user/screen changes.
  */
@@ -58,7 +59,9 @@ internal object LockGlassAsset {
     private fun readSourceId(app: Context): Int? = runCatching {
         val manager = WallpaperManager.getInstance(app)
         val lock = manager.getWallpaperId(WallpaperManager.FLAG_LOCK)
-        WallpaperPolicy.sourceId(lock, if (lock == -1) manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM) else -1)
+        val home = if (lock == -1) manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM) else -1
+        if (lock == -1 && !manager.isSharedLockPhoto(lock,home)) null
+        else WallpaperPolicy.sourceId(lock,home)
     }.getOrNull()
 
     // Some releases deliver a color event without the wallpaper broadcast.
@@ -84,7 +87,7 @@ internal object LockGlassAsset {
     }
 
     private val colors = WallpaperManager.OnColorsChangedListener { _, which ->
-        if ((which and WallpaperManager.FLAG_LOCK) != 0 && !selected &&
+        if ((which and (WallpaperManager.FLAG_LOCK or WallpaperManager.FLAG_SYSTEM)) != 0 && !selected &&
             owner >= 0 && allowed()) {
             main.removeCallbacks(updateColors)
             main.postDelayed(updateColors, 350L)
@@ -180,7 +183,12 @@ internal object LockGlassAsset {
     fun resolve(root: View, user: Int, tracked: BackdropFrame?,
                 surface: BackdropFrame?, moving: Boolean): BackdropFrame? {
         val photo = frame(root,user)
-        return LiveGlassPolicy.choose(photo, picked(user), tracked, surface, moving)
+        val verified = sourceId
+        val current = if (moving || WallpaperPolicy.sameTexture(verified,
+            LockWallpaperTracker.sourceWallpaperId,LockWallpaperTracker.sourceUser,user))
+            tracked else null
+        return LiveGlassPolicy.choose(photo, picked(user), current, surface, moving,
+            verifiedStatic = verified != null && owner == user)
     }
 
     fun frame(root: View, user: Int): BackdropFrame? {
@@ -210,6 +218,29 @@ internal object LockGlassAsset {
         return BackdropFrame(current, Rect(left, top, left+w, top+h), current.width.toFloat() / w)
     }
 
+    // Runs only on the wallpaper worker. Never use a home image for a dedicated
+    // lock service, even when the vendor reports a missing lock wallpaper ID.
+    private fun staticPhoto(app: Context, id: Int): Bitmap? {
+        val manager = WallpaperManager.getInstance(app)
+        val which = if (id > 0) WallpaperManager.FLAG_LOCK else {
+            if (!manager.isSharedLockPhoto(manager.getWallpaperId(WallpaperManager.FLAG_LOCK),
+                    manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM))) return null
+            WallpaperManager.FLAG_SYSTEM
+        }
+        val info = manager.getWallpaperInfo(which)
+        if (info != null && (info.packageName != SystemUiModule.PACKAGE ||
+            info.serviceName != SystemUiModule.PACKAGE + ".wallpapers.ImageWallpaper")) return null
+        return manager.openHostWallpaper(which)?.use { fd ->
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFileDescriptor(fd.fileDescriptor, null, options)
+            val extent = maxOf(options.outWidth, options.outHeight)
+            if (minOf(options.outWidth, options.outHeight) <= 0 || extent > 32768) return@use null
+            while (extent / options.inSampleSize > 1536) options.inSampleSize *= 2
+            options.inJustDecodeBounds = false
+            BitmapFactory.decodeFileDescriptor(fd.fileDescriptor, null, options)
+        }
+    }
+
     private fun load(app: Context, user: Int, request: Long) {
         if (request != epoch) return
         retryAfter = SystemClock.uptimeMillis() + 30_000L
@@ -234,7 +265,10 @@ internal object LockGlassAsset {
                     manager.getWallpaperInfo(WallpaperManager.FLAG_SYSTEM) else lock
                 LockFrost.provider(info?.packageName, info?.serviceName)
             }.getOrNull() else null
-            val result = picked
+            val automatic = if (source != null && service == null && sameUser(user))
+                runCatching { staticPhoto(app,source) }.getOrNull() else null
+            val stable = source == null || readSourceId(app) == source
+            val result = picked ?: automatic?.takeIf { stable }
             val tint = if (result == null && sameUser(user)) runCatching {
                 WallpaperManager.getInstance(app).getWallpaperColors(WallpaperManager.FLAG_LOCK)
                     ?.primaryColor?.toArgb()
@@ -246,8 +280,9 @@ internal object LockGlassAsset {
                     retryAfter = 0L
                     return@post
                 }
-                sourceId = source
-                val tintChanged = primary != tint || provider != service
+                val validId = source.takeIf { stable }
+                val tintChanged = primary != tint || provider != service || validId != sourceId
+                sourceId = validId
                 if (provider != service) SamsungLockWallpaper.clear()
                 provider = service
                 primary = tint

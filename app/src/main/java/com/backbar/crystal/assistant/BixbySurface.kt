@@ -90,6 +90,7 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
     fun replyFrame(now: Long): Bubble? =
         if (motion.stage == Stage.ANSWER) motion.sample(now) else null
 
+    var nativeConversation = false
     var editorVisible = false
         set(value) {
             if (field == value) return
@@ -178,8 +179,13 @@ internal class BixbySurface @JvmOverloads constructor(context: Context, private 
                 val x = cx-rx+w*(if (typing) .105f else .178f)
                 if (!typing || !editorVisible) canvas.drawText(if (typing) "Ask Bixby" else "Thinking…",x,
                     mid-(label.ascent()+label.descent())*.5f,label)
-                if (typing) {
-                    if (!editorVisible) canvas.drawRoundRect(x-w*.012f,mid-w*.029f,x-w*.007f,mid+w*.029f,w*.002f,w*.002f,label)
+                if (typing && !nativeConversation) {
+                    val magnifier = cx-rx+w*.061f
+                    label.style = Paint.Style.STROKE
+                    label.strokeWidth = w*.0045f
+                    canvas.drawCircle(magnifier,mid-w*.003f,w*.016f,label)
+                    canvas.drawLine(magnifier+w*.011f,mid+w*.008f,magnifier+w*.024f,mid+w*.021f,label)
+                    label.style = Paint.Style.FILL
                     label.alpha = (255f*f.opacity*((reveal-.35f)/.45f).coerceIn(0f,1f)).roundToInt()
                     val mic = cx+rx-w*.112f
                     canvas.drawRoundRect(mic-.009f*w,mid-.023f*w,mic+.009f*w,mid+.006f*w,.009f*w,.009f*w,label)

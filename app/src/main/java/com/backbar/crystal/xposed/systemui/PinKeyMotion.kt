@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.field
 import com.backbar.crystal.xposed.hook.hookAllAfter
+import com.backbar.crystal.xposed.hook.intercept
 import com.backbar.crystal.xposed.report.HookReporter
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
@@ -30,6 +31,20 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
     private const val SAMSUNG_KEY = KG + "SecNumPadKey"
     private val roots = setOf(SAMSUNG_PANEL, KG + "KeyguardPINView")
     private val buttons = setOf(SAMSUNG_KEY, KG + "NumPadKey")
+    // Samsung may give the bouncer and the keyguard separate windows.
+    private val shade = WeakHashMap<View, Boolean>()
+    private val separateGlyphs = WeakHashMap<View,Boolean>()
+    private val glyphAttach = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) {
+            if (v.display?.displayId != 0) return
+            separateGlyphs[v] = true
+            session?.let { it.layoutChanged = true; it.root.postInvalidateOnAnimation() }
+        }
+        override fun onViewDetachedFromWindow(v: View) {
+            separateGlyphs.remove(v)
+            session?.let { it.layoutChanged = true; it.root.postInvalidateOnAnimation() }
+        }
+    }
     private val known = WeakHashMap<ViewGroup, Boolean>()
     // Window visibility may change after the Samsung callbacks. Watch layout
     // only for the lifetime of the attached panel, with no polling while idle.
@@ -64,6 +79,26 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         val panels = roots.mapNotNull { HookEnv.findClass(it) }
         if (panels.isEmpty()) return 0
         var count = 0
+        for (name in listOf("com.android.systemui.biometrics.UdfpsKeyguardView",
+                "com.android.systemui.keyguard.ui.view.DeviceEntryIconView")) {
+            HookEnv.findClass(name)?.declaredConstructors?.forEach { ctor ->
+                ctor.intercept { chain ->
+                    val value = chain.proceed()
+                    runCatching {
+                        val icon = chain.thisObject as? View ?: return@runCatching
+                        icon.removeOnAttachStateChangeListener(glyphAttach)
+                        icon.addOnAttachStateChangeListener(glyphAttach)
+                    }
+                    value
+                }
+            }
+        }
+        val shadeType = HookEnv.findClass("com.android.systemui.shade.NotificationShadeWindowView")
+        for (event in listOf("onAttachedToWindow","onFinishInflate")) {
+            shadeType.hookAllAfter(event) { chain, _ ->
+                (chain.thisObject as? View)?.let { shade[it] = true }
+            }
+        }
         val bases = listOf("KeyguardSecPinBasedInputView", "KeyguardPinBasedInputView")
             .mapNotNull { HookEnv.findClass(KG + it) }
         for (type in (panels + bases).distinct()) {
@@ -262,7 +297,8 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
     private class PinGlyphMask(private val panel: ViewGroup) {
         private val ids = listOf("udfps_lockscreen_fp", "udfps_keyguard_fp_bg",
             "keyguard_fingerprint_icon", "alternate_bouncer_udfps_icon_view",
-            "device_entry_icon_view", "udfps_aod_fp", "lock_udfps_aod_fp",
+            "device_entry_icon_view", "device_entry_icon_fg", "device_entry_icon_bg",
+            "udfps_animation_view_internal", "udfps_aod_fp", "lock_udfps_aod_fp",
             "fingerprint_icon", "keyguard_udfps_icon", "fingerprint_icon_view")
             .map { PinPanelFit.systemId(panel, it) }.filter { it > 0 }.toIntArray()
         private class Item(val view: View, var previous: android.graphics.Rect?)
@@ -271,6 +307,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         private val bounds = android.graphics.Rect()
         private val xy = IntArray(2)
         private var scanned = false
+        private var scanAfter = 0L
 
         private fun matches(v: View): Boolean {
             if (v.id in ids) return true
@@ -293,14 +330,26 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         }
 
         fun update(rescan: Boolean) {
-            if (panel.alpha <= 0f || panel.width <= 0 || panel.height <= 0) {
+            if (!coversClock() || panel.alpha <= 0f || panel.width <= 0 || panel.height <= 0) {
                 restore()
                 return
             }
-            if (rescan || !scanned) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (rescan || !scanned || (items.isEmpty() && now >= scanAfter)) {
                 restore()
                 val window = panel.rootView
                 scan(window, window)
+                for (other in shade.keys.toList()) {
+                    if (other.rootView !== window && other.isAttachedToWindow && other.isShown &&
+                        other.display?.displayId == 0) scan(other, other.rootView)
+                }
+                // UDFPS can be hosted by a small, separate sensor window.
+                // Measure the glyph against the full PIN display in that case.
+                for (glyph in separateGlyphs.keys.toList()) {
+                    if (glyph.isAttachedToWindow && glyph.isShown && glyph.display?.displayId == 0 &&
+                        glyph.rootView !== window) scan(glyph,window)
+                }
+                scanAfter = now + 500L
                 scanned = true
             }
             for (i in items.indices) {

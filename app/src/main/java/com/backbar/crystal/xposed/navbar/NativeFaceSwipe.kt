@@ -154,7 +154,7 @@ internal object NativeFaceSwipe {
             val now = android.os.SystemClock.uptimeMillis()
             if (now < retry) return
             retry = now + 200L
-            for (name in listOf("lock_icon", "lock_icon_view", "keyguard_lock_icon",
+            for (name in listOf("sec_lock_icon", "sec_lock_icon_view", "lock_icon", "lock_icon_view", "keyguard_lock_icon",
                 "lock_icon_image", "keyguard_lock_icon_view", "lock_icon_container")) {
                 val id = root.resources.getIdentifier(name,"id","com.android.systemui")
                 if (id == 0) continue

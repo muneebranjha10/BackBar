@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -41,17 +43,26 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.aboutItems(context: 
             }
         }
         item(key = "public_beta_notice") { com.backbar.crystal.ui.components.PublicBetaNotice() }
-        item(key = "animation_credits") {
-            GlassContainer(RoundedCornerShape(18.dp), Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Credits", color = Accent, style = MaterialTheme.typography.titleMedium)
-                    Text("Face ID source code by Orvex", color = OnInk,
-                        style = MaterialTheme.typography.bodyLarge)
-                    Text("Glass controls and optics · Glasmio 0.1.7 by NEORUAA", color = OnInk,
-                        style = MaterialTheme.typography.bodyLarge)
-                    Text("iOS unlock animation by Alireza", color = OnInk,
-                        style = MaterialTheme.typography.bodyLarge)
+        item(key = "contributors") {
+            var expanded by rememberSaveable { mutableStateOf(false) }
+            GlassContainer(RoundedCornerShape(22.dp), Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().pressable(Role.Button) { expanded = !expanded }
+                        .padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Contributors", color = OnInk, style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f))
+                        Text(if (expanded) "−" else "+", color = Accent,
+                            style = MaterialTheme.typography.titleLarge)
+                    }
+                    AnimatedVisibility(expanded) {
+                        Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 18.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Thanks to Orvex and Alireza", color = OnInk,
+                                style = MaterialTheme.typography.bodyLarge)
+                            Text("Special thanks to Freddy", color = Accent,
+                                style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
                 }
             }
         }
@@ -88,7 +99,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.aboutItems(context: 
         item(key = "source_credit") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Based on GlassLayer by Mahmud0808 / DrDisagree · GPLv3 · No warranty",
+                Text("GPLv3 · No warranty",
                     color = OnInkMuted, style = MaterialTheme.typography.bodySmall)
                 Text("Source code and notices", color = Accent,
                     style = MaterialTheme.typography.bodySmall,

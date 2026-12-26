@@ -17,7 +17,7 @@ class RecommendedGlassPresetTest {
     @Test fun retiredEffectsStayDisabled() {
         val values = RecommendedGlassPreset.values()
         assertEquals(false, values[PrefKeys.ORIGINAL_SHADE_BACKGROUND])
-        assertEquals(false, values[PrefKeys.CRYSTAL_LOCKSCREEN_CARDS])
+        assertFalse(values.containsKey(PrefKeys.CRYSTAL_LOCKSCREEN_CARDS))
         assertFalse(values.containsKey(PrefKeys.BACKGROUND_BLUR))
         assertFalse(values.containsKey(PrefKeys.BACKGROUND_DIM))
     }

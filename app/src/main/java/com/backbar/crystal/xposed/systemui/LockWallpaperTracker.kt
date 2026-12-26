@@ -87,6 +87,19 @@ internal object LockWallpaperTracker {
                 mainHandler.post { Guard.run(TAG_CHANGED, Unit) { listener?.invoke() } }
             }
         }
+        // One UI 9 moved drawFrameOnCanvas into ImageEngine. Its callback owns
+        // the actual WallpaperService.Engine with user, display and which flags.
+        val image = HookEnv.findClass("com.android.systemui.wallpaper.engines.image.ImageEngine")
+        hooks += image.hookAllAfter("drawFrameOnCanvas") { chain, _ ->
+            val sub = chain.thisObject ?: return@hookAllAfter
+            val outer = sub.field("mCallback")?.field("this\$1") ?: return@hookAllAfter
+            val bitmap = chain.args.filterIsInstance<Bitmap>().singleOrNull() ?: return@hookAllAfter
+            if (bitmap.isRecycled || outer.field("mSubEngine") !== sub ||
+                outer.call("isPreview") == true || !isLock(outer)) return@hookAllAfter
+            if (sub.call("getCurrentUserId") != ActivityManager::class.java.callStatic("getCurrentUser"))
+                return@hookAllAfter
+            Guard.run(TAG_CHANGED, Unit) { capture(outer, bitmap) }
+        }
         hooks += HookEnv.findClass(BASE_ENGINE).hookAllAfter("setZoom") { chain, _ ->
             val current = chain.thisObject ?: return@hookAllAfter
             if (engine?.get() !== current) return@hookAllAfter
@@ -119,7 +132,13 @@ internal object LockWallpaperTracker {
         if (display.isEmpty) return
         val next = placementOf(engine, context, display, bitmap.width, bitmap.height) ?: return
         if (this.engine?.get() !== engine) this.engine = WeakReference(engine)
-        val wallpaperId=runCatching {WallpaperManager.getInstance(context).getWallpaperId(WallpaperManager.FLAG_LOCK)}.getOrDefault(-1)
+        val wallpaperId = runCatching {
+            val manager = WallpaperManager.getInstance(context)
+            val lock = manager.getWallpaperId(WallpaperManager.FLAG_LOCK)
+            val home = if (lock == -1) manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM) else -1
+            if (lock == -1 && !manager.isSharedLockPhoto(lock,home)) null
+            else WallpaperPolicy.sourceId(lock,home)
+        }.getOrNull() ?: Int.MIN_VALUE
         if (lastBitmap?.get() === bitmap && lastPlacement == next && lastUser == user && sourceWallpaperId==wallpaperId && source != null) {
             updateScale(engine)
             return

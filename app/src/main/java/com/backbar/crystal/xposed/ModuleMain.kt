@@ -26,13 +26,18 @@ class ModuleMain : XposedModule() {
     private var processName: String? = null
     private val switchSettingsPackages = setOf("com.android.settings", "com.samsung.android.lool", LauncherPopupGlass.PACKAGE)
     private var deviceCareStarted = false
+    private val tabClaimed = java.util.concurrent.atomic.AtomicBoolean()
 
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         processName = param.processName
     }
 
     override fun onPackageReady(param: PackageReadyParam) {
-        if (!param.isFirstPackage && !(processName == param.packageName && param.packageName in switchSettingsPackages)) return
+        val pkg = param.packageName
+        val process = processName ?: android.app.Application.getProcessName()
+        val main = process == pkg || process == param.applicationInfo?.processName
+        if (!param.isFirstPackage && !(main && (pkg == SamsungTabs.PHONE || pkg == SamsungTabs.CLOCK ||
+                pkg in switchSettingsPackages || pkg == ReportContract.BIXBY))) return
         when (param.packageName) {
             // Optional manual LSPosed scope, separate from SystemUI.
             LockFrost.PACKAGE, LockFrost.GEOMETRY -> {
@@ -105,12 +110,15 @@ class ModuleMain : XposedModule() {
                 ModulePrefs.addListener { NativeCrystalSwitch.refresh() }
             }
             SamsungTabs.PHONE, SamsungTabs.CLOCK -> {
-                if (processName != null && processName != param.packageName) return
+                if (!main || !tabClaimed.compareAndSet(false,true)) return
                 HookEnv.init(this, param.classLoader)
                 runCatching {
-                    ModulePrefs.init(this, param.applicationInfo?.deviceProtectedDataDir)
-                    SamsungTabs.install(param.packageName)
-                }.onFailure { HookEnv.log("Samsung sliding tabs unavailable", it) }
+                    // Apps use the LSPosed mirror. A private, per-host snapshot
+                    // can outlive an update and mask a newly enabled setting.
+                    ModulePrefs.init(this,null)
+                    HookEnv.log("App scope loaded for $pkg")
+                    SamsungTabs.install(pkg)
+                }.onFailure { HookEnv.log("App navigation unavailable", it) }
             }
             in AppModule.PACKAGES -> {
                 if (processName != null && processName != param.packageName) return
@@ -119,7 +127,7 @@ class ModuleMain : XposedModule() {
                 AppModule.start(param.applicationInfo)
             }
             LauncherPopupGlass.PACKAGE -> {
-                if (!ReportContract.mainHome(param.packageName, processName)) return
+                if (!ReportContract.mainHome(param.packageName, process)) return
                 if (!LauncherPopupGlass.claim()) return
                 HookEnv.init(this, param.classLoader)
                 ModulePrefs.init(this, param.applicationInfo?.deviceProtectedDataDir)
