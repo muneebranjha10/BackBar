@@ -24,7 +24,7 @@ jobs:
           sha256sum -c standalone/source.sha256
           unzip -q source.zip
       - name: Prepare Android tools
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
       - name: Apply menu theme
         run: python3 standalone/theme.py LiquidTab-codigo
       - name: Compile and sign standalone test APK
