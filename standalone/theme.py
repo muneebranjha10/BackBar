@@ -20,7 +20,7 @@ def call(*args):
 
 def scope(data):
     lines=[v for v in data.splitlines() if v and v not in (b'com.facebook.katana', b'com.snapchat.android', b'com.sec.android.gallery3d')]
-    return b'\n'.join(lines+[b'com.sec.android.gallery3d'])+b'\n'
+    return b'\n'.join(lines+[b'com.sec.android.gallery3d',b'com.samsung.android.dialer',b'com.sec.android.app.clockpackage'])+b'\n'
 
 def launcher_color(data):
     old=bytes.fromhex('ffe8eaff')
@@ -217,6 +217,8 @@ Mi Share|{0} · Home material and shortcut menu|{0} items|0 turns blur off. Syst
     glass.navigation(decoded)
     import native_tabs
     native_tabs.install(decoded/'smali')
+    import samsung_apps
+    samsung_apps.install(first)
     import app_fixes
     app_fixes.install(first,root/"smali")
     import english
