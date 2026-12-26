@@ -118,7 +118,16 @@ public final class GalleryGlass {
                         View panel=id(root,"parentPanel");
                         if(panel==null)panel=id(root,"bottom_menu_container");
                         if(panel==null || !inside(list,panel) || panel.getWidth()==0 || panel.getHeight()==0)continue;
-                        if(!(panel.getBackground() instanceof Surface))sample(w,decor,panel);
+                        // Wait for the bottom sheet to settle before mapping screen coordinates.
+                        final View target=panel;
+                        target.postDelayed(()->{
+                            if(!activity.isFinishing() && !activity.isDestroyed() &&
+                               target.isAttachedToWindow() && target.isShown() &&
+                               decor.isAttachedToWindow() &&
+                               (w.getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)==0){
+                                try{sample(w,decor,target);}catch(RuntimeException ignored){}
+                            }
+                        },220);
                         return;
                     }
                     if(++attempts<12)decor.postDelayed(this,40);
@@ -141,7 +150,11 @@ public final class GalleryGlass {
         PixelCopy.request(window,new Rect(x,y,x+width,y+height),bitmap,
             new PixelCopy.OnPixelCopyFinishedListener(){
                 public void onPixelCopyFinished(int result){
-                    if(result!=PixelCopy.SUCCESS || !panel.isAttachedToWindow())return;
+                    if(result!=PixelCopy.SUCCESS || !panel.isAttachedToWindow() || !panel.isShown()
+                       || (window.getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)!=0)return;
+                    int[] now=new int[2];
+                    panel.getLocationOnScreen(now);
+                    if(Math.abs(now[0]-pos[0])>2 || Math.abs(now[1]-pos[1])>2)return;
                     try {
                         boolean dark=(panel.getResources().getConfiguration().uiMode&48)==32;
                         Surface glass=new Surface(bitmap,dark,panel.getResources().getDisplayMetrics().density);
@@ -164,13 +177,17 @@ public final class GalleryGlass {
                 "half4 main(float2 p){float2 h=size*0.5;float2 q=abs(p-h)-h+radius;"+
                 "float sd=length(max(q,0.0))+min(max(q.x,q.y),0.0)-radius;"+
                 "float rim=smoothstep(-radius*0.62,0.0,sd);"+
-                "float2 normal=sign(p-h)*max(q,0.0)/max(length(max(q,0.0)),0.001);"+
-                "float2 uv=(p-normal*rim*radius*0.32)*tex/size;"+
-                "half3 c=scene.eval(uv).rgb*0.2;"+
-                "c+=(scene.eval(uv+float2(1.4,1.4)).rgb+scene.eval(uv-float2(1.4,1.4)).rgb+"+
-                "scene.eval(uv+float2(-1.4,1.4)).rgb+scene.eval(uv-float2(-1.4,1.4)).rgb)*0.2;"+
+                "float2 n=max(q,0.0);"+
+                "float2 normal=sign(p-h)*(length(n)>0.001?n/length(n):(q.x>q.y?float2(1,0):float2(0,1)));"+
+                "float2 uv=(p-normal*rim*rim*radius*0.25)*tex/size;"+
+                "float2 dx=float2(1.25,0);float2 dy=dx.yx;"+
+                "half3 c=scene.eval(uv).rgb*0.25;"+
+                "c+=(scene.eval(uv+dx).rgb+scene.eval(uv-dx).rgb+scene.eval(uv+dy).rgb+scene.eval(uv-dy).rgb)*0.125;"+
+                "c+=(scene.eval(uv+dx+dy).rgb+scene.eval(uv-dx-dy).rgb+scene.eval(uv+dx-dy).rgb+scene.eval(uv-dx+dy).rgb)*0.0625;"+
                 "half3 tint=mix(half3(0.98,0.99,1.0),half3(0.065,0.075,0.09),dark);"+
-                "return half4(mix(c,tint,0.68)+rim*0.07+smoothstep(-2.5,0.0,sd)*0.29,1.0);}");
+                "float light=0.5+0.5*dot(normal,float2(-0.45,-0.89));"+
+                "float edge=smoothstep(-max(1.5,radius*0.035),0.0,sd);"+
+                "return half4(mix(c,tint,0.55)+rim*0.048+edge*(0.1+light*0.26),1.0);}");
             BitmapShader input=new BitmapShader(bitmap,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
             input.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
             shader.setInputShader("scene",input);

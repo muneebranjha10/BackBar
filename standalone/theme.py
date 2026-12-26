@@ -217,6 +217,8 @@ Mi Share|{0} · Home material and shortcut menu|{0} items|0 turns blur off. Syst
     glass.navigation(decoded)
     import native_tabs
     native_tabs.install(decoded/'smali')
+    import app_fixes
+    app_fixes.install(first,root/"smali")
     import english
     english.install(first,second,root/"smali")
     run('b',decoded,'-o',work/'menu.apk')
