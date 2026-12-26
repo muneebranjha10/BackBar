@@ -40,7 +40,7 @@ def install(d):
                                ('ForegroundNavigationOverSelection',1),
                                ('DrawsNavigationInOptics',0),
                                ('UsesNavigationOpticalMix',0),
-                               ('RecheckNavigationBindingOnLayout',1)]:
+                               ('SkipNavigationSnapshot',1), ('RefreshOpticsOnBarShow',1), ('RecheckNavigationBindingOnLayout',1)]:
              options += f"""
     .method public get{getter}()Z
      .locals 1
@@ -125,6 +125,8 @@ def install(d):
         code=code.replace(instr,('    move-object/from16 '+new+'\n') if new else '')
     table.write_text(code.replace('filled-new-array/range {v1 .. v43}, [Lrb2;', 'filled-new-array/range {v1 .. v42}, [Lrb2;'))
     patch_gallery_selection(d)
+    import return_fix
+    return_fix.install(d)
 
 def patch_gallery_selection(d):
     host=d/'io/github/offlineglass/hook/GlassHostLayout.smali'
