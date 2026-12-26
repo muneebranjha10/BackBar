@@ -173,6 +173,72 @@ Mi Share|{0} · Home material and shortcut menu|{0} items|0 turns blur off. Syst
     import glass
     dest=glass.sources(work)
     glass.link(decoded,dest,work)
+    # Tint shared surfaces and controls only in the manager process.
+    colors={'ff0088ff':'ff00796e','ff0091ff':'ff4de1c1','ff1c1c1e':'ff15232c',
+            'fff8f8fa':'fff8fcff','fff2f2f7':'ffeaf0f6','ffe6e6e6':'ffdae5eb'}
+    for stem in ('qs0','rs0','yo0','z01'):
+        path=first/(stem+'.smali')
+        code=path.read_text()
+        methods=[]
+        for old,new in colors.items():
+            if '0x'+old+'L' not in code: continue
+            name='tabsColor'+old
+            code,n=re.subn(r'(?m)^    const-wide (v\d+), 0x'+old+r'L
+    run('b',decoded,'-o',work/'menu.apk')
+    with zipfile.ZipFile(work/'menu.apk') as menu:
+        dex=menu.read('classes.dex')
+        dex2=menu.read('classes2.dex')
+        assert b'Meet Freddy' in dex2
+        assert b'Ltabs/Tabs;' in dex
+    classes=work/'classes'
+    classes.mkdir()
+    glass.compile_manager(dest,work,classes,sdk)
+    call('javac','-encoding','UTF-8','-source','8','-target','8','-cp',str(jar)+os.pathsep+str(classes),'-d',classes,src/'Tabs.java',work/'ManagerLibrary.java')
+    call(tools/'d8','--min-api','35','--lib',jar,'--output',work/'ui.zip',*classes.rglob('*.class'))
+    with zipfile.ZipFile(work/'ui.zip') as ui: uiDex=ui.read('classes.dex')
+    res=work/'res/drawable'
+    res.mkdir(parents=True)
+    shutil.copy(src/'icon.xml',res/'tabs.xml')
+    (work/'AndroidManifest.xml').write_text('<manifest package="tabs.icon" />')
+    call(tools/'aapt2','compile','--dir',work/'res','-o',work/'icon.zip')
+    call(tools/'aapt2','link','-I',jar,'--manifest',work/'AndroidManifest.xml','--min-sdk-version','35','-o',work/'icon.apk',work/'icon.zip')
+    with zipfile.ZipFile(work/'icon.apk') as z: icon=z.read('res/drawable/tabs.xml')
+    with zipfile.ZipFile(base) as original, zipfile.ZipFile(work/'patched.apk','w') as out:
+        for entry in original.infolist():
+            data=original.read(entry)
+            if entry.filename=='classes.dex':data=dex
+            elif entry.filename=='classes2.dex':data=dex2
+            elif entry.filename=='resources.arsc':data=rename(data)
+            elif entry.filename=='res/eo.xml':data=icon
+            elif entry.filename in ['res/E4.xml','res/av.xml']:
+                assert data.count(struct.pack('<I',0x7f050014))==1
+                data=data.replace(struct.pack('<I',0x7f050014),struct.pack('<I',0x7f050015))
+            out.writestr(entry,data)
+        out.writestr('classes4.dex',uiDex,compress_type=zipfile.ZIP_DEFLATED)
+        glass.package(out,work,dest)
+        out.write(src/'freddy.webp','assets/freddy.webp',compress_type=zipfile.ZIP_STORED)
+    base.write_bytes((work/'patched.apk').read_bytes())
+,
+                lambda match:'    invoke-static {}, L'+stem+';->'+name+'()J\n    move-result-wide '+match[1],code)
+            assert n==1
+            methods.append(f"""
+.method private static {name}()J
+    .locals 2
+    invoke-static {{}}, Landroid/app/Application;->getProcessName()Ljava/lang/String;
+    move-result-object v0
+    const-string v1, "io.github.offlineglass"
+    invoke-virtual {{v1, v0}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :original
+    const-wide v0, 0x{new}L
+    return-wide v0
+    :original
+    const-wide v0, 0x{old}L
+    return-wide v0
+.end method
+""")
+        assert methods
+        path.write_text(code+''.join(methods))
     glass.navigation(decoded)
     run('b',decoded,'-o',work/'menu.apk')
     with zipfile.ZipFile(work/'menu.apk') as menu:
