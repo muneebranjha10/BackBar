@@ -170,6 +170,9 @@ Mi Share|{0} · Home material and shortcut menu|{0} items|0 turns blur off. Syst
 .end method
 """)
     print('Restored Compose manager and translated',len(labels),'labels and templates')
+    import glass
+    dest=glass.sources(work)
+    glass.link(decoded,dest,work)
     run('b',decoded,'-o',work/'menu.apk')
     with zipfile.ZipFile(work/'menu.apk') as menu:
         dex=menu.read('classes.dex')
@@ -178,7 +181,8 @@ Mi Share|{0} · Home material and shortcut menu|{0} items|0 turns blur off. Syst
         assert b'Ltabs/Tabs;' in dex
     classes=work/'classes'
     classes.mkdir()
-    call('javac','-encoding','UTF-8','-source','8','-target','8','-cp',jar,'-d',classes,src/'Tabs.java')
+    glass.compile_manager(dest,work,classes,sdk)
+    call('javac','-encoding','UTF-8','-source','8','-target','8','-cp',str(jar)+os.pathsep+str(classes),'-d',classes,src/'Tabs.java',work/'ManagerLibrary.java')
     call(tools/'d8','--min-api','35','--lib',jar,'--output',work/'ui.zip',*classes.rglob('*.class'))
     with zipfile.ZipFile(work/'ui.zip') as ui: uiDex=ui.read('classes.dex')
     res=work/'res/drawable'
@@ -200,5 +204,6 @@ Mi Share|{0} · Home material and shortcut menu|{0} items|0 turns blur off. Syst
                 data=data.replace(struct.pack('<I',0x7f050014),struct.pack('<I',0x7f050015))
             out.writestr(entry,data)
         out.writestr('classes4.dex',uiDex,compress_type=zipfile.ZIP_DEFLATED)
+        glass.package(out,work,dest)
         out.write(src/'freddy.webp','assets/freddy.webp',compress_type=zipfile.ZIP_STORED)
     base.write_bytes((work/'patched.apk').read_bytes())

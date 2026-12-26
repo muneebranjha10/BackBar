@@ -17,21 +17,10 @@ public final class Tabs {
     private View surface;
     private RuntimeShader glass;
     private android.animation.ValueAnimator motion;
-    private float depth;
+    private final LiquidMenuSpring glow=new LiquidMenuSpring(.001f,.01f);
+    private final LiquidMenuSpring spread=new LiquidMenuSpring(.001f,.01f);
+    private float x,y;
     private boolean pressed;
-    private static final String AGSL=
-        "uniform shader scene; uniform float2 size; uniform float2 focus; uniform float power; uniform float radius;"+
-        "half4 main(float2 p){ float2 uv=p/size; float2 d=(p-focus)/radius; float r=length(d);"+
-        "float lens=power*(1.0-smoothstep(0.15,1.0,r)); float2 q=p-d*(radius*0.055*lens);"+
-        "half4 c=scene.eval(q); float3 rgb=float3(c.rgb); float hi=max(rgb.r,max(rgb.g,rgb.b)); float lo=min(rgb.r,min(rgb.g,rgb.b));"+
-        "float neutral=1.0-smoothstep(0.015,0.095,hi-lo); float dark=1.0-smoothstep(0.17,0.45,hi);"+
-        "float2 a=uv-float2(.10,.18);float2 b=uv-float2(.94,.72);"+
-        "float3 sky=float3(.022,.042,.096)+float3(.025,.22,.30)*exp(-dot(a,a)*9.)+float3(.19,.076,.31)*exp(-dot(b,b)*8.);"+
-        "float card=smoothstep(.035,.11,hi); float3 tint=sky*(1.-.37*card)+float3(.067,.099,.142)*card;"+
-        "rgb=mix(rgb,tint,dark*neutral); float paper=neutral*smoothstep(.87,.98,lo);"+
-        "rgb=mix(rgb,float3(.90,.95,1.)+sky*.13,paper);"+
-        "float rim=power*exp(-abs(r-.80)*32.); rgb+=float3(.29,.73,1.)*(.14*lens+.24*rim);"+
-        "return half4(half3(clamp(rgb,0.,1.))*c.a,c.a);}";
     public static void show(Activity host){
         Tabs tabs=new Tabs(host);
         current=new java.lang.ref.WeakReference<>(tabs);
@@ -44,13 +33,9 @@ public final class Tabs {
         a=host;
         a.setTitle("Liquid Bar Tabs");
         surface=a.findViewById(android.R.id.content);
-        try{
-            glass=new RuntimeShader(AGSL);
-            glass.setFloatUniform("radius",(float)dp(78));
-            glass.setFloatUniform("focus",0f,0f);
-            surface.addOnLayoutChangeListener((v,l,t,r,b,x,y,z,w)->render());
-            surface.post(this::render);
-        }catch(RuntimeException e){disable(e);}
+        try(InputStream stream=a.getAssets().open("press.agsl")){
+            glass=new RuntimeShader(new String(stream.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8));
+        }catch(IOException|RuntimeException e){android.util.Log.e("LiquidBarTabs","Press renderer",e);}
         SharedPreferences welcome=a.getSharedPreferences("tabs_welcome",0);
         if(!welcome.getBoolean("seen",false)){
             new AlertDialog.Builder(a,android.R.style.Theme_Material_Dialog_Alert).setTitle("Welcome to Liquid Bar Tabs")
@@ -84,9 +69,21 @@ public final class Tabs {
     void render(){
         if(glass==null||surface.getWidth()==0||surface.getHeight()==0)return;
         try{
-            glass.setFloatUniform("size",(float)surface.getWidth(),(float)surface.getHeight());
-            glass.setFloatUniform("power",depth);
-            surface.setRenderEffect(RenderEffect.createRuntimeShaderEffect(glass,"scene"));
+            if(glow.getValue()<=0){surface.setRenderEffect(null);return;}
+            float w=surface.getWidth(),h=surface.getHeight(),density=a.getResources().getDisplayMetrics().density;
+            float min=Math.min(w,h),radius=Math.min(.75f*min,80f*density)*(1+3*clamp(spread.getValue()));
+            boolean compact=Math.max(w,h)/density<120;
+            float flex=compact?0:clamp((min/density-44)/116);
+            float alpha=clamp(glow.getValue());
+            boolean dark=(a.getResources().getConfiguration().uiMode&48)==32;
+            glass.setFloatUniform("pressCenter",Math.max(0,Math.min(w,x)),Math.max(0,Math.min(h,y)));
+            glass.setFloatUniform("pressRadius",radius,radius);
+            glass.setFloatUniform("pressOpacity",alpha*(1-flex),alpha*(compact?1:.3f-.1f*flex));
+            glass.setFloatUniform("pressDodgeGain",1f/(1f-(dark?.75f:.4f)));
+            glass.setFloatUniform("pressBounds",0,0,w,h);
+            glass.setFloatUniform("pressRoundBounds",0);
+            glass.setFloatUniform("pressWashRadii",0,0);
+            surface.setRenderEffect(RenderEffect.createRuntimeShaderEffect(glass,"content"));
         }catch(RuntimeException e){disable(e);}
     }
     public static void touch(MotionEvent event){
@@ -94,27 +91,31 @@ public final class Tabs {
         if(t==null||t.glass==null||!android.animation.ValueAnimator.areAnimatorsEnabled())return;
         try{t.onTouch(event);}catch(RuntimeException ex){t.disable(ex);}
     }
+    static float clamp(float n){return Math.max(0,Math.min(1,n));}
     void onTouch(MotionEvent e){
         int action=e.getActionMasked();
         if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_MOVE){
             int[] origin=new int[2];surface.getLocationInWindow(origin);
-            glass.setFloatUniform("focus",e.getX()-origin[0],e.getY()-origin[1]);
+            x=e.getX()-origin[0];y=e.getY()-origin[1];
             if(action==MotionEvent.ACTION_MOVE){if(pressed)render();return;}
         }else if(action!=MotionEvent.ACTION_UP&&action!=MotionEvent.ACTION_CANCEL)return;
         pressed=action==MotionEvent.ACTION_DOWN;
         if(motion!=null)motion.cancel();
-        float start=depth,target=pressed?1f:0f;
+        if(action==MotionEvent.ACTION_CANCEL){glow.reset(0);spread.reset(0);render();return;}
+        if(pressed){glow.target(1,SourceMotionKt.glowIn());spread.reset(0);}
+        else{glow.target(0,SourceMotionKt.glowOut());spread.target(1,SourceMotionKt.spread());}
         motion=android.animation.ValueAnimator.ofFloat(0f,1f);
-        motion.setDuration(pressed?430:550);
-        motion.setInterpolator(null);
-        motion.addUpdateListener(v->{
-            float f=v.getAnimatedFraction();
-            // Damped toolbar response with a critically damped release.
-            double z=pressed?.75:1.0,w=Math.sqrt(pressed?228.125102:157.91367);
-            double u=f*v.getDuration()*.001*w,k=Math.sqrt(1-z*z);
-            double residual=Math.exp(-z*u)*(pressed?Math.cos(k*u)+z/k*Math.sin(k*u):1+u);
-            depth=f>=1?target:target+(start-target)*(float)residual;
-            render();
+        motion.setDuration(1200);motion.setInterpolator(null);
+        motion.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener(){
+            long last;
+            public void onAnimationUpdate(android.animation.ValueAnimator v){
+                long now=v.getCurrentPlayTime();
+                float dt=Math.max(0,now-last)*.001f;last=now;
+                glow.advance(dt);spread.advance(dt);
+                if(v.getAnimatedFraction()>=1){glow.finish();spread.finish();}
+                render();
+                if(glow.isSettled()&&spread.isSettled())v.cancel();
+            }
         });
         motion.start();
     }
