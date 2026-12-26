@@ -104,7 +104,7 @@ def check_startup(hook):
 def check(root, apk):
     with zipfile.ZipFile(apk) as z:
         assert z.testzip() is None
-        assert '3.1.3'.encode('utf-16le') in z.read('AndroidManifest.xml')
+        assert '3.1.4'.encode('utf-16le') in z.read('AndroidManifest.xml')
         assert b'io.github.offlineglass.hook.ModernHookEntry' in z.read('META-INF/xposed/java_init.list')
         scope=z.read('META-INF/xposed/scope.list').splitlines()
         for pkg in (b'com.whatsapp', b'com.instagram.android', b'com.sec.android.gallery3d', b'com.samsung.android.dialer', b'com.sec.android.app.clockpackage'):
@@ -134,6 +134,11 @@ def check(root, apk):
         assert '->selectedSamsung(' in (adapters.parent/'GlassHostLayout.smali').read_text()
         wa=d/'smali_classes3'
         home=(wa/'LtWaHome.smali').read_text()
+        assert '->setApplicationLocales(' not in (adapters.parent/'TargetAppLanguageSync.smali').read_text()
+        assert '->scaledDensity:F' not in (wa/'LtWaText.smali').read_text()
+        zone=(wa/'LtWaOnce$Zone.smali').read_text()
+        assert '->postDelayed(' not in zone and zone.count('->fire()V')==1
+        assert '->stamp(' in (adapters.parent/'GlassHostLayout.smali').read_text()
         check_startup(adapters.parent)
         check_direct_chat(adapters.parent,wa)
         check_preview(home)
@@ -147,7 +152,7 @@ def check(root, apk):
         page=(ig/'InstagramNavigationState.smali').read_text().split('.method public feedCollapsePage(')[1].split('.end method')[0]
         assert '->getReels()Z' in page and '0x2ee' in page and 'FeedCollapsePage;-><init>' in page
         assert page.count('return-object')==2
-    print('3.1.3 package checks passed')
+    print('3.1.4 package checks passed')
 
 if __name__=='__main__':
     check(Path(sys.argv[1]),Path(sys.argv[2]))

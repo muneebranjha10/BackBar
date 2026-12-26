@@ -17,7 +17,14 @@ public final class NativeTabs {
     private static final String CLOCK="com.sec.android.app.clockpackage.common.view.ClockTabLayout";
 
     private static boolean matches(View host,int slots) {
-        return slots==3 ? named(host,PHONE) : slots==4 && named(host,CLOCK);
+        if(slots!=3 && slots!=4)return false;
+        if(named(host,slots==3?PHONE:CLOCK))return true;
+        String pkg=slots==3?"com.samsung.android.dialer":"com.sec.android.app.clockpackage";
+        String type=host.getClass().getName();
+        // Require the host package, tab semantics, count/selection API and bottom geometry.
+        return pkg.equals(host.getContext().getPackageName()) &&
+            (type.startsWith(pkg+".") || type.startsWith("com.google.android.material.tabs.")) &&
+            type.toLowerCase(Locale.ROOT).contains("tab");
     }
 
     private static final class Access {
@@ -32,7 +39,7 @@ public final class NativeTabs {
     public static Integer selectedSamsung(ViewGroup row,int slots) {
         if(row==null || !(row.getParent() instanceof ViewGroup))return null;
         ViewGroup host=(ViewGroup)row.getParent();
-        if(!matches(host,slots) || host.getChildCount()!=1 || host.getChildAt(0)!=row ||
+        if(!matches(host,slots) || 
            row.getChildCount()!=slots || !host.isShown() || !host.isAttachedToWindow())return null;
         try {
             if(access==null || !access.count.getDeclaringClass().isInstance(host)
@@ -68,12 +75,13 @@ public final class NativeTabs {
         if(!(v instanceof ViewGroup) || depth>32 || v.getVisibility()!=View.VISIBLE ||
                 v.getWidth()<slots*24*dp || v.getHeight()<28*dp)return null;
         ViewGroup host=(ViewGroup)v;
-        if(matches(host,slots)){
-            if(!(host.getChildAt(0) instanceof ViewGroup) || !host.isEnabled())return null;
-            ViewGroup row=(ViewGroup)host.getChildAt(0);
-            if(selectedSamsung(row,slots)==null || count(row)!=slots ||
-                    !valid(row,false,true,bottom,dp,xy))return null;
-            return row;
+        if(matches(host,slots) && host.isEnabled()){
+            for(int j=0;j<host.getChildCount();j++){
+                if(!(host.getChildAt(j) instanceof ViewGroup))continue;
+                ViewGroup row=(ViewGroup)host.getChildAt(j);
+                if(row.getChildCount()==slots && selectedSamsung(row,slots)!=null &&
+                   count(row)==slots && valid(row,false,true,bottom,dp,xy))return row;
+            }
         }
         for(int i=host.getChildCount()-1;i>=0;i--){
             ViewGroup row=locate(host.getChildAt(i),slots,bottom,dp,depth+1,xy);
@@ -108,7 +116,7 @@ public final class NativeTabs {
         return false;
     }
 
-    private static View action(View v,int depth) {
+    static View action(View v,int depth) {
         if(v.getVisibility()!=View.VISIBLE || !v.isEnabled())return null;
         // Material tab views override performClick without installing a listener.
         if(v.hasOnClickListeners() || v.isClickable())return v;
@@ -127,6 +135,18 @@ public final class NativeTabs {
     private static boolean slot(View v) {
         return v.getVisibility()==View.VISIBLE && v.getWidth()>0 &&
                (v.isSelected() || v.isActivated() || action(v,4)!=null);
+    }
+
+    public static int stamp(ViewGroup row){
+        int h=System.identityHashCode(row);
+        for(int i=0;i<row.getChildCount();i++){
+            View child=row.getChildAt(i);
+            h=31*h+System.identityHashCode(child);
+            h=31*h+child.getVisibility();
+            h=31*h+child.getWidth();
+            h=31*h+child.getHeight();
+        }
+        return h==0?1:h;
     }
 
     public static int count(ViewGroup g) {
@@ -170,7 +190,9 @@ public final class NativeTabs {
             if(g.getParent() instanceof View && matches((View)g.getParent(),total)){
                 if(selectedSamsung(g,total)==null || !((View)g.getParent()).isEnabled() ||
                         !c.isAttachedToWindow() || !c.isEnabled() || !c.isShown())return false;
-                boolean handled=c.performClick();
+                View target=action(c,4);
+                if(target==null || !target.isAttachedToWindow() || !target.isShown())return false;
+                boolean handled=target.performClick();
                 g.postInvalidateDelayed(500L);
                 return handled || c.isSelected() || c.isActivated();
             }

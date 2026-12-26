@@ -271,10 +271,17 @@ public final class Tabs {
         glass=null;surface.setRenderEffect(null);
         android.util.Log.w("LiquidBarTabs","Glass effect unavailable",e);
     }
+    private final int[] origin=new int[2];
+    private int pointer=-1;
+    private boolean queued,effect;
+    private final Runnable drawPress=()->{queued=false;drawEffect();};
     void render(){
+        if(!queued){queued=true;surface.postOnAnimation(drawPress);}
+    }
+    void drawEffect(){
         if(glass==null||surface.getWidth()==0||surface.getHeight()==0)return;
         try{
-            if(glow.getValue()<=0){surface.setRenderEffect(null);return;}
+            if(glow.getValue()<=0){if(effect)surface.setRenderEffect(null);effect=false;return;}
             float w=surface.getWidth(),h=surface.getHeight(),density=a.getResources().getDisplayMetrics().density;
             float min=Math.min(w,h),radius=Math.min(.75f*min,80f*density)*(1+3*clamp(spread.getValue()));
             boolean compact=Math.max(w,h)/density<120;
@@ -288,7 +295,7 @@ public final class Tabs {
             glass.setFloatUniform("pressBounds",0,0,w,h);
             glass.setFloatUniform("pressRoundBounds",0);
             glass.setFloatUniform("pressWashRadii",0,0);
-            surface.setRenderEffect(RenderEffect.createRuntimeShaderEffect(glass,"content"));
+            surface.setRenderEffect(RenderEffect.createRuntimeShaderEffect(glass,"content"));effect=true;
         }catch(RuntimeException e){disable(e);}
     }
     public static void touch(MotionEvent event){
@@ -302,6 +309,8 @@ public final class Tabs {
     }
     void clearPress(){
         if(motion!=null){motion.cancel();motion=null;}
+        pointer=-1;
+        surface.removeCallbacks(drawPress);queued=effect=false;
         pressed=false;
         glow.reset(0);spread.reset(0);
         if(glass!=null)surface.setRenderEffect(null);
@@ -309,14 +318,23 @@ public final class Tabs {
     static float clamp(float n){return Math.max(0,Math.min(1,n));}
     void onTouch(MotionEvent e){
         int action=e.getActionMasked();
+        if(action==MotionEvent.ACTION_CANCEL){clearPress();return;}
+        if(action==MotionEvent.ACTION_DOWN)pointer=e.getPointerId(0);
+        if(pointer<0 || action==MotionEvent.ACTION_POINTER_DOWN)return;
+        if(action==MotionEvent.ACTION_POINTER_UP){
+            if(e.getPointerId(e.getActionIndex())!=pointer)return;
+            action=MotionEvent.ACTION_UP;
+        }
+        int index=e.findPointerIndex(pointer);
+        if(index<0){clearPress();return;}
         if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_MOVE){
-            int[] origin=new int[2];surface.getLocationInWindow(origin);
-            x=e.getX()-origin[0];y=e.getY()-origin[1];
+            surface.getLocationInWindow(origin);
+            x=e.getX(index)-origin[0];y=e.getY(index)-origin[1];
             if(action==MotionEvent.ACTION_MOVE){if(pressed)render();return;}
-        }else if(action!=MotionEvent.ACTION_UP&&action!=MotionEvent.ACTION_CANCEL)return;
+        }else if(action==MotionEvent.ACTION_UP)pointer=-1;
+        else return;
         pressed=action==MotionEvent.ACTION_DOWN;
         if(motion!=null)motion.cancel();
-        if(action==MotionEvent.ACTION_CANCEL){glow.reset(0);spread.reset(0);render();return;}
         if(pressed){glow.target(1,SourceMotionKt.glowIn());spread.reset(0);}
         else{glow.target(0,SourceMotionKt.glowOut());spread.target(1,SourceMotionKt.spread());}
         motion=android.animation.ValueAnimator.ofFloat(0f,1f);

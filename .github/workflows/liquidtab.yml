@@ -1,7 +1,7 @@
 name: Liquid Bar Tabs
 on:
   push:
-    branches: [build/liquidtab-standalone]
+    branches: [test/liquid-tabs-3.1.4]
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,32 +36,31 @@ jobs:
           fi
       - name: Build Glasmio motion, shader and native menu sources
         run: python3 standalone/theme.py LiquidTab-codigo
-      - name: Compile and sign standalone test APK
-        working-directory: LiquidTab-codigo
+      - name: Run tab regression tests
+        run: bash standalone/test.sh
+      - name: Assemble and align unsigned package for private signing
         run: |
           set -euo pipefail
-          export LT_CLAVE="$(openssl rand -hex 20)"
+          cd LiquidTab-codigo
+          python3 - <<'END'
+          from pathlib import Path
+          p=Path('compilar.py')
+          s=p.read_text()
+          assert s.count('    if not LLAVE.exists():')==1
+          p.write_text(s.split('    if not LLAVE.exists():')[0]+'\nmain()\n')
+          END
           python3 compilar.py
-          mv LiquidTab-WhatsApp.apk ../Liquid-Bar-Tabs.apk
-      - name: Check signature and module entry
-        run: |
-          set -euo pipefail
-          apk=Liquid-Bar-Tabs.apk
-          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          "$tools/apksigner" verify --verbose "$apk"
-          unzip -p "$apk" META-INF/xposed/java_init.list | grep -Fx io.github.offlineglass.hook.ModernHookEntry
-          unzip -tq "$apk" classes3.dex classes4.dex assets/freddy.webp assets/press.agsl 'lib/*/libtabs_menu_sdf.so'
-          unzip -p "$apk" classes4.dex > manager.dex
-          grep -aFq 'Ltabs/LiquidMenuSpring;' manager.dex
-          grep -aFq 'Ltabs/SourceMotionKt;' manager.dex
-          grep -aFq "Ltabs/AlertTiming;" manager.dex
-          test "$(unzip -Z1 "$apk" | grep -c "^lib/.*/libtabs_menu_sdf.so$")" = 4
-          unzip -p "$apk" assets/press.agsl | grep -F 'nativePressGlow(target, p)'
+          cd ..
+          apk=Liquid-Bar-Tabs-3.1.4-unsigned.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/zipalign" -f -P 16 4 LiquidTab-codigo/obra/sin-firma.apk "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          python3 standalone/verify_apk.py LiquidTab-codigo "$apk"
           "$tools/aapt2" dump badging "$apk" > badging.txt
-          grep -F "application: label='Liquid Bar Tabs'" badging.txt
-          sha256sum "$apk" > "$apk.sha256"
+          grep -F "versionCode='238' versionName='3.1.4'" badging.txt
+          sha256sum "$apk" | tee "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: Liquid-Bar-Tabs
-          path: Liquid-Bar-Tabs.apk*
+          name: Liquid-Bar-Tabs-unsigned
+          path: Liquid-Bar-Tabs-3.1.4-unsigned.apk*
           if-no-files-found: error

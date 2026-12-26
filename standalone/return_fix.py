@@ -46,10 +46,7 @@ def install(d):
     if-ne v1, v2, :gone
     const/4 v2, 0x3
     if-lt v1, v2, :gone
-    const/4 v2, 0x0
-    invoke-virtual {{v0,v2}}, Landroid/view/ViewGroup;->getChildAt(I)Landroid/view/View;
-    move-result-object v1
-    invoke-static {{v1}}, Ljava/lang/System;->identityHashCode(Ljava/lang/Object;)I
+    invoke-static {{v0}}, Ltabs/NativeTabs;->stamp(Landroid/view/ViewGroup;)I
     move-result v1
     iget v2, p0, {cls}->galleryRowStamp:I
     if-eq v1, v2, :done

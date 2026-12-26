@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
+source=$PWD
 cp NativeTabs.java "$out/"
 cd "$out"
 cat >AccessibilityManager.java <<'JAVA'
@@ -15,7 +16,7 @@ import android.view.*;
 class Check {
  static void gallery(){
   ViewGroup root=new ViewGroup(),host=new com.samsung.android.gallery.widget.bottom.BottomTabLayout(),row=new ViewGroup();
-  root.h=800;root.y=0;root.add(host);host.add(row);
+  root.h=800;root.y=0;root.add(host);host.add(row);host.total=4;
   for(int i=0;i<4;i++){View v=new View();v.w=90;v.x=270-i*90;row.add(v);}
   assert NativeTabs.find(root,false)==row;
   for(int i=0;i<4;i++){
@@ -23,6 +24,21 @@ class Check {
     assert row.getChildAt(3-i).clicks==1;
   }
   assert !NativeTabs.tap(row,-1,4) && !NativeTabs.tap(row,1,5);
+  host.items.add(0,new View());
+  assert NativeTabs.find(root,false)==row && NativeTabs.tap(row,2,4);
+  assert GalleryGlass.selected(row,4)==3;
+  int stamp=NativeTabs.stamp(row);
+  ViewGroup wrapper=new ViewGroup(){
+   public boolean hasOnClickListeners(){return false;}
+   public boolean isClickable(){return false;}
+   public boolean performClick(){throw new AssertionError();}
+  };
+  wrapper.w=90;wrapper.x=0;wrapper.add(new View());row.items.remove(3);row.add(wrapper);
+  assert NativeTabs.stamp(row)!=stamp;
+  assert NativeTabs.find(root,false)==row && NativeTabs.tap(row,0,4);
+  assert wrapper.getChildAt(0).clicks==1;
+  wrapper.add(new View());assert !NativeTabs.tap(row,0,4);
+  wrapper.items.remove(1);
   row.y=300;assert NativeTabs.find(root,false)==null;
   row.y=744;row.shown=false;assert NativeTabs.find(root,false)==null;
   System.out.println("Gallery layout and tap tests passed");
@@ -31,7 +47,7 @@ class Check {
   gallery();
  for(int n:new int[]{3,4}) for(boolean rtl:new boolean[]{false,true}){
   ViewGroup root=new ViewGroup(),host=n==3?new com.samsung.android.dialer.tab.view.TabLayout():new com.sec.android.app.clockpackage.common.view.ClockTabLayout(),row=new ViewGroup();
-  root.h=800;root.y=0;root.add(host);host.add(row);host.total=n;
+  root.h=800;root.y=0;root.add(host);host.add(row);host.total=4;host.total=n;
   for(int i=0;i<n;i++){View tab=new View();tab.w=360/n;tab.x=(rtl?n-1-i:i)*tab.w;row.add(tab);}
   assert NativeTabs.findSamsung(root,n)==row;
   assert NativeTabs.findSamsung(root,7-n)==null;
@@ -58,9 +74,11 @@ JAVA
 cat >ClockTabLayout.java <<'JAVA'
 package com.sec.android.app.clockpackage.common.view; public class ClockTabLayout extends android.view.ViewGroup {}
 JAVA
-cat >GalleryGlass.java <<'JAVA'
-package tabs; import android.view.*; class GalleryGlass {static void hideIndicators(ViewGroup g){} static boolean select(ViewGroup g,View c){return c.performClick();}}
-JAVA
+{
+ echo 'package tabs; import android.view.*; class GalleryGlass {static void hideIndicators(ViewGroup g){} static void watch(View v){}'
+ sed -n '/private static final String HOST=/,/private static void watch(View host)/p' "$source"/GalleryGlass.java | sed '$d'
+ echo '}'
+} >GalleryGlass.java
 cat >TabLayout.java <<'JAVA'
 package com.samsung.android.dialer.tab.view; public class TabLayout extends android.view.ViewGroup {}
 JAVA
@@ -86,7 +104,7 @@ public class View {
  public void postInvalidateDelayed(long t){}
  public View findViewById(int id){return null;}
  public View getResources(){return this;} public View getDisplayMetrics(){return this;}
- public float density=1; public View getContext(){return this;}
+ public float density=1; public String getPackageName(){return "";} public View getContext(){return this;}
  public <T> T getSystemService(Class<T> c){return null;}
  public void getLocationInWindow(int[] xy){xy[1]=y;}
 }
@@ -102,6 +120,6 @@ public class ViewGroup extends View {
  public int getTabCount(){return total;} public int getSelectedTabPosition(){return selected;}
 }
 JAVA
-echo 'package com.samsung.android.gallery.widget.bottom; public class BottomTabLayout extends android.view.ViewGroup {}' >BottomTabLayout.java
+echo 'package com.samsung.android.gallery.widget.bottom; public class BottomTabLayout extends android.view.ViewGroup {public android.view.View getMenuTabView(){return null;}}' >BottomTabLayout.java
 javac -d . *.java
 java -ea tabs.Check

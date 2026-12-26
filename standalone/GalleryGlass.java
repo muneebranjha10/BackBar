@@ -50,7 +50,7 @@ public final class GalleryGlass {
     public static Integer selected(ViewGroup row,int slots) {
         if(row==null || !(row.getParent() instanceof ViewGroup))return null;
         ViewGroup host=(ViewGroup)row.getParent();
-        if(!HOST.equals(host.getClass().getName()) || host.getChildAt(0)!=row ||
+        if(!HOST.equals(host.getClass().getName()) || 
            slots<3 || slots>5 || row.getChildCount()!=slots || !host.isShown())return null;
         try {
             Methods m=methods(host);
@@ -58,7 +58,7 @@ public final class GalleryGlass {
             int index=(Integer)m.selected.invoke(host);
             if(index<0 || index>=slots)return null;
             View current=row.getChildAt(index);
-            if(current==m.menu.invoke(host))return null;
+            if(inside((View)m.menu.invoke(host),current))return null;
             float cx=current.getX()+current.getWidth()*.5f;
             int visual=0;
             for(int i=0;i<slots;i++){
@@ -75,18 +75,21 @@ public final class GalleryGlass {
     static boolean select(ViewGroup row,View tab) {
         if(!(row.getParent() instanceof ViewGroup))return false;
         ViewGroup host=(ViewGroup)row.getParent();
-        if(!host.isShown() || !host.isEnabled() || host.getChildAt(0)!=row ||
+        if(!host.isShown() || !host.isEnabled() || 
            !tab.isShown() || !tab.isEnabled() || !tab.isAttachedToWindow())return false;
         boolean menu;
         try {
             Methods m=methods(host);
             if(((Integer)m.count.invoke(host))!=row.getChildCount())return false;
-            menu=m.menu.invoke(host)==tab;
+            View menuView=(View)m.menu.invoke(host);
+            menu=menuView==null?NativeTabs.menuLabel(tab,4):inside(menuView,tab);
         }catch(ReflectiveOperationException | RuntimeException ignored){
             menu=NativeTabs.menuLabel(tab,4);
         }
         // Follow SamsungTabs.select: issue one click, let Samsung's page state win.
-        boolean handled=tab.performClick();
+        View target=NativeTabs.action(tab,4);
+        if(target==null || !target.isAttachedToWindow() || !target.isShown())return false;
+        boolean handled=target.performClick();
         if(menu)watch(host);
         return handled || tab.isSelected() || tab.isActivated();
     }
@@ -118,16 +121,7 @@ public final class GalleryGlass {
                         View panel=id(root,"parentPanel");
                         if(panel==null)panel=id(root,"bottom_menu_container");
                         if(panel==null || !inside(list,panel) || panel.getWidth()==0 || panel.getHeight()==0)continue;
-                        // Wait for the bottom sheet to settle before mapping screen coordinates.
-                        final View target=panel;
-                        target.postDelayed(()->{
-                            if(!activity.isFinishing() && !activity.isDestroyed() &&
-                               target.isAttachedToWindow() && target.isShown() &&
-                               decor.isAttachedToWindow() &&
-                               (w.getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)==0){
-                                try{sample(w,decor,target);}catch(RuntimeException ignored){}
-                            }
-                        },220);
+                        new Capture(w,decor,panel).start();
                         return;
                     }
                     if(++attempts<12)decor.postDelayed(this,40);
@@ -136,36 +130,97 @@ public final class GalleryGlass {
         });
     }
 
-    // One downsampled copy of the underlying activity surface per menu opening.
-    // No photo access, disk cache, or continuous capture.
-    private static void sample(Window window,View decor,final View panel){
-        int[] origin=new int[2],pos=new int[2];
-        decor.getLocationOnScreen(origin);
-        panel.getLocationOnScreen(pos);
-        int x=Math.max(0,pos[0]-origin[0]), y=Math.max(0,pos[1]-origin[1]);
-        int width=Math.min(panel.getWidth(),decor.getWidth()-x);
-        int height=Math.min(panel.getHeight(),decor.getHeight()-y);
-        if(width<64 || height<64 || width!=panel.getWidth() || height!=panel.getHeight()
-                || pos[0]<origin[0] || pos[1]<origin[1])return;
-        final Bitmap bitmap=Bitmap.createBitmap(width/8,height/8,Bitmap.Config.ARGB_8888);
-        PixelCopy.request(window,new Rect(x,y,x+width,y+height),bitmap,
-            new PixelCopy.OnPixelCopyFinishedListener(){
-                public void onPixelCopyFinished(int result){
-                    if(result!=PixelCopy.SUCCESS || !panel.isAttachedToWindow() || !panel.isShown()
-                       || !decor.isAttachedToWindow() || panel.getWidth()!=width || panel.getHeight()!=height
-                       || (window.getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)!=0)return;
-                    int[] now=new int[2];
-                    panel.getLocationOnScreen(now);
-                    if(Math.abs(now[0]-pos[0])>2 || Math.abs(now[1]-pos[1])>2)return;
-                    try {
-                        boolean dark=(panel.getResources().getConfiguration().uiMode&48)==32;
-                        Surface glass=new Surface(bitmap,dark,panel.getResources().getDisplayMetrics().density);
-                        int l=panel.getPaddingLeft(),t=panel.getPaddingTop(),r=panel.getPaddingRight(),b=panel.getPaddingBottom();
-                        panel.setBackground(glass);
-                        panel.setPadding(l,t,r,b);
-                    }catch(RuntimeException ignored){}
-                }
-            },new Handler(Looper.getMainLooper()));
+    // Only resample when the activity draws or the sheet moves. No disk cache.
+    private static final class Capture implements Runnable, ViewTreeObserver.OnDrawListener,
+            View.OnAttachStateChangeListener, PixelCopy.OnPixelCopyFinishedListener {
+        final Window window;
+        final View decor,panel;
+        final Handler handler=new Handler(Looper.getMainLooper());
+        final int[] origin=new int[2],pos=new int[2];
+        final Rect area=new Rect(),check=new Rect();
+        final Drawable original;
+        final ViewTreeObserver observer;
+        Bitmap next,shown;
+        Surface glass;
+        boolean stopped,pending,busy,dirty;
+        int failures;
+        long last;
+        Capture(Window w,View d,View p){
+            window=w;decor=d;panel=p;original=p.getBackground();observer=d.getViewTreeObserver();
+        }
+        void start(){
+            if(original instanceof Surface || !panel.isAttachedToWindow() || !observer.isAlive())return;
+            observer.addOnDrawListener(this);
+            panel.addOnAttachStateChangeListener(this);
+            decor.addOnAttachStateChangeListener(this);
+            queue(40);
+        }
+        public void onViewAttachedToWindow(View v){}
+        public void onViewDetachedFromWindow(View v){stop();}
+        void background(Drawable d){
+            int l=panel.getPaddingLeft(),t=panel.getPaddingTop(),r=panel.getPaddingRight(),b=panel.getPaddingBottom();
+            panel.setBackground(d);
+            panel.setPadding(l,t,r,b);
+        }
+        void stop(){
+            if(stopped)return;
+            stopped=true;
+            handler.removeCallbacks(this);
+            if(observer.isAlive())observer.removeOnDrawListener(this);
+            panel.removeOnAttachStateChangeListener(this);
+            decor.removeOnAttachStateChangeListener(this);
+            if(glass!=null && panel.getBackground()==glass)background(original);
+        }
+        boolean valid(){
+            return !stopped && decor.isAttachedToWindow() && panel.isAttachedToWindow() &&
+                panel.isShown() && decor.isShown() && panel.getBackground()==(glass==null?original:glass) &&
+                (window.getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)==0;
+        }
+        boolean bounds(Rect r){
+            decor.getLocationOnScreen(origin);panel.getLocationOnScreen(pos);
+            int x=pos[0]-origin[0],y=pos[1]-origin[1];
+            r.set(x,y,x+panel.getWidth(),y+panel.getHeight());
+            return x>=0 && y>=0 && r.right<=decor.getWidth() && r.bottom<=decor.getHeight()
+                && r.width()>=64 && r.height()>=64;
+        }
+        public void onDraw(){dirty=true;queue(0);}
+        void queue(long delay){
+            if(stopped || busy || pending)return;
+            pending=true;
+            handler.postDelayed(this,Math.max(delay,last+50-android.os.SystemClock.uptimeMillis()));
+        }
+        void retry(){
+            busy=false;
+            if(++failures>=12)stop();else queue(Math.min(320,40*failures));
+        }
+        public void run(){
+            pending=false;
+            try{
+                if(!valid()){stop();return;}
+                if(!bounds(check)){retry();return;}
+                if(!dirty && shown!=null && area.equals(check) && failures==0){queue(150);return;}
+                area.set(check);dirty=false;
+                int w=area.width()/8,h=area.height()/8;
+                if(next==null || next.getWidth()!=w || next.getHeight()!=h)
+                    next=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+                last=android.os.SystemClock.uptimeMillis();busy=true;
+                PixelCopy.request(window,new Rect(area),next,this,handler);
+            }catch(RuntimeException e){retry();}
+        }
+        public void onPixelCopyFinished(int result){
+            busy=false;
+            try{
+                if(!valid()){stop();return;}
+                if(result!=PixelCopy.SUCCESS || !bounds(check) || !check.equals(area)){retry();return;}
+                boolean dark=(panel.getResources().getConfiguration().uiMode&48)==32;
+                if(glass==null){
+                    glass=new Surface(next,dark,panel.getResources().getDisplayMetrics().density);
+                    background(glass);
+                }else glass.update(next,dark);
+                Bitmap spare=shown;shown=next;next=spare;failures=0;
+                queue(dirty?0:100);
+            }catch(RuntimeException e){stop();}
+        }
     }
 
     private static final class Surface extends Drawable {
@@ -190,12 +245,15 @@ public final class GalleryGlass {
                 "float light=0.5+0.5*dot(normal,float2(-0.45,-0.89));"+
                 "float edge=smoothstep(-max(1.5,radius*0.035),0.0,sd);"+
                 "return half4(mix(c,tint,0.55)+rim*0.048+edge*(0.1+light*0.26),1.0);}");
+            update(bitmap,dark);
+        }
+        void update(Bitmap bitmap,boolean dark){
             BitmapShader input=new BitmapShader(bitmap,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
             input.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
             shader.setInputShader("scene",input);
             shader.setFloatUniform("tex",(float)bitmap.getWidth(),(float)bitmap.getHeight());
             shader.setFloatUniform("dark",dark?1f:0f);
-            paint.setShader(shader);
+            paint.setShader(shader);invalidateSelf();
         }
         protected void onBoundsChange(Rect bounds){
             if(bounds.isEmpty())return;

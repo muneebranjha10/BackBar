@@ -223,6 +223,8 @@ Mi Share|{0} · Home material and shortcut menu|{0} items|0 turns blur off. Syst
     app_fixes.install(first,root/"smali")
     import english
     english.install(first,second,root/"smali")
+    import recording
+    recording.install(root)
     run('b',decoded,'-o',work/'menu.apk')
     with zipfile.ZipFile(work/'menu.apk') as menu:
         dex=menu.read('classes.dex')
