@@ -101,3 +101,105 @@ def install(first,wa):
     const/4 v0, 0x0
     return-object v0
 """)
+
+    direct_chat(first,wa)
+
+def direct_chat(first,wa):
+    # The normal navigation scan only accepts HomeActivity. A cold start via
+    # a notification can precede both that scan and Application registration.
+    coordinator=first/'io/github/offlineglass/hook/HookCoordinator.smali'
+    text=coordinator.read_text()
+    anchor='    invoke-direct {p0, p1, p2}, Lio/github/offlineglass/hook/HookCoordinator;->matchesActivity(Landroid/app/Activity;Ln83;)Z'
+    assert text.count(anchor)==1
+    coordinator.write_text(text.replace(anchor,"""    iget-object v0, p2, Ln83;->b:Ljava/lang/String;
+    const-string v1, "com.whatsapp"
+    invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :normal_scan
+    invoke-static {p1}, LLtThreads;->resumeDirectChat(Landroid/app/Activity;)V
+    :normal_scan
+"""+anchor))
+    bridge=wa/'LtThreads.smali'
+    assert 'resumeDirectChat' not in bridge.read_text()
+    bridge.write_text(bridge.read_text()+"""
+.method public static resumeDirectChat(Landroid/app/Activity;)V
+    .locals 2
+    :try_start
+    if-eqz p0, :end
+    invoke-virtual {p0}, Landroid/app/Activity;->isFinishing()Z
+    move-result v0
+    if-nez v0, :end
+    invoke-virtual {p0}, Landroid/app/Activity;->isDestroyed()Z
+    move-result v0
+    if-nez v0, :end
+    const-string v1, "com.whatsapp"
+    invoke-virtual {p0}, Landroid/content/Context;->getPackageName()Ljava/lang/String;
+    move-result-object v0
+    invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :end
+    invoke-static {p0}, LLtWaTalk;->isConversation(Landroid/app/Activity;)Z
+    move-result v0
+    if-eqz v0, :end
+    sget-object v0, Lio/github/offlineglass/hook/HookConfigReader;->INSTANCE:Lio/github/offlineglass/hook/HookConfigReader;
+    invoke-virtual {v0, p0, v1}, Lio/github/offlineglass/hook/HookConfigReader;->read(Landroid/content/Context;Ljava/lang/String;)Lkp0;
+    move-result-object v0
+    iget-boolean v0, v0, Lkp0;->a:Z
+    if-eqz v0, :end
+    invoke-virtual {p0}, Landroid/app/Activity;->getApplication()Landroid/app/Application;
+    move-result-object v0
+    invoke-static {v0}, LLtWaText;->watch(Landroid/app/Application;)V
+    invoke-virtual {p0}, Landroid/app/Activity;->getWindow()Landroid/view/Window;
+    move-result-object v0
+    if-eqz v0, :end
+    invoke-virtual {v0}, Landroid/view/Window;->getDecorView()Landroid/view/View;
+    move-result-object v0
+    invoke-static {v0}, LLtWaTalk;->of(Landroid/view/View;)LLtWaTalk;
+    move-result-object v0
+    if-nez v0, :end
+    invoke-static {p0}, LLtWaText;->fix(Landroid/content/Context;)V
+    invoke-static {p0}, LLtWaTalk;->screen(Landroid/app/Activity;)V
+    :try_end
+    .catch Ljava/lang/Throwable; {:try_start .. :try_end} :failed
+    :end
+    return-void
+    :failed
+    move-exception v0
+    const-string v1, "WhatsApp direct chat"
+    invoke-static {v1, v0}, LLtThreads;->fail(Ljava/lang/String;Ljava/lang/Throwable;)V
+    return-void
+.end method
+""")
+    # Keep the existing tag and registration checks. Accept a Conversation
+    # subclass as well, without styling unrelated activities or reading intents.
+    talk=wa/'LtWaTalk.smali'
+    code=talk.read_text()
+    start=code.index('    invoke-virtual {p0}, Ljava/lang/Object;->getClass()',code.index('.method static screen('))
+    end=code.index('    if-nez v0, :cond_1',start)
+    assert '"com.whatsapp.Conversation"' in code[start:end]
+    talk.write_text(code[:start]+"""    invoke-static {p0}, LLtWaTalk;->isConversation(Landroid/app/Activity;)Z
+    move-result v0
+"""+code[end:]+"""
+.method static isConversation(Landroid/app/Activity;)Z
+    .locals 3
+    invoke-virtual {p0}, Ljava/lang/Object;->getClass()Ljava/lang/Class;
+    move-result-object v0
+    const-string v1, "com.whatsapp.Conversation"
+    :again
+    if-eqz v0, :no
+    invoke-virtual {v0}, Ljava/lang/Class;->getName()Ljava/lang/String;
+    move-result-object v2
+    invoke-virtual {v1, v2}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v2
+    if-nez v2, :yes
+    invoke-virtual {v0}, Ljava/lang/Class;->getSuperclass()Ljava/lang/Class;
+    move-result-object v0
+    goto :again
+    :yes
+    const/4 v0, 0x1
+    return v0
+    :no
+    const/4 v0, 0x0
+    return v0
+.end method
+""")

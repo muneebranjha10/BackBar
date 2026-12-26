@@ -53,10 +53,36 @@ def check_preview(home):
             assert '->line(Landroid/view/View;I)' in bypass
     print('Native chat and selection preview branches verified')
 
+def check_direct_chat(hook,wa):
+    def method(path,signature):
+        text=path.read_text()
+        assert text.count(signature)==1, signature
+        return text.split(signature)[1].split('.end method')[0]
+    resume=method(hook/'HookCoordinator.smali',
+                  '.method public final declared-synchronized onActivityResumed(')
+    assert resume.index('"com.whatsapp"') < resume.index('->resumeDirectChat(') < resume.index('->matchesActivity(')
+    bridge=method(wa/'LtThreads.smali','.method public static resumeDirectChat(')
+    calls=['->isFinishing()', '->isDestroyed()', '->getPackageName()', '->isConversation(',
+           'HookConfigReader;->read(', 'Lkp0;->a:Z', '->watch(', '->getDecorView()',
+           'LLtWaTalk;->of(', 'LLtWaText;->fix(', 'LLtWaTalk;->screen(']
+    order=[bridge.index(call) for call in calls]
+    assert order==sorted(order)
+    assert '->setActivity(' not in bridge and '->getIntent(' not in bridge
+    assert 'if-nez' in bridge[order[-3]:order[-2]]
+    assert 'if-eqz' in bridge[order[5]:order[6]]
+    talk=wa/'LtWaTalk.smali'
+    match=method(talk,'.method static isConversation(')
+    assert '"com.whatsapp.Conversation"' in match and '->getSuperclass()' in match
+    screen=method(talk,'.method static screen(')
+    assert screen.index('->isConversation(')<screen.index('->getTag(')<screen.index('->setTag(')<screen.index('->addOnPreDrawListener(')
+    watch=method(wa/'LtWaText.smali','.method static watch(')
+    assert watch.index('->watched:')<watch.index('->registerActivityLifecycleCallbacks(')
+    print('Direct chat resume path and duplicate attachment guards verified')
+
 def check(root, apk):
     with zipfile.ZipFile(apk) as z:
         assert z.testzip() is None
-        assert '3.1.1'.encode('utf-16le') in z.read('AndroidManifest.xml')
+        assert '3.1.2'.encode('utf-16le') in z.read('AndroidManifest.xml')
         assert b'io.github.offlineglass.hook.ModernHookEntry' in z.read('META-INF/xposed/java_init.list')
         scope=z.read('META-INF/xposed/scope.list').splitlines()
         for pkg in (b'com.whatsapp', b'com.instagram.android', b'com.sec.android.gallery3d', b'com.samsung.android.dialer', b'com.sec.android.app.clockpackage'):
@@ -86,6 +112,7 @@ def check(root, apk):
         assert '->selectedSamsung(' in (adapters.parent/'GlassHostLayout.smali').read_text()
         wa=d/'smali_classes3'
         home=(wa/'LtWaHome.smali').read_text()
+        check_direct_chat(adapters.parent,wa)
         check_preview(home)
         assert 'LLtWaHome;->flow(' not in home and 'LLtWaHome;->two(' in home
         mic=(wa/'LtWaTalk.smali').read_text().split('.method private record(')[1].split('.end method')[0]
@@ -97,7 +124,7 @@ def check(root, apk):
         page=(ig/'InstagramNavigationState.smali').read_text().split('.method public feedCollapsePage(')[1].split('.end method')[0]
         assert '->getReels()Z' in page and '0x2ee' in page and 'FeedCollapsePage;-><init>' in page
         assert page.count('return-object')==2
-    print('3.1.1 package checks passed')
+    print('3.1.2 package checks passed')
 
 if __name__=='__main__':
     check(Path(sys.argv[1]),Path(sys.argv[2]))
