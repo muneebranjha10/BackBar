@@ -1,0 +1,48 @@
+name: LiquidTab standalone
+on:
+  push:
+    branches: [build/liquidtab-standalone]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify and unpack inputs
+        run: |
+          set -euo pipefail
+          cat standalone/input/part-* > source.zip
+          sha256sum -c standalone/source.sha256
+          unzip -q source.zip
+      - name: Apply menu theme
+        run: python3 standalone/theme.py LiquidTab-codigo
+      - name: Compile and sign standalone test APK
+        working-directory: LiquidTab-codigo
+        run: |
+          set -euo pipefail
+          export LT_CLAVE="$(openssl rand -hex 20)"
+          python3 compilar.py
+          mv LiquidTab-WhatsApp.apk ../LiquidTab-standalone.apk
+      - name: Check signature and module entry
+        run: |
+          set -euo pipefail
+          apk=LiquidTab-standalone.apk
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose "$apk"
+          unzip -p "$apk" META-INF/xposed/java_init.list | grep -Fx io.github.offlineglass.hook.ModernHookEntry
+          unzip -tq "$apk" classes3.dex
+          sha256sum "$apk" > "$apk.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiquidTab-standalone
+          path: LiquidTab-standalone.apk*
+          if-no-files-found: error
