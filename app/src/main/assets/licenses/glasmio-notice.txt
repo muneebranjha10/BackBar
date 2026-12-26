@@ -1,0 +1,28 @@
+Glasmio 0.1.7 | https://github.com/NEORUAA/Glasmio
+Copyright 2026 NEORUAA. Licensed under Apache License 2.0 (glasmio-apache.txt).
+Glasmio was extracted from the reusable UI implementation in MeiloX.
+
+LiquidBar adapts the Clear material in IosPinLens.kt from NavigationGlassGeometry,
+NavigationGlassFilter, NavigationMaterialRenderer, NativeGlassMipPyramid,
+NativeGlassCompletion, NativeGlassRefraction, NativeGlassEdges, HighlightStyle,
+NativeVibrantColorMatrix and PressHighlightRenderer. It uses a circular field, a
+single wallpaper sampling pass and a centered press effect for Android Canvas.
+
+Portions of Glasmio's rendering infrastructure are adapted from AndroidLiquidGlass
+2.0.1, Copyright 2025 Kyant and contributors, Apache License 2.0.
+
+BixbyShader.kt also adapts the NativeGlassRefraction displacement profile to
+a capsule, vertical compression and RGB separation on local launcher content.
+
+The app uses Glasmio UI, Glass, Core and Icons 0.1.7. See glasmio-third-party.md.
+The native switch adapters use the dimensions and track colors from GlassControls.kt.
+LiquidGlassShader.kt, BackdropV2Lens.kt and NativeToggleShaders.kt adapt
+NativeGlassRefraction.kt for Canvas sources and premultiplied RGBA.
+NativeToggleSpring.kt uses lift and release values from DampedDragAnimation.kt
+and pressed geometry from GlassControls.kt.
+BixbyMotion.kt uses the GlasmioSearchTransition critically damped spring for processing.
+FollowUpBar.kt and ReplySheet.kt adapt GlassSearchBar, GlasmioFloatingSearch,
+GlasmioSearchTransition and NativeGlassRefraction for Android Views.
+
+
+GlassAppearanceActivity.kt adapts the LiquidGlassDemo scene controls and slider layout from Glasmio 0.1.7 with a locally drawn landscape and a glass comparison switch.

@@ -11,7 +11,7 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
- * Reserve the original 64x28dp track plus room for the 1.5x elastic thumb.
+ * Reserve the original 63x28dp track plus room for the 1.5x elastic thumb.
  * Samsung's native drawables keep their original dimensions: they are masked
  * separately. Only label-free Settings widgets and a fixed-size widget_frame
  * are resized. No changes to rows, labels, click listeners or checked state.

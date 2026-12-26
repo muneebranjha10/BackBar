@@ -24,6 +24,7 @@ private const val LICENSE_DIR = "licenses"
 private val LICENSES = listOf(
     R.string.license_glasslayer to "glasslayer_gpl3.txt",
     R.string.license_liquid_glass to "android_liquid_glass_apache.txt",
+    R.string.license_ionic to "ionic_theme_ios27_mit.txt",
     R.string.license_roboto_flex to "roboto_flex_ofl.txt",
     R.string.license_android_robot to "android_robot_cc_by.txt"
 )

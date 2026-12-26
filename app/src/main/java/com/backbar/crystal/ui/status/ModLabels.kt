@@ -13,10 +13,14 @@ internal fun modLabel(name: String): Int? = when (name) {
     "QsFooterGlass" -> R.string.page_footer_title
     "BrightnessGlass" -> R.string.page_brightness_title
     "MediaGlass" -> R.string.page_media_title
-    "NotificationGlass" -> R.string.page_notifications_title
+    "LockNotificationStack" -> R.string.mod_report_notification_stack
+    "EclipseCharging" -> R.string.option_charging_ripple
+    "AssistantEdge" -> R.string.mod_report_assistant_edge
+    "NotificationGlass", "IosNotificationCards" -> R.string.page_notifications_title
     "LockscreenShortcutGlass" -> R.string.page_lockscreen_shortcuts_title
     "LockscreenClockGlass" -> R.string.page_lockscreen_clock_title
     "BouncerGlass" -> R.string.page_bouncer_title
+    "PinKeyMotion" -> R.string.pin_key_motion_title
     "VolumeGlass" -> R.string.page_volume_title
     "PowerMenuGlass" -> R.string.page_power_menu_title
     "SwitchGlass" -> R.string.page_switches_title

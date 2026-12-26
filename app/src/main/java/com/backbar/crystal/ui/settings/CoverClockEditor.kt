@@ -119,7 +119,7 @@ internal fun CoverClockEditor(settings:GlassSettings,viewModel:SettingsViewModel
             Text("Default: your Samsung lock-screen clock. Custom clocks are optional.",color=Color(0xFFA6A8B1),fontSize=12.sp)
             if(design.custom && (design.style!=6 || pack!=null)) {
                 Canvas(Modifier.padding(vertical=12.dp).width(150.dp).aspectRatio(.46f)
-                    .background(Color(0xFF182538),RoundedCornerShape(18.dp))) {
+                    .background(Color(0xFF111215),RoundedCornerShape(18.dp))) {
                     renderer.draw(drawContext.canvas.nativeCanvas,context,this.size.width,this.size.height,design,1f,now,pack)
                 }
                 Text("Live preview",color=Color(0xFFA6A8B1),fontSize=12.sp)

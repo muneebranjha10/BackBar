@@ -1,6 +1,7 @@
 package com.backbar.crystal.xposed.systemui
 
 import android.content.pm.ApplicationInfo
+import com.backbar.crystal.BuildConfig
 import com.backbar.crystal.xposed.navbar.IosNavBar
 import com.backbar.crystal.xposed.navbar.LockscreenHomeIndicator
 import com.backbar.crystal.xposed.navbar.NativeFaceSwipe
@@ -17,36 +18,56 @@ object SystemUiModule {
 
     private val started = AtomicBoolean(false)
 
-    private val installers: List<Pair<String, () -> Int>> = listOf(
+    private val installers = listOf<Pair<String, () -> Int>>(
         "DisplayRootTracker" to DisplayRootTracker::install,
         "WindowDimTracker" to WindowDimTracker::install,
         "DozeTracker" to DozeTracker::install,
+        "EclipseCharging" to EclipseCharging::install,
+        "AssistantEdge" to AssistantEdge::install,
         "BackGestureGlass" to BackGestureGlass::install,
+        "PinKeyMotion" to PinKeyMotion::install,
         "IosNavBar" to IosNavBar::install,
-        "LockWallpaperTracker" to { LockWallpaperTracker.install { LockscreenHomeIndicator.refresh() } },
+        "LockWallpaperTracker" to {
+            LockWallpaperTracker.install {
+                PinKeyMotion.onBackdropChanged()
+                LockscreenHomeIndicator.textureChanged()
+                if (GlassConfig.iosNotificationCenter || GlassConfig.lockCardGlass)
+                    IosNotificationCards.onWallpaperChanged()
+            }
+        },
         "WallpaperSurfaceSource" to WallpaperSurfaceSource::install,
-        "HomeCoverStatusBarRoute" to HomeCoverStatusBarRoute::install,
-        "AppShadeCover" to AppShadeCover::install,
+        "LiquidBanners" to LiquidBanners::install,
         "IosNotificationCards" to IosNotificationCards::install,
-        "NativeHomeClock" to NativeHomeClock::install,
-        "HomeLockWallpaper" to HomeLockWallpaper::install,
         "LockscreenHomeIndicator" to LockscreenHomeIndicator::install,
+        "GlassCenter" to com.backbar.crystal.center.GlassCenter::install,
         "NativeFaceSwipe" to NativeFaceSwipe::install,
         "LockscreenGestureRouter" to LockscreenGestureRouter::install,
         "NativeCrystalSwitch" to { NativeCrystalSwitch.install(quickPanelDetails = true) { GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false) } },
         "QuickPanelComposeSwitch" to QuickPanelComposeSwitch::install
-    )
+    ) + if (BuildConfig.HOME_SLIDE_AVAILABLE) listOf<Pair<String, () -> Int>>(
+        "HomeCoverStatusBarRoute" to HomeCoverStatusBarRoute::install,
+        "AppShadeCover" to AppShadeCover::install,
+        "NativeHomeClock" to NativeHomeClock::install,
+        "HomeLockWallpaper" to HomeLockWallpaper::install
+    ) else emptyList()
 
-    private val refreshers: List<() -> Unit> = listOf(
+    private val refreshers = listOf<() -> Unit>(
         CapturePacing::refresh,
+        EclipseCharging::refresh,
+        AssistantEdge::refresh,
         BackGestureGlass::refresh,
+        PinKeyMotion::refresh,
         IosNavBar::refresh,
-        AppShadeCover::refresh,
         IosNotificationCards::refresh,
         LockscreenHomeIndicator::refresh,
         NativeCrystalSwitch::refresh,
         QuickPanelComposeSwitch::refresh
-    )
+    ) + if (BuildConfig.HOME_SLIDE_AVAILABLE) listOf<() -> Unit>(
+        HomeLockWallpaper::updateEnabled,
+        HomeCoverStatusBarRoute::refresh,
+        NativeHomeClock::refresh,
+        AppShadeCover::refresh
+    ) else emptyList()
 
     fun claim(): Boolean = started.compareAndSet(false, true)
 

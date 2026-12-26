@@ -32,7 +32,7 @@ internal object LockWallpaperTracker {
     private const val SAMPLE_SIZE = 720
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var engine: WeakReference<Any>? = null
+    @Volatile private var engine: WeakReference<Any>? = null
     private var listener: (() -> Unit)? = null
     private var lastBitmap: WeakReference<Bitmap>? = null
     private var lastPlacement: RectF? = null
@@ -64,14 +64,41 @@ internal object LockWallpaperTracker {
 
     fun install(onChanged: () -> Unit): Int {
         listener = onChanged
-        var hooks = HookEnv.findClass(CANVAS_ENGINE).hookAllAfter("drawFrameOnCanvas") { chain, _ ->
-            val current = chain.thisObject ?: return@hookAllAfter
-            // Samsung CanvasEngine.drawFrameOnCanvas(int, long, Rect, Bitmap, float, int).
-            // AOSP variants may put the Bitmap first; discover by type, not index.
+        var hooks = 0
+        for (engineType in listOf(CANVAS_ENGINE,CANVAS_ENGINE.replace("CanvasEngine","IntegratedEngine"))) {
+            val type = HookEnv.findClass(engineType)
+            hooks += type.hookAllAfter("drawFrameOnCanvas") { chain, _ ->
+                val current = chain.thisObject ?: return@hookAllAfter
+                // Samsung CanvasEngine.drawFrameOnCanvas(int, long, Rect, Bitmap, float, int).
+                // AOSP variants may put the Bitmap first; discover by type, not index.
+                val bitmap = chain.args.filterIsInstance<Bitmap>().singleOrNull() ?: return@hookAllAfter
+                if (bitmap.isRecycled || !isLock(current)) return@hookAllAfter
+                capture(current, bitmap)
+            }
+            hooks += type.hookAllAfter("onDestroy") { chain, _ ->
+                val current = chain.thisObject ?: return@hookAllAfter
+                if (engine?.get() !== current) return@hookAllAfter
+                engine = null
+                sourceUser = -1
+                source = null
+                placement = null
+                sourceWallpaperId = Int.MIN_VALUE
+                generation++
+                mainHandler.post { Guard.run(TAG_CHANGED, Unit) { listener?.invoke() } }
+            }
+        }
+        // One UI 9 moved drawFrameOnCanvas into ImageEngine. Its callback owns
+        // the actual WallpaperService.Engine with user, display and which flags.
+        val image = HookEnv.findClass("com.android.systemui.wallpaper.engines.image.ImageEngine")
+        hooks += image.hookAllAfter("drawFrameOnCanvas") { chain, _ ->
+            val sub = chain.thisObject ?: return@hookAllAfter
+            val outer = sub.field("mCallback")?.field("this\$1") ?: return@hookAllAfter
             val bitmap = chain.args.filterIsInstance<Bitmap>().singleOrNull() ?: return@hookAllAfter
-            if (bitmap.isRecycled || !isLock(current)) return@hookAllAfter
-            engine = WeakReference(current)
-            capture(current, bitmap)
+            if (bitmap.isRecycled || outer.field("mSubEngine") !== sub ||
+                outer.call("isPreview") == true || !isLock(outer)) return@hookAllAfter
+            if (sub.call("getCurrentUserId") != ActivityManager::class.java.callStatic("getCurrentUser"))
+                return@hookAllAfter
+            Guard.run(TAG_CHANGED, Unit) { capture(outer, bitmap) }
         }
         hooks += HookEnv.findClass(BASE_ENGINE).hookAllAfter("setZoom") { chain, _ ->
             val current = chain.thisObject ?: return@hookAllAfter
@@ -81,14 +108,37 @@ internal object LockWallpaperTracker {
         return hooks
     }
 
+    @Synchronized
+    fun wallpaperChanged(context: Context) {
+        val id = runCatching { WallpaperManager.getInstance(context)
+            .getWallpaperId(WallpaperManager.FLAG_LOCK) }.getOrDefault(-1)
+        val same = sourceUser >= 0 && ActivityManager::class.java.callStatic("getCurrentUser") == sourceUser
+        if (WallpaperPolicy.keepTracker(sourceWallpaperId,id,same)) return
+        sourceUser = -1
+        source = null
+        placement = null
+        sourceWallpaperId = Int.MIN_VALUE
+        lastBitmap = null
+        generation++
+    }
+
+    @Synchronized
     private fun capture(engine: Any, bitmap: Bitmap) {
         val context = engine.call("getDisplayContext") as? Context ?: return
-        val user = context.call("getUserId") as? Int ?: return
+        if (runCatching { context.display.displayId }.getOrNull() != 0) return
+        val user = engine.call("getMyUserId") as? Int ?: context.call("getUserId") as? Int ?: return
         if (ActivityManager::class.java.callStatic("getCurrentUser") != user) return
         val display = context.getSystemService(WindowManager::class.java)?.currentWindowMetrics?.bounds ?: return
         if (display.isEmpty) return
         val next = placementOf(engine, context, display, bitmap.width, bitmap.height) ?: return
-        val wallpaperId=runCatching {WallpaperManager.getInstance(context).getWallpaperId(WallpaperManager.FLAG_LOCK)}.getOrDefault(-1)
+        if (this.engine?.get() !== engine) this.engine = WeakReference(engine)
+        val wallpaperId = runCatching {
+            val manager = WallpaperManager.getInstance(context)
+            val lock = manager.getWallpaperId(WallpaperManager.FLAG_LOCK)
+            val home = if (lock == -1) manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM) else -1
+            if (lock == -1 && !manager.isSharedLockPhoto(lock,home)) null
+            else WallpaperPolicy.sourceId(lock,home)
+        }.getOrNull() ?: Int.MIN_VALUE
         if (lastBitmap?.get() === bitmap && lastPlacement == next && lastUser == user && sourceWallpaperId==wallpaperId && source != null) {
             updateScale(engine)
             return
@@ -123,8 +173,15 @@ internal object LockWallpaperTracker {
     }
 
     private fun isLock(engine: Any): Boolean {
-        val flags = engine.call("getWallpaperFlags") as? Int ?: return false
-        return flags and WallpaperManager.FLAG_LOCK != 0
+        val flags = engine.call("getWallpaperFlags") as? Int ?: engine.call("getWhich") as? Int ?: return false
+        if (flags and WallpaperManager.FLAG_LOCK != 0) return true
+        if (flags and WallpaperManager.FLAG_SYSTEM == 0) return false
+        val context = engine.call("getDisplayContext") as? Context ?: return false
+        return runCatching {
+            val manager = WallpaperManager.getInstance(context)
+            manager.isSharedLockPhoto(manager.getWallpaperId(WallpaperManager.FLAG_LOCK),
+                manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM))
+        }.getOrDefault(false)
     }
 
     private fun placementOf(engine: Any, context: Context, display: Rect, width: Int, height: Int): RectF? {
@@ -132,7 +189,7 @@ internal object LockWallpaperTracker {
         val surface = (engine.field("mRelayoutResult")?.field("frames")?.field("frame") as? Rect)?.takeUnless { it.isEmpty }
             ?: (engine.field("mWinFrames")?.field("frame") as? Rect)?.takeUnless { it.isEmpty }
             ?: (engine.call("getSurfaceHolder") as? SurfaceHolder)?.surfaceFrame?.takeUnless { it.isEmpty }
-            ?: return null
+            ?: return RectF(0f,0f,display.width().toFloat(),display.height().toFloat())
         val crop = cropOf(engine, context, display)
         val xOffset = ((engine.field("mPendingXOffset") as? Float) ?: CENTER).coerceIn(0f, 1f)
         val yOffset = ((engine.field("mPendingYOffset") as? Float) ?: CENTER).coerceIn(0f, 1f)

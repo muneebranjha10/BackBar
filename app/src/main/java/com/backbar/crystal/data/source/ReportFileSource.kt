@@ -37,7 +37,7 @@ class ReportFileSource(private val context: Context) {
     private fun appsCommand(): String =
         ReportContract.APP_SCOPES.joinToString("; ") { "echo \"# $it pid=$(pidof $it)\"" } + "; $APPS_LOG_COMMAND"
 
-    private suspend fun read(command: String): String? = RootShell.read(command) { it.readBytes().decodeToString() }
+    private suspend fun read(command: String): String? = RootShell.read(command) { it.readNBytes(4 * 1024 * 1024).decodeToString() }
         ?.trim()
         ?.ifEmpty { null }
 }

@@ -4,6 +4,7 @@ import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.accessibility.AccessibilityManager
 import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.call
@@ -25,9 +26,16 @@ internal object LockscreenGestureRouter {
     private const val ANIMATOR = "com.android.systemui.keyguard.animator.KeyguardTouchAnimator"
     private val currentPanel = ThreadLocal<Any>()
     private data class Start(val panel: WeakReference<Any>, val x: Float, val y: Float,
-        val bottom: Float, val density: Float, val slop: Float, val pointerId: Int)
+        val top: Float, val height: Float, val density: Float, val slop: Float, val pointerId: Int)
     private val starts = WeakHashMap<Any, Start>()
     private var installed = false
+
+    // With stacking enabled the shade-window listener owns the entire
+    // middle swipe, including the period before the first row is ready.
+    private fun active() = installed && GlassConfig.enabled && !LockNotificationStack.handlesGestures() &&
+        ModulePrefs.boolean(PrefKeys.IOS_LOCKSCREEN_GESTURES, false) && !DozeTracker.isDozing
+
+    private fun abandon(owner: Any) { starts.remove(owner) }
 
     fun install(): Int {
         val panelClass = HookEnv.findClass(PANEL) ?: return 0
@@ -61,45 +69,53 @@ internal object LockscreenGestureRouter {
             val panel = currentPanel.get()
             if (!installed || panel == null || panel.field("mKeyguardTouchAnimator") !== owner ||
                 !eligible(panel, owner)) {
-                starts.remove(owner)
+                abandon(owner)
                 return@intercept chain.proceed()
             }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    starts.remove(owner)
+                    abandon(owner)
                     val view = panel.field("mView") as? View
                     if (view != null && view.isAttachedToWindow && event.pointerCount == 1) {
                         val root = view.rootView
                         val location = IntArray(2)
                         root.getLocationOnScreen(location)
-                        val bottom = location[1].toFloat() + root.height
+                        val top = location[1].toFloat()
+                        val height = root.height.toFloat()
                         val density = view.resources.displayMetrics.density
-                        if (root.height > 0 && event.rawY in location[1].toFloat()..bottom)
+                        if (root.height > root.width && root.display?.displayId == 0 &&
+                            root.hasWindowFocus() && view.context.getSystemService(
+                                AccessibilityManager::class.java)?.isTouchExplorationEnabled != true &&
+                            LockscreenGesturePolicy.middle(event.rawY - top, height, density)) {
                             starts[owner] = Start(WeakReference(panel), event.rawX, event.rawY,
-                                bottom, density, ViewConfiguration.get(view.context).scaledTouchSlop.toFloat(),
+                                top, height, density, ViewConfiguration.get(view.context).scaledTouchSlop.toFloat(),
                                 event.getPointerId(0))
+                        }
                     }
                 }
                 MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN,
-                MotionEvent.ACTION_POINTER_UP -> starts.remove(owner)
+                MotionEvent.ACTION_POINTER_UP -> abandon(owner)
                 MotionEvent.ACTION_UP -> {
                     val start = starts.remove(owner)
                     if (start != null && start.panel.get() === panel && event.pointerCount == 1 &&
                         event.getPointerId(0) == start.pointerId && owner.field("isUnlockExecuted") == false &&
                         owner.field("isMultiTouch") == false && owner.field("isDraggingDownStarted") == false) {
-                        val route = LockscreenGesturePolicy.route(start.y, start.bottom,
+                        val route = LockscreenGesturePolicy.route(start.y - start.top, start.height,
                             event.rawX - start.x, event.rawY - start.y, start.density, start.slop)
-                        if (route != LockscreenGesturePolicy.Route.STOCK) {
+                        // This standalone router has no deck to collapse. A
+                        // short, downward or lateral swipe belongs to One UI.
+                        if (route == LockscreenGesturePolicy.Route.NOTIFICATIONS) {
                             // Finish the original gesture through its normal cancel path.
                             val cancel = MotionEvent.obtain(event)
                             cancel.action = MotionEvent.ACTION_CANCEL
                             try {
                                 chain.proceedWithArgs { it[0] = cancel }
                             } finally { cancel.recycle() }
-                            if (route == LockscreenGesturePolicy.Route.NOTIFICATIONS) {
+                            if (route == LockscreenGesturePolicy.Route.NOTIFICATIONS && !LockNotificationStack.handlesGestures()) {
                                 val view = panel.field("mView") as? View
                                 view?.post {
-                                    if (view.isAttachedToWindow && eligible(panel, owner)) {
+                                    if (view.isAttachedToWindow && eligible(panel, owner) &&
+                                        !LockNotificationStack.handlesGestures()) {
                                         try { showShade.invoke(panel) }
                                         catch (t: Throwable) { HookEnv.log("Locked shade transition failed", t) }
                                     }
@@ -121,8 +137,7 @@ internal object LockscreenGestureRouter {
     }
 
     private fun eligible(panel: Any, owner: Any): Boolean {
-        if (!GlassConfig.enabled || !ModulePrefs.boolean(PrefKeys.IOS_LOCKSCREEN_GESTURES, false) ||
-            DozeTracker.isDozing || panel.field("mBarState") != 1 ||
+        if (!active() || PinKeyMotion.showingPanel() || panel.field("mBarState") != 1 ||
             panel.field("mDozing") != false || panel.field("mBouncerShowing") != false ||
             panel.field("mIsLockStarOnTouchDown") != false) return false
         val state = panel.field("mKeyguardStateController") ?: return false

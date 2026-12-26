@@ -11,6 +11,7 @@ import android.os.Process
 import android.os.SystemClock
 import com.backbar.crystal.data.mapper.HookReportJsonMapper
 import com.backbar.crystal.data.source.ReportContract
+import com.backbar.crystal.data.source.PrefsContract
 import com.backbar.crystal.domain.model.HookReport
 import com.backbar.crystal.domain.model.ModReport
 import com.backbar.crystal.xposed.glass.BackdropCapture
@@ -61,6 +62,52 @@ object HookReporter {
         }
     }
 
+    // Capability only. Never record individual controls, presses or event times.
+    private var pinMotionEnabled = false
+    private var pinKeypadDrawn = false
+    private var pinMaterial = ""
+    private var layoutState = ""
+    private var stackEnabled = false
+    private var stackDrawn = false
+
+    internal fun stackSetting(enabled: Boolean) {
+        if (stackEnabled == enabled) return
+        stackEnabled = enabled
+        stackDrawn = false
+        if (registered) scheduleSend()
+    }
+
+    internal fun stackSurfaceDrawn() {
+        // Report a single capability bit on the next normal status request.
+        if (stackEnabled) stackDrawn = true
+    }
+
+    internal fun pinSetting(enabled: Boolean) {
+        if (pinMotionEnabled == enabled) return
+        pinMotionEnabled = enabled
+        pinKeypadDrawn = false
+        pinMaterial = ""
+        layoutState = ""
+        if (registered) scheduleSend()
+    }
+
+    internal fun pinLayout(state: String) {
+        if (!pinMotionEnabled || state == layoutState) return
+        layoutState = state
+        if (state == "unavailable" || state == "label_fallback") {
+            pinKeypadDrawn = false
+            pinMaterial = ""
+        }
+    }
+
+    internal fun pinSurfaceDrawn(material: String) {
+        // Aggregate rendering capability only. No input, timing or key IDs.
+        if (pinMotionEnabled) {
+            pinKeypadDrawn = true
+            pinMaterial = material
+        }
+    }
+
     fun safeMode(value: Boolean) {
         safe = value
     }
@@ -106,7 +153,8 @@ object HookReporter {
             }
             if (!registered) {
                 updatedAt = moduleUpdatedAt(context)
-                context.registerReceiver(requestReceiver, IntentFilter(ReportContract.ACTION_REQUEST), Context.RECEIVER_EXPORTED)
+                context.registerReceiver(requestReceiver, IntentFilter(ReportContract.ACTION_REQUEST),
+                    PrefsContract.PERMISSION, mainHandler, Context.RECEIVER_EXPORTED)
                 registered = true
             }
             send()
@@ -138,7 +186,13 @@ object HookReporter {
                 broken = broken.toList(),
                 errors = errors.toList(),
                 logs = logs.toList(),
-                safeMode = safe
+                safeMode = safe,
+                pinMotionEnabled = pinMotionEnabled,
+                pinKeypadDrawn = pinKeypadDrawn,
+                pinLayout = layoutState,
+                pinMaterial = pinMaterial,
+                stackEnabled = stackEnabled,
+                stackDrawn = stackDrawn
             )
             context.sendBroadcast(
                 Intent(ReportContract.ACTION_REPORT)

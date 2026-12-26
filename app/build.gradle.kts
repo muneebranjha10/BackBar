@@ -11,15 +11,20 @@ plugins {
 android {
     namespace = "com.backbar.crystal"
     compileSdk {
-        version = release(37)
+        version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {
         applicationId = "com.backbar.crystal"
         minSdk = 36
         targetSdk = 37
-        versionCode = 51
-        versionName = "2.9.0-beta.4"
+        versionCode = 161
+        versionName = "2.9.0-pin.72.17"
+        // Disable the Home notification service and both hosts together.
+        // A restored preference must not reactivate the unfinished slide.
+        val homeSlideAvailable = false
+        buildConfigField("boolean", "HOME_SLIDE_AVAILABLE", homeSlideAvailable.toString())
+        manifestPlaceholders["homeSlideAvailable"] = homeSlideAvailable
     }
 
     val keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -50,6 +55,14 @@ android {
             }
             signingConfig = releaseSigning
         }
+        // Keep Xposed entry points and runtime reflection names intact. CI
+        // uses its temporary test certificate when no release key is present.
+        create("beta") {
+            isDebuggable = false
+            optimization { enable = false }
+            signingConfig = releaseSigning
+            matchingFallbacks += listOf("release")
+        }
         create("dev") {
             initWith(getByName("release"))
             optimization {
@@ -66,6 +79,13 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
         }
+    }
+    androidResources {
+        // Keep the historical renders out of every installable variant.
+        ignoreAssetsPatterns.addAll(listOf("eclipse.mp4", "LiquidBar-Eclipse.mp4"))
+        // LiquidBar uses its own vector icons. No screen requests SFCompose catalog symbols.
+        ignoreAssetsPatterns.add("*.sfc")
+        noCompress.add("m4a")
     }
     lint {
         checkReleaseBuilds = false
@@ -102,6 +122,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
+    implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
@@ -113,7 +134,7 @@ dependencies {
     implementation(libs.androidx.navigation3.ui)
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)
     implementation(libs.kotlinx.serialization.core)
-    implementation(libs.kyant.backdrop)
+    implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.7")
     implementation(libs.kyant.shapes)
     implementation(libs.libxposed.service)
     compileOnly(libs.libxposed.api)

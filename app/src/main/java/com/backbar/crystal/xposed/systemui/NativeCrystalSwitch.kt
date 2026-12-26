@@ -27,10 +27,6 @@ import android.widget.Switch
 import android.widget.TextView
 import android.animation.ValueAnimator
 import com.backbar.crystal.ui.components.liquid.ToggleSpec
-import com.backbar.crystal.ui.theme.DarkPalette
-import com.backbar.crystal.ui.theme.LightPalette
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 import com.backbar.crystal.data.source.PrefKeys
 import com.backbar.crystal.domain.model.GlobalGlassTint
@@ -702,14 +698,8 @@ object NativeCrystalSwitch {
         val resolved = runCatching { SurfaceBehind.color(view) }.getOrDefault(Color.TRANSPARENT)
         val base = if (Color.alpha(resolved) > 0) ColorUtils.setAlphaComponent(resolved, 255)
             else if (night) Color.BLACK else Color.WHITE
-        val track = runCatching {
-            val palette = if (discover || night) DarkPalette else LightPalette
-            lerp(palette.toggleTrack, androidx.compose.ui.graphics.Color(if (green) ToggleSpec.GREEN_ON else ToggleSpec.BLUE_ON), fraction).toArgb()
-        }.getOrElse {
-            // Host Compose libraries may differ; use the same endpoint colors.
-            ColorUtils.blendARGB(if (discover || night) 0x5C787880 else 0x33787878,
-                if (green) ToggleSpec.GREEN_ON else ToggleSpec.BLUE_ON, fraction)
-        }
+        // A Canvas-only fallback should never load the host's Compose runtime.
+        val track = ColorUtils.blendARGB(ToggleSpec.trackOff(night), ToggleSpec.trackOn(night, green), fraction)
         val tintedTrack = ColorUtils.setAlphaComponent(track,
             (GlobalGlassTint.opacity(Color.alpha(track)/255f,glassTint)*255f).toInt().coerceIn(0,255))
         val opacity = if (view.isEnabled) 1f else .38f

@@ -1,3 +1,5 @@
+// Glasmio 0.1.7 NativeGlassRefraction.kt, Copyright 2026 NEORUAA, Apache-2.0.
+// Adapted for Canvas input, premultiplied color and LiquidBar surface geometry.
 /*
  * Copyright 2025 Kyant
  * Licensed under the Apache License, Version 2.0
@@ -19,7 +21,7 @@ import android.graphics.Path
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 
-/** Original Kyant circle-map refraction and seven-sample spectral dispersion. */
+/** Glasmio displacement and spectral weights over the existing rounded distance field. */
 internal class BackdropV2Lens {
     private val lens = RuntimeShader(SOURCE)
     private val matrix = Matrix()
@@ -30,9 +32,13 @@ internal class BackdropV2Lens {
     fun draw(canvas: Canvas, clip: Path, frame: BackdropFrame, screenX: Float, screenY: Float,
         width: Float, height: Float, radii: FloatArray, lensHeight: Float, amount: Float,
         continuousEdge: Boolean = false, fast: Boolean = false, opacity: Float = 1f,
-        credentialCapsule: Boolean = false, dispersionOverride: Float? = null, clearCover: Boolean = false): Boolean {
+        credentialCapsule: Boolean = false, dispersionOverride: Float? = null, clearCover: Boolean = false,
+        pill: Boolean = false, liveBlur: Boolean = false): Boolean {
         if (!canvas.isHardwareAccelerated || frame.bitmap.isRecycled || frame.screenRect.isEmpty ||
             width <= 0f || height <= 0f || lensHeight <= 0f || amount <= 0f || !opacity.isFinite()) return false
+        if (!width.isFinite() || !height.isFinite() || !screenX.isFinite() || !screenY.isFinite() ||
+            !lensHeight.isFinite() || !amount.isFinite() || radii.size != 4 ||
+            radii.any { !it.isFinite() || it < 0f } || dispersionOverride?.isFinite() == false) return false
         if (opacity <= 0f) return true
         val content = texture?.takeIf { bitmap === frame.bitmap } ?: BitmapShader(
             frame.bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP
@@ -56,10 +62,13 @@ internal class BackdropV2Lens {
         lens.setFloatUniform("refractionAmount", if (clearCover) -minOf(amount,lensHeight*.58f) else -amount)
         lens.setFloatUniform("depthEffect", 0f)
         lens.setFloatUniform("chromaticAberration", dispersionOverride?.coerceIn(0f,1f) ?: if (credentialCapsule) .62f else if (continuousEdge) .50f else .20f)
-        lens.setFloatUniform("credentialCapsule", if (credentialCapsule) 1f else 0f)
+        lens.setFloatUniform("credentialCapsule", if (pill && liveBlur) 3f else if (pill) 2f else if (credentialCapsule) 1f else 0f)
         lens.setFloatUniform("continuousEdge", if (continuousEdge) 1f else 0f)
         lens.setFloatUniform("clearCover", if (clearCover) 1f else 0f)
         lens.setFloatUniform("fastMode", if (fast) 1f else 0f)
+        // The signed-distance mask supplies the AA. Fractional translations
+        // must not introduce hairlines at shared interior rectangle edges.
+        paint.isAntiAlias = !continuousEdge
         paint.shader = lens
         paint.alpha = (opacity.coerceIn(0f, 1f) * 255f).toInt()
         // Bottom-strip shader already computes its signed-distance mask.
@@ -78,8 +87,19 @@ internal class BackdropV2Lens {
                 canvas.drawRect(0f,top,side,bottom,paint)
                 canvas.drawRect(width-side,top,width,bottom,paint)
             }
-        } else if (continuousEdge) canvas.drawRect(0f, maxOf(0f,height-radii[2]-lensHeight*2.2f),width,height,paint)
-        else canvas.drawPath(clip, paint)
+        } else if (continuousEdge) {
+            // Only the two rounded ends can contribute above the straight
+            // bottom bevel. Keep the shader's coordinate space unchanged.
+            val corner = maxOf(radii[2],radii[3])
+            val top = maxOf(0f,height-corner-lensHeight*2.2f)
+            val split = maxOf(top,height-kotlin.math.ceil(lensHeight)-1f)
+            val side = minOf(width*.5f,kotlin.math.ceil(maxOf(corner,lensHeight))+1f)
+            canvas.drawRect(0f,split,width,height,paint)
+            if (top < split) {
+                canvas.drawRect(0f,top,side,split,paint)
+                canvas.drawRect(width-side,top,width,split,paint)
+            }
+        } else canvas.drawPath(clip, paint)
         return true
     }
 
@@ -138,9 +158,35 @@ float2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {
         return sign(coord) * float2(gradX, 1.0 - gradX);
     }
 }
-float circleMap(float x) {
-    x = clamp(x, 0.0, 1.0);
-    return 1.0 - sqrt(1.0 - x * x);
+
+float nativeGlassDisplacement(float signedDistance, float inverseHeight, float signedAmount) {
+    float u = clamp(-signedDistance * inverseHeight, 0.0, 1.0);
+    return signedAmount * (1.0 - clamp(sqrt(u * (2.0 - u)), 0.0, 1.0));
+}
+half4 nativeGlassSample(float2 p, float radius) { return content.eval(p); }
+
+float3 nativeGlassStraightColor(half4 color) {
+    float3 rgb = float3(color.rgb);
+    rgb = float3(abs(rgb.r) < 0.000001 ? 0.0 : rgb.r,
+        abs(rgb.g) < 0.000001 ? 0.0 : rgb.g, abs(rgb.b) < 0.000001 ? 0.0 : rgb.b);
+    return rgb / max(float(color.a), 0.000001);
+}
+half4 nativeGlassAberrate(float2 coordinate, float2 delta, float radius) {
+    float3 result = float3(0.0);
+    float alpha = 0.0;
+    for (int band = 0; band < 7; ++band) {
+        float offset = (3.0 - float(band)) * (1.0 / 3.0);
+        half4 sampleColor = nativeGlassSample(coordinate + delta * offset, radius);
+        float3 s = nativeGlassStraightColor(sampleColor);
+        float rw = max(1.0 - float(band) * (1.0 / 3.0), 0.0) * 0.5;
+        float gw = max(1.0 - abs(float(band) - 3.0) * (1.0 / 3.0), 0.0) * (1.0 / 3.0);
+        float bw = max(1.0 - float(6 - band) * (1.0 / 3.0), 0.0) * 0.5;
+        result += float3(s.r * rw, s.g * gw, s.b * bw);
+        alpha += float(sampleColor.a);
+    }
+    alpha /= 7.0;
+    // Android Canvas expects premultiplied RGBA for translucent sources.
+    return half4(clamp(result, 0.0, 1.0) * alpha, alpha);
 }
 half4 main(float2 coord) {
     float2 halfSize = size * 0.5;
@@ -158,13 +204,8 @@ half4 main(float2 coord) {
     }
     float edgeAA = (continuousEdge > 0.5 || credentialCapsule > 0.5) ? 1.0-smoothstep(-0.5,0.5,sd) : 1.0;
     sd = min(sd, 0.0);
-    float depth = clamp(-sd / refractionHeight, 0.0, 1.0);
-    // Spread the bend over the glass bevel, rather than concentrating
-    // nearly all distortion into a hairline at the outer boundary.
-    float profile = (continuousEdge > 0.5 || credentialCapsule > 0.5)
-        ? 1.0 - smoothstep(0.0, 1.0, depth)
-        : circleMap(1.0 - depth);
-    float d = profile * refractionAmount;
+    float depth = clamp(-sd / max(refractionHeight, .001), 0.0, 1.0);
+    float d = nativeGlassDisplacement(sd, 1.0 / max(refractionHeight, .001), refractionAmount);
     float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
     float2 g = gradSdRoundedRect(centeredCoord, halfSize,
         (continuousEdge > 0.5 || credentialCapsule > 0.5) ? radius : gradRadius)
@@ -175,7 +216,14 @@ half4 main(float2 coord) {
         ((centeredCoord.x * centeredCoord.y) / (halfSize.x * halfSize.y));
     float2 dispersedCoord = d * grad * dispersionIntensity;
     half4 color = half4(0.0);
-    if (fastMode > 0.5) {
+    if (credentialCapsule > 2.5) {
+        float2 stepX = float2(size.y*.30,0.);
+        float2 stepY = stepX.yx;
+        float2 focus = mix(coord,refractedCoord,.42);
+        color = content.eval(focus)*half(.4) +
+            (content.eval(focus+stepX)+content.eval(focus-stepX)+
+             content.eval(focus+stepY)+content.eval(focus-stepY))*half(.15);
+    } else if (fastMode > 0.5) {
         // Preserve the center refraction and chromatic separation with
         // three texture reads instead of seven on high-refresh displays.
         half4 center = content.eval(refractedCoord);
@@ -183,31 +231,7 @@ half4 main(float2 coord) {
         half4 b = content.eval(refractedCoord - dispersedCoord * 0.5);
         color = half4(min(r.r, center.a), center.g, min(b.b, center.a), center.a);
     } else {
-    half4 red = content.eval(refractedCoord + dispersedCoord);
-    color.r += red.r / 3.5;
-    color.a += red.a / 7.0;
-    half4 orange = content.eval(refractedCoord + dispersedCoord * (2.0 / 3.0));
-    color.r += orange.r / 3.5;
-    color.g += orange.g / 7.0;
-    color.a += orange.a / 7.0;
-    half4 yellow = content.eval(refractedCoord + dispersedCoord * (1.0 / 3.0));
-    color.r += yellow.r / 3.5;
-    color.g += yellow.g / 3.5;
-    color.a += yellow.a / 7.0;
-    half4 green = content.eval(refractedCoord);
-    color.g += green.g / 3.5;
-    color.a += green.a / 7.0;
-    half4 cyan = content.eval(refractedCoord - dispersedCoord * (1.0 / 3.0));
-    color.g += cyan.g / 3.5;
-    color.b += cyan.b / 3.0;
-    color.a += cyan.a / 7.0;
-    half4 blue = content.eval(refractedCoord - dispersedCoord * (2.0 / 3.0));
-    color.b += blue.b / 3.0;
-    color.a += blue.a / 7.0;
-    half4 purple = content.eval(refractedCoord - dispersedCoord);
-    color.r += purple.r / 7.0;
-    color.b += purple.b / 3.0;
-    color.a += purple.a / 7.0;
+    color = nativeGlassAberrate(refractedCoord, dispersedCoord, 0.0);
     }
     // Feather the inward boundary, so an asynchronously sampled wallpaper
     // never leaves a hard rectangular texture seam against native content.
@@ -217,7 +241,17 @@ half4 main(float2 coord) {
     if (credentialCapsule > 0.5) {
         // The small glass control samples the real wallpaper. Its center
         // is lightly tinted while its curved perimeter refracts and reflects.
-        color.rgb *= half(0.38);
+        // A navigation pill is clear across its whole height. Keep the
+        // darker credential capsule independent from the lock screen handle.
+        if (credentialCapsule < 1.5) color.rgb *= half(0.38);
+        else {
+            float y = clamp(coord.y / size.y, 0.0, 1.0);
+            float lip = exp(-pow(abs(y-.16)*11.0,2.0)) + .66*exp(-pow(abs(y-.91)*12.0,2.0));
+            float value = dot(float3(color.rgb),float3(.2126,.7152,.0722));
+            float shadows = 1.-smoothstep(.02,.54,value);
+            float frost = credentialCapsule > 2.5 ? .19+.19*shadows : .035+.16*shadows;
+            color.rgb = mix(color.rgb, half3(color.a), half(frost+.28*lip));
+        }
         coverage = 1.0;
     }
     if (continuousEdge > 0.5 || credentialCapsule > 0.5) {

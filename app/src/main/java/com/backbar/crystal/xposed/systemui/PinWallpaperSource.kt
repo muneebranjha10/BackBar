@@ -2,6 +2,7 @@ package com.backbar.crystal.xposed.systemui
 
 import android.app.ActivityManager
 import android.app.WallpaperManager
+import com.backbar.crystal.xposed.hook.openHostWallpaper
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -103,7 +104,7 @@ internal object PinWallpaperSource {
                     WallpaperManager.FLAG_LOCK else WallpaperManager.FLAG_SYSTEM
                 if(manager.getWallpaperId(which)<=0 || manager.getWallpaperInfo(which)!=null)
                     return@runCatching null
-                manager.getWallpaperFile(which)?.use { file ->
+                manager.openHostWallpaper(which)?.use { file ->
                     val options=BitmapFactory.Options().apply { inJustDecodeBounds=true }
                     BitmapFactory.decodeFileDescriptor(file.fileDescriptor,null,options)
                     if (options.outWidth<=0 || options.outHeight<=0) return@use null

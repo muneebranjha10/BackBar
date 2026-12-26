@@ -1,5 +1,15 @@
 # LiquidBar — Crystal Liquid Glass (experimental)
 
+**pin.72** expands the compact reply on a tap or upward swipe at the handle. Use the down arrow to return. The answer scrolls above a floating Ask Bixby bar. The plus button restores native Bixby actions. Keyboard and microphone buttons hand off to matching Samsung controls when available, otherwise the native toolbar opens. The in-app weather demo shows the transition without sending a query.
+
+**pin.71** opens the compact Bixby assistant from a wide black pill. The centered lens adds blue, violet, amber and pink highlights with speech and the glass continues through the six-dot processing bar. Enable Bixby and One UI Home in LSPosed, restart both, then turn on Bixby Liquid Glass. Tap the row for a simulated weather preview. Hold the Side button on the unlocked Home screen to try real speech. The effect uses existing volume callbacks when available and requests no microphone access. Keyboard entry and full-screen replies use Samsung’s own interface.
+
+**pin.48** revises the listening lens and reply material. The colour ribbon stays visible between words and responds to voice levels. Real backdrop refraction requires an eligible One UI Home window.
+
+**pin.47** keeps oversized compact Bixby answers in a scrollable glass panel. Swipe inside the answer to read more. The renderer remains in Bixby. Full-screen activities, the keyboard and unsupported Samsung windows can still use native UI.
+
+**pin.46** restores One UI Home support. Select One UI Home in LSPosed for Finder glass, launcher menus, Fluid Unlock and live Bixby refraction. Unlock now animates the original tiles using temporary draw transforms. If another animation owns a tile, LiquidBar leaves it alone. To recover from a launcher issue, uncheck One UI Home for LiquidBar and restart without clearing launcher data.
+
 A Samsung SystemUI LSPosed module based on [GlassLayer v1.4.0](https://github.com/Mahmud0808/GlassLayer/tree/v1.4.0), with original credits and GPL license retained. BackBar changes the back indicator material only, not the gesture controller or its animations.
 
 - SamsungBackPanel and AOSP BackPanel drawing hooks.

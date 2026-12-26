@@ -26,6 +26,12 @@ object HookReportJsonMapper {
         .put("errors", JSONArray(report.errors))
         .put("logs", JSONArray(report.logs))
         .put("safeMode", report.safeMode)
+        .put("pinMotionEnabled", report.pinMotionEnabled)
+        .put("pinKeypadDrawn", report.pinKeypadDrawn)
+        .put("pinLayout", report.pinLayout)
+        .put("pinMaterial", report.pinMaterial)
+        .put("stackEnabled", report.stackEnabled)
+        .put("stackDrawn", report.stackDrawn)
         .toString()
 
     fun fromJson(json: String): HookReport? = try {
@@ -48,7 +54,13 @@ object HookReportJsonMapper {
             broken = root.optStrings("broken"),
             errors = root.optStrings("errors"),
             logs = root.optStrings("logs"),
-            safeMode = root.optBoolean("safeMode")
+            safeMode = root.optBoolean("safeMode"),
+            pinMotionEnabled = root.optBoolean("pinMotionEnabled"),
+            pinKeypadDrawn = root.optBoolean("pinKeypadDrawn"),
+            pinLayout = root.optString("pinLayout"),
+            pinMaterial = root.optString("pinMaterial"),
+            stackEnabled = root.optBoolean("stackEnabled"),
+            stackDrawn = root.optBoolean("stackDrawn")
         )
     } catch (_: Exception) {
         null

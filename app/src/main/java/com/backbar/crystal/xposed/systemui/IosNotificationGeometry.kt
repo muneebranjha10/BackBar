@@ -3,6 +3,10 @@ package com.backbar.crystal.xposed.systemui
 /** Measured reference values from ControlCenter-2.61 NotifCenter's
  * static constants; native row bounds remain the authority for sizing. */
 internal object IosNotificationGeometry {
+    // Explicit shade state wins over a stale row flag during unlock.
+    fun locked(hostState: Int?, rowKeyguard: Boolean): Boolean =
+        if (hostState == null) rowKeyguard else hostState == 1
+
     const val CARD_RADIUS=23f
     const val CARD_HEIGHT=65.27f
     const val CARD_FILL=0x329d9d9d
@@ -14,6 +18,13 @@ internal object IosNotificationGeometry {
             width<=0f || height<=0f || density<=0f)return 0f
         return minOf(CARD_RADIUS*density,width*.5f,height*.5f)
     }
+    // Only decorate fully visible native backgrounds. Never infer a full
+    // card from a zero-sized drawable or an intermediate animation frame.
+    fun visibleBounds(left: Int, top: Int, right: Int, bottom: Int, width: Int, height: Int,
+                      clipTop: Int, clipBottom: Int): Boolean =
+        clipTop == 0 && clipBottom == 0 && left >= 0 && top >= 0 &&
+            left < right && top < bottom && right <= width && bottom <= height
+
     // Keyguard is now supported: this styles only the existing visible
     // background, never the private/public content or its visibility.
     @Suppress("UNUSED_PARAMETER")

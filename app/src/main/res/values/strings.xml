@@ -228,9 +228,10 @@
     <string name="mod_unlock_ripple">Water ripple</string>
     <string name="mod_unlock_ripple_summary">Ripple when you unlock</string>
     <string name="page_unlock_ripple_title">Water ripple</string>
-    <string name="option_charging_ripple">Charging ripple</string>
-    <string name="option_charging_ripple_summary">Ripple when you plug in</string>
+    <string name="option_charging_ripple">Eclipse charging</string>
+    <string name="option_charging_ripple_summary">Eclipse animation with sound on the lock screen</string>
     <string name="section_animation">Animation</string>
+    <string name="level_unlock_speed">Unlock animation speed</string>
     <string name="level_ripple_duration">Duration</string>
     <string name="level_ripple_strength">Refraction</string>
     <string name="level_ripple_speed">Wave speed</string>
@@ -286,7 +287,7 @@
         <item quantity="other">%1$d paused</item>
     </plurals>
     <string name="report_help_title">Something not working?</string>
-    <string name="report_help_body">Save a report with logs and send it to the developer</string>
+    <string name="report_help_body">Reports may include device details, app activity and system logs. Review the saved file and remove personal information before sharing.</string>
     <string name="action_save">Save</string>
     <string name="action_saving">Saving</string>
     <string name="action_saved">Saved</string>
@@ -341,6 +342,9 @@
     <string name="about_footer">Free and open source</string>
     <string name="version_label">Version %1$s</string>
     <string name="licenses">Licenses</string>
+    <string name="mod_report_notification_stack">Lock screen notification stack</string>
+    <string name="mod_report_assistant_edge">Assistant edge light</string>
+    <string name="license_ionic">Ionic Theme iOS27 (MIT)</string>
     <string name="license_liquid_glass">AndroidLiquidGlass / Backdrop</string>
     <string name="license_roboto_flex">Roboto Flex</string>
     <string name="license_android_robot">Android robot</string>
@@ -355,9 +359,11 @@
     <string name="optimizer_apply_summary">60 FPS capture cap normally; 30 FPS when hot or in battery saver</string>
     <string name="license_glasslayer">GlassLayer (GPLv3)</string>
     <string name="global_glass_tint">Liquid Glass appearance</string>
+    <string name="back_bar_style">Back bar style</string>
     <string name="nav_bar_style">Navigation bar style</string>
     <string name="cover_clock_style">Clock style</string>
     <string name="cover_clock_size">Clock size</string>
     <string name="cover_clock_position">Clock position</string>
     <string name="cover_clock_color">Clock color</string>
+    <string name="pin_key_motion_title">PIN keypad animation</string>
 </resources>

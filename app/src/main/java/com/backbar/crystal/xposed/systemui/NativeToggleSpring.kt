@@ -9,10 +9,16 @@ import kotlin.math.sin
 
 /** Allocation-free analytic mass-one spring fallback with the app's exact spring constants. */
 internal class NativeToggleSpring(initial: Boolean) {
-    private class Axis(initial: Float, private val damping: Float, private val stiffness: Float) {
+    private class Axis(initial: Float, private var damping: Float, private var stiffness: Float) {
         var value = initial
         var velocity = 0f
         var target = initial
+        fun lift(expand: Boolean, lifted: Float, resting: Float) {
+            // Glasmio DampedDragAnimation: distinct small-lens lift and release springs.
+            damping = if (expand) .625f else .7f
+            stiffness = if (expand) 541.54208f else 157.91367f
+            target = if (expand) lifted else resting
+        }
         fun snap(v: Float) { value = v; target = v; velocity = 0f }
         fun moving() = abs(value-target) > .001f || abs(velocity) > .01f
         fun step(dt: Float) {
@@ -70,9 +76,9 @@ internal class NativeToggleSpring(initial: Boolean) {
         wasHeld = held
         position.target = goal
         val expand = held || waitForTravel
-        press.target = if (expand) 1f else 0f
-        x.target = if (expand) ToggleSpec.PRESS_SCALE else 1f
-        y.target = x.target
+        press.lift(expand, 1f, 0f)
+        x.lift(expand, 58f / ToggleSpec.THUMB_W, 1f)
+        y.lift(expand, 38.333333f / ToggleSpec.THUMB_H, 1f)
         position.step(dt)
         speed.target = position.velocity
         speed.step(dt); press.step(dt); x.step(dt); y.step(dt)

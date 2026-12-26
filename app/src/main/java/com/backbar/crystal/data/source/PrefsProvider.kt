@@ -10,15 +10,43 @@ import android.os.Process
 import android.os.UserHandle
 import android.os.ParcelFileDescriptor
 import java.io.FileNotFoundException
+import com.backbar.crystal.BuildConfig
 
 class PrefsProvider : ContentProvider() {
     @Volatile private var clockFrame: Bundle? = null
     @Volatile private var coverReceiver: android.os.IBinder? = null
     @Volatile private var coverWallpaper: Bundle? = null
 
+    @Volatile private var homeFrame: android.os.IBinder? = null
+
+    private fun centerAllowed(expected: String): Boolean {
+        val ctx = context ?: return false
+        val uid = Binder.getCallingUid()
+        if (UserHandle.getUserHandleForUid(uid) != Process.myUserHandle() ||
+            callingPackage != expected || ctx.packageManager.getPackagesForUid(uid)?.contains(expected) != true)
+            return false
+        val prefs = PrefsStorage.of(ctx)
+        return PrefsStorage.isUnlocked(ctx) && prefs.getBoolean(PrefKeys.ENABLED,false) &&
+            prefs.getBoolean(PrefKeys.GLASS_CENTER,false)
+    }
+
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (method == "register_home_frame") {
+            if (centerAllowed("com.sec.android.app.launcher")) homeFrame = extras?.getBinder("home")
+            return null
+        }
+        if (method == "center_style") {
+            if (!centerAllowed("com.android.systemui")) return null
+            return com.backbar.crystal.center.Store.get(context ?: return null).apply {
+                putBinder("home",homeFrame?.takeIf { it.isBinderAlive })
+            }
+        }
+        // The remaining calls are exclusively for the Home slide. Keep
+        // regular preferences available to System UI and the other hosts.
+        if (!BuildConfig.HOME_SLIDE_AVAILABLE && method != PrefsContract.METHOD_READ) return null
+        if (method == PrefsContract.METHOD_COVER_STACK) return null
         if(method=="cover_clock_pack_info") {
             val ctx=context ?: return null
             enforceClockPackCaller(ctx)
@@ -77,6 +105,8 @@ class PrefsProvider : ContentProvider() {
                 return Bundle().apply { putBoolean("ok",true) }
             }
             val frame = coverWallpaper ?: return null
+            // Compare on the provider side before marshalling a large image.
+            if (arg?.toLongOrNull() == frame.getLong("stamp")) return null
             return Bundle(frame)
         }
         if (method == "publish_native_clock" || method == "read_native_clock") {
@@ -87,7 +117,8 @@ class PrefsProvider : ContentProvider() {
                 callingPackage != expected ||
                 ctx.packageManager.getPackagesForUid(uid)?.contains(expected) != true)
                 throw SecurityException("Clock bridge caller not permitted")
-            if (!PrefsStorage.of(ctx).getBoolean(PrefKeys.HOME_COVER_GLASS,false)) {
+            val prefs = PrefsStorage.of(ctx)
+            if (!prefs.getBoolean(PrefKeys.ENABLED, false) || !prefs.getBoolean(PrefKeys.HOME_COVER_GLASS,false)) {
                 clockFrame = null
                 return null
             }
@@ -107,7 +138,10 @@ class PrefsProvider : ContentProvider() {
                 }
                 return Bundle().apply { putBoolean("ok",true) }
             }
-            return clockFrame?.takeIf { it.getLong("minute",-1L) == System.currentTimeMillis()/60000L }?.let { Bundle(it) }
+            val frame = clockFrame ?: return null
+            if (frame.getLong("minute", -1L) != System.currentTimeMillis() / 60000L ||
+                arg?.toLongOrNull() == frame.getLong("revision")) return null
+            return Bundle(frame)
         }
         if (method != PrefsContract.METHOD_READ) return null
         enforceCaller()
@@ -119,6 +153,8 @@ class PrefsProvider : ContentProvider() {
     private fun enforceCaller() {
         val uid = Binder.getCallingUid()
         if (uid == Process.myUid()) return
+        if (UserHandle.getUserHandleForUid(uid) != Process.myUserHandle())
+            throw SecurityException("Settings are scoped to the current user")
         val packages = callingPackage?.let { listOf(it) }
             ?: context?.packageManager?.getPackagesForUid(uid)?.toList().orEmpty()
         if (packages.none { it in PrefsContract.SCOPE }) throw SecurityException("Caller $uid is not in the module scope")
@@ -135,6 +171,7 @@ class PrefsProvider : ContentProvider() {
     // The optional image is intentionally not available to the general
     // preferences allowlist. Only same-user SystemUI and this app may read it.
     private fun enforceClockPackCaller(ctx:android.content.Context) {
+            if (!BuildConfig.HOME_SLIDE_AVAILABLE) throw FileNotFoundException("Home slide disabled")
             val uid=Binder.getCallingUid()
             if(uid!=Process.myUid()) {
                 val expected="com.sec.android.app.launcher"
@@ -147,6 +184,22 @@ class PrefsProvider : ContentProvider() {
             }
     }
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        if (uri == PrefsContract.BASE_URI.buildUpon().appendPath("center_font").build() && mode == "r") {
+            if (!centerAllowed("com.android.systemui")) throw FileNotFoundException()
+            return ParcelFileDescriptor.open(com.backbar.crystal.center.Store.fontFile(context ?: throw FileNotFoundException()),ParcelFileDescriptor.MODE_READ_ONLY)
+        }
+        if (uri == PrefsContract.SETTINGS_PHOTO_URI && mode == "r") {
+            val ctx = context ?: throw FileNotFoundException()
+            val uid = Binder.getCallingUid()
+            val host = "com.android.settings"
+            if (UserHandle.getUserHandleForUid(uid) != Process.myUserHandle() ||
+                callingPackage != host || ctx.packageManager.getPackagesForUid(uid)?.contains(host) != true)
+                throw SecurityException("Settings only")
+            val prefs = PrefsStorage.of(ctx)
+            if (!PrefsStorage.isUnlocked(ctx) || !prefs.getBoolean(PrefKeys.ENABLED, false) ||
+                !prefs.getBoolean(PrefKeys.SETTINGS_PHOTO, false)) throw FileNotFoundException()
+            return ParcelFileDescriptor.open(SettingsPhoto.file(ctx), ParcelFileDescriptor.MODE_READ_ONLY)
+        }
         if(uri==PrefsContract.COVER_CLOCK_PACK_URI && mode=="r") {
             val ctx=context ?: throw FileNotFoundException("No context")
             enforceClockPackCaller(ctx)
@@ -156,13 +209,21 @@ class PrefsProvider : ContentProvider() {
             throw FileNotFoundException("Unsupported path or mode")
         val ctx=context ?: throw FileNotFoundException("No context")
         val uid=Binder.getCallingUid()
-        // The PIN effect is postponed; no external wallpaper reads in this beta.
-        if(uid!=Process.myUid()) throw SecurityException("PIN wallpaper is disabled in this beta")
+        val systemUi = "com.android.systemui"
+        if (UserHandle.getUserHandleForUid(uid) != Process.myUserHandle() ||
+            callingPackage != systemUi || ctx.packageManager.getPackagesForUid(uid)?.contains(systemUi) != true)
+            throw SecurityException("System UI only")
+        val prefs = PrefsStorage.of(ctx)
+        if (!PrefsStorage.isUnlocked(ctx) || !prefs.getBoolean(PrefKeys.ENABLED,false) ||
+            !(prefs.getBoolean(PrefKeys.PIN_KEY_MOTION,false) || prefs.getBoolean(PrefKeys.IOS_NAV_BAR,false) ||
+                prefs.getBoolean(PrefKeys.CRYSTAL_LOCKSCREEN_CARDS,false) || prefs.getBoolean(PrefKeys.GLASS_CENTER,false)))
+            throw FileNotFoundException()
         return ParcelFileDescriptor.open(PinWallpaperAsset.file(ctx),ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
     override fun getType(uri: Uri): String? = when(uri) {
         PrefsContract.COVER_CLOCK_PACK_URI -> "application/octet-stream"
+        PrefsContract.SETTINGS_PHOTO_URI -> "image/jpeg"
         PrefsContract.PIN_WALLPAPER_URI -> "image/jpeg"
         else -> null
     }
@@ -173,4 +234,3 @@ class PrefsProvider : ContentProvider() {
 
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
 }
-

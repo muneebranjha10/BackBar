@@ -2,7 +2,6 @@ package com.backbar.crystal.xposed.glass
 
 import android.graphics.Bitmap
 import android.graphics.Matrix
-import android.util.Half
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.ShortBuffer
@@ -37,6 +36,7 @@ class WaterSurface {
     private var pendingTicks = 0f
 
     fun reset(widthPx: Int, heightPx: Int) {
+        if (widthPx <= 0 || heightPx <= 0) return
         val long = max(widthPx, heightPx).toFloat()
         val short = minOf(widthPx, heightPx).toFloat()
         val longCells = LONG_CELLS
@@ -71,6 +71,7 @@ class WaterSurface {
     }
 
     fun impulse(xPx: Float, yPx: Float) {
+        if (!xPx.isFinite() || !yPx.isFinite() || bitmap == null) return
         val cx = xPx / cellPx + PADDING
         val cy = yPx / cellPx + PADDING
         val reach = IMPULSE_RADIUS * TROUGH_END
@@ -89,6 +90,7 @@ class WaterSurface {
     }
 
     fun advance(seconds: Float, rate: Float) {
+        if (!seconds.isFinite() || !rate.isFinite() || seconds <= 0f || rate <= 0f || bitmap == null) return
         val dt = if (seconds > MAX_GAP_S) FALLBACK_STEP_S else seconds
         pendingTicks += dt * TICKS_PER_SECOND * rate
         var ticks = pendingTicks.toInt().coerceAtMost(MAX_TICKS_PER_FRAME)
@@ -110,9 +112,9 @@ class WaterSurface {
                 val right = if (x < fineCols - 1) x + 1 else x
                 val gx = (fine[y * fineCols + right] - fine[y * fineCols + left]) / ((right - left).coerceAtLeast(1))
                 val gy = (fine[down * fineCols + x] - fine[up * fineCols + x]) / ((down - up).coerceAtLeast(1))
-                buffer.put(Half.toHalf(gx))
-                buffer.put(Half.toHalf(gy))
-                buffer.put(Half.toHalf(fine[y * fineCols + x]))
+                buffer.put(halfBits(gx))
+                buffer.put(halfBits(gy))
+                buffer.put(halfBits(fine[y * fineCols + x]))
                 buffer.put(ONE_HALF)
             }
         }
@@ -232,7 +234,9 @@ class WaterSurface {
     }
 }
 
-private val ONE_HALF: Short = Half.toHalf(1f)
+// ShortBuffer stores the raw IEEE 754 binary16 bits of each RGBA_F16 channel.
+private fun halfBits(value: Float): Short = java.lang.Float.floatToFloat16(value)
+private val ONE_HALF = halfBits(1f)
 private const val LONG_CELLS = 95
 private const val PADDING = 8
 private const val WAVE_GAIN = 0.5f

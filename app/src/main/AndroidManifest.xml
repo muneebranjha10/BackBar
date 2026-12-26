@@ -7,8 +7,14 @@
         android:protectionLevel="signature" />
 
     <uses-permission android:name="com.backbar.crystal.permission.PREFS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <queries>
+        <package android:name="com.samsung.android.wallpaper.live" />
+        <package android:name="com.miui.miwallpaper.geometry" />
+        <package android:name="com.samsung.android.dialer" />
+        <package android:name="com.sec.android.app.clockpackage" />
+        <package android:name="com.samsung.android.bixby.agent" />
         <package android:name="com.android.systemui" />
         <package android:name="com.sec.android.app.launcher" />
         <package android:name="com.android.settings" />
@@ -32,6 +38,7 @@
         android:theme="@style/Theme.GlassLayer">
         <activity
             android:name=".ui.main.MainActivity"
+            android:configChanges="orientation|screenSize"
             android:exported="true"
             android:screenOrientation="portrait"
             android:theme="@style/Theme.GlassLayer"
@@ -44,6 +51,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.display.SettingsPhotoActivity"
+            android:exported="true"
+            android:label="Settings background"
+            android:theme="@style/Theme.GlassLayer" />
+
         <!-- Opens an ordinary user-controlled settings page. No extras can change preferences. -->
         <activity
             android:name=".ui.display.GlassAppearanceActivity"
@@ -51,6 +64,8 @@
             android:label="Liquid Glass"
             android:theme="@style/Theme.GlassLayer" />
 
+        <activity android:name=".center.CenterSettings" android:exported="true" android:permission="android.permission.STATUS_BAR_SERVICE"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
         <service
             android:name=".ui.tile.GlassTileService"
             android:exported="true"
@@ -80,6 +95,7 @@
                 <action android:name="com.backbar.crystal.action.HOOK_REPORT" />
             </intent-filter>
         </receiver>
+        <receiver android:name=".ui.settings.PreviewReceiver" android:exported="false" />
     </application>
 
 </manifest>

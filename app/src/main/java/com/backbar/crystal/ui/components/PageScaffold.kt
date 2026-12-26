@@ -31,7 +31,7 @@ fun PageScaffold(
     BackdropScreen(
         content = {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                Row(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color.Black)
+                Row(Modifier.fillMaxWidth()
                     .padding(horizontal = 18.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {

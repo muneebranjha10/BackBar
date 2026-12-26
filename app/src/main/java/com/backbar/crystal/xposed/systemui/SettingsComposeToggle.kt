@@ -31,12 +31,10 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.backbar.crystal.ui.components.liquid.LiquidToggle
-import com.backbar.crystal.ui.components.liquid.LocalToggleSingleTap
-import com.backbar.crystal.ui.theme.LocalGlassTint
 import com.backbar.crystal.ui.components.liquid.ToggleSpec
 import com.backbar.crystal.ui.theme.DarkPalette
 import com.backbar.crystal.ui.theme.LocalPalette
-import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -106,7 +104,6 @@ internal object SettingsComposeToggle {
         val selected = mutableStateOf((host as Checkable).isChecked)
         val enabled = mutableStateOf(host.isEnabled)
         val green = mutableStateOf(NativeCrystalSwitch.greenSwitches())
-        val singleTap = mutableStateOf(NativeCrystalSwitch.singleTapEnabled())
         val glassTint = mutableStateOf(NativeCrystalSwitch.glassTintAmount())
         val reset = mutableStateOf(0)
         val backdropColor = mutableStateOf(AndroidColor.BLACK)
@@ -134,8 +131,16 @@ internal object SettingsComposeToggle {
         val w = (ToggleSpec.TRACK_W*density).roundToInt()
         val h = (ToggleSpec.TRACK_H*density).roundToInt()
         // Layout reservation is managed independently, including the native fallback.
-        if (host.width < w) return false
-        if (host.height < h) return false
+        if (host.width < w || host.height < h) {
+            // A recycled or compact row must stop drawing the previous overlay immediately.
+            entries[host]?.let { previous ->
+                previous.frame.visibility = View.INVISIBLE
+                previous.ready = false
+                previous.gesture = false
+                host.post { if (entries[host] === previous) remove(host) }
+            }
+            return false
+        }
         // Preserve exact dp size; align within the original accessible hit area.
         val x = (left+width/2f-w/2f).coerceIn(0f,(host.width-w).toFloat())
         val y = (top+height/2f-h/2f).coerceIn(0f,(host.height-h).toFloat())
@@ -155,7 +160,8 @@ internal object SettingsComposeToggle {
     }
 
     private fun attach(host: View, parent: ViewGroup, x: Float, y: Float, w: Int, h: Int) {
-        if (entries.containsKey(host) || host.parent !== parent || !host.isAttachedToWindow) return
+        if (entries.containsKey(host) || host.parent !== parent || !host.isAttachedToWindow ||
+            host.width < w || host.height < h) return
         try {
             val shared = session ?: Session().also { session = it }
             val owner = Owner()
@@ -178,12 +184,17 @@ internal object SettingsComposeToggle {
             e.frame.addView(e.compose, FrameLayout.LayoutParams(-1,-1))
             sync(e)
             e.compose.setContent {
-                // LiquidBar always uses its dark palette. The component itself is
-                // unchanged. The actual Settings card color is the lens backdrop.
-                CompositionLocalProvider(LocalPalette provides DarkPalette.copy(
-                    toggleOn = Color(if (e.green.value) ToggleSpec.GREEN_ON else ToggleSpec.BLUE_ON)),
-                    LocalToggleSingleTap provides e.singleTap.value, LocalGlassTint provides e.glassTint.value) {
-                    val backdrop = rememberCanvasBackdrop { drawRect(Color(e.backdropColor.value)) }
+                val dark = AndroidColor.luminance(e.backdropColor.value) < .35f
+                val palette = if (dark) DarkPalette else com.backbar.crystal.ui.theme.LightPalette
+                val backdrop = rememberCanvasBackdrop(Color(e.backdropColor.value))
+                CompositionLocalProvider(
+                    LocalPalette provides palette.copy(toggleOn = Color(ToggleSpec.trackOn(dark, e.green.value))),
+                    io.github.neoruaa.glasmio.core.LocalGlassColors provides io.github.neoruaa.glasmio.core.defaultGlassColors(dark),
+                    io.github.neoruaa.glasmio.core.LocalGlassAppearance provides
+                        io.github.neoruaa.glasmio.core.GlassAppearance(glassDiffusion = e.glassTint.value),
+                    io.github.neoruaa.glasmio.glass.LocalGlassBackdrop provides backdrop,
+                    com.backbar.crystal.ui.components.LocalControlsEnabled provides e.enabled.value
+                ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         key(e.reset.value) {
                             LiquidToggle(e.selected.value, { desired ->
@@ -221,9 +232,8 @@ internal object SettingsComposeToggle {
         e.selected.value = (e.host as Checkable).isChecked
         e.enabled.value = e.host.isEnabled
         e.green.value = NativeCrystalSwitch.greenSwitches()
-        e.singleTap.value = NativeCrystalSwitch.singleTapEnabled()
         e.glassTint.value = NativeCrystalSwitch.glassTintAmount()
-        e.compose.alpha = if (e.host.isEnabled) 1f else .38f
+        e.compose.alpha = 1f
         val color = runCatching { SurfaceBehind.color(e.host) }.getOrDefault(AndroidColor.TRANSPARENT)
         e.backdropColor.value = if (AndroidColor.alpha(color)>0)
             color or 0xff000000.toInt() else
@@ -234,8 +244,8 @@ internal object SettingsComposeToggle {
     private fun place(e: Entry, x: Float, y: Float, w: Int, h: Int) {
         val margin = (12f*e.host.resources.displayMetrics.density).roundToInt()
         e.trackLeft = x; e.trackTop = y; e.trackWidth = w; e.trackHeight = h; e.margin = margin
-        val left = e.host.left+x.roundToInt()-margin
-        val top = e.host.top+y.roundToInt()-margin
+        val left = e.host.left - e.parent.scrollX + e.host.translationX.roundToInt() + x.roundToInt()-margin
+        val top = e.host.top - e.parent.scrollY + e.host.translationY.roundToInt() + y.roundToInt()-margin
         val width = w+2*margin; val height = h+2*margin
         if (e.frame.measuredWidth != width || e.frame.measuredHeight != height || e.frame.isLayoutRequested) {
             e.frame.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),

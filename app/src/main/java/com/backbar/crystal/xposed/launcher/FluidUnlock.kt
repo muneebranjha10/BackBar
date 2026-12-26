@@ -16,6 +16,7 @@ import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.intercept
 import com.backbar.crystal.xposed.prefs.ModulePrefs
+import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
@@ -34,22 +35,32 @@ internal object FluidUnlock {
     private val hooked = ConcurrentHashMap.newKeySet<Method>()
     private val items = ArrayList<Item>()
     private var animator: ValueAnimator? = null
+    private var workspace: UnlockWorkspace? = null
+    private val timeout = Runnable { if (workspace != null) finish() }
     private var lastStart = 0L
-    private var runningRoot: View? = null
+    private var runningRoot: WeakReference<View>? = null
     private val matrix = Matrix()
     private var coverReveal = false
     private var coverTime = 0L
     private fun coverEnabled() = ModulePrefs.boolean(PrefKeys.ENABLED,false) &&
         ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS,false)
-    private fun sessionEnabled() = if (coverReveal) coverEnabled() else enabled()
-    private data class Item(val view: View, val anchorX: Float, val anchorY: Float,
-        val delay: Long, val alpha: Float, val dock: Boolean)
+    private var centerReveal = false
+    private fun centerEnabled() = ModulePrefs.boolean(PrefKeys.ENABLED,false) &&
+        ModulePrefs.boolean(PrefKeys.GLASS_CENTER,false)
+    private fun sessionEnabled() = when {
+        centerReveal -> centerEnabled()
+        coverReveal -> coverEnabled()
+        else -> enabled()
+    }
+    private data class Item(val view: WeakReference<View>, val anchorX: Float, val anchorY: Float,
+        val delay: Long, val dock: Boolean)
     private fun enabled() = ModulePrefs.boolean(PrefKeys.ENABLED, false) &&
         ModulePrefs.boolean(PrefKeys.FLUID_UNLOCK, false)
 
     fun install() {
+        ModulePrefs.addListener { main.post { if (!sessionEnabled()) finish() } }
         val stub = HookEnv.findClass(STUB) ?: run {
-            HookEnv.log("$TAG: launcher unlock binder stub not found; native animation retained")
+            HookEnv.log("$TAG: no controller stub, waiting for unlocked Home")
             return
         }
         var count = 0
@@ -61,7 +72,6 @@ internal object FluidUnlock {
                 result
             } != null) count++
         }
-        ModulePrefs.addListener { main.post { if (!sessionEnabled()) finish() } }
         HookEnv.log("$TAG: installed $count native unlock-controller constructor hooks")
     }
 
@@ -101,19 +111,47 @@ internal object FluidUnlock {
         }
     }
 
-    private fun schedule(root: View, delay: Long) {
+    /** Some One UI versions have no matching controller method. This event
+     * comes from the already-unlocked, focused launcher. Never play twice. */
+    fun onHomeUnlocked(root: View) {
+        if (!enabled() || !root.hasWindowFocus() || !root.isShown ||
+            animator != null || SystemClock.uptimeMillis() - lastStart < 1500L) return
+        Guard.run("$TAG.home", Unit) { schedule(root, 0L) }
+    }
+
+    // A user dismissal is a distinct event every time, independent of the
+    // native unlock callback debounce and the biometric animation preference.
+    fun onCenterDismissed(root: View) {
+        if (!centerEnabled() || !root.hasWindowFocus() || !root.isShown) return
+        Guard.run("$TAG.center", Unit) { schedule(root,0L,fromCenter = true) }
+    }
+
+    private fun schedule(root: View, delay: Long, fromCenter: Boolean = false) {
         val now = SystemClock.uptimeMillis()
-        if (coverReveal || (now-lastStart < 300L && runningRoot === root)) return
-        if (!enabled() || !prepare(root,false)) return
+        if (coverReveal || (!fromCenter && runningRoot?.get() === root && (animator != null || now-lastStart < 300L))) return
+        val allowed = if (fromCenter) centerEnabled() else enabled()
+        if (!allowed || !ValueAnimator.areAnimatorsEnabled() || !root.isAttachedToWindow ||
+            root.display?.displayId != 0) return
+        finish()
+        val grid = UnlockWorkspace(root, HookEnv.findClass(CELL))
+        if (!runCatching { grid.prepare() }.getOrDefault(false)) {
+            grid.restore()
+            HookEnv.log("$TAG: no visible home tiles, keeping stock animation")
+            return
+        }
+        centerReveal = fromCenter
+        workspace = grid
+        runningRoot = WeakReference(root)
+        root.addOnAttachStateChangeListener(detachListener)
         lastStart = now
-        animateFrom(0L,delay)
+        animateFrom(0L, delay, grid)
     }
 
     /** This entry is only for a real, unlocked launcher-owned cover.
      * It does not require a biometric event or the separate native-unlock toggle.
      */
     fun beginCoverReveal(root: View): Boolean {
-        if (coverReveal && runningRoot === root) return true
+        if (coverReveal && runningRoot?.get() === root) return true
         if (!coverEnabled() || !prepare(root,true)) return false
         coverTime = 0L
         // No frame-zero flash: the first pose is set by the gesture
@@ -139,13 +177,13 @@ internal object FluidUnlock {
     fun updateCoverPose(wallpaperAlpha:Float) {
         if(!coverReveal)return
         for(item in items) {
-            if(item.dock) matrix.setTranslate(0f,item.view.height*CoverSheetMotion.dockOffset(wallpaperAlpha))
+            val view = item.view.get() ?: continue
+            if(item.dock) matrix.setTranslate(0f,view.height*CoverSheetMotion.dockOffset(wallpaperAlpha))
             else {
                 val scale=CoverSheetMotion.iconScale(wallpaperAlpha)
                 matrix.setScale(scale,scale,item.anchorX,item.anchorY)
             }
-            item.view.transitionAlpha=item.alpha
-            item.view.setAnimationMatrix(matrix)
+            view.setAnimationMatrix(matrix)
         }
     }
 
@@ -172,14 +210,11 @@ internal object FluidUnlock {
     private fun prepare(root: View, forCover: Boolean): Boolean {
         if (!root.isAttachedToWindow || root.display?.displayId != 0) return false
         finish()
-        runningRoot = root
+        runningRoot = WeakReference(root)
         coverReveal = forCover
         val cell = HookEnv.findClass(CELL)
-        if (cell == null) {
-            HookEnv.log("$TAG: CellLayout not found; native animation retained")
-            finish()
-            return false
-        }
+        // Dock, page indicators and visible CellLayout subclasses can still
+        // be animated on builds which moved the original CellLayout class.
         val targets = ArrayList<View>()
         val dock = LinkedHashSet<View>()
         findDock(root, root, dock)
@@ -207,17 +242,18 @@ internal object FluidUnlock {
             val column = abs(xy[0] + v.width / 2f - centerX) /
                 (root.width / 2f).coerceAtLeast(1f)
             // Preserve ordinary view alpha, scale, translations and pivots.
-            items += Item(v, centerX - xy[0], centerY - xy[1],
-                if (v in dock) 0L else FluidUnlockMotion.delay(row, column), v.transitionAlpha, v in dock)
+            items += Item(WeakReference(v), centerX - xy[0], centerY - xy[1],
+                if (v in dock) 0L else FluidUnlockMotion.delay(row, column), v in dock)
         }
         root.addOnAttachStateChangeListener(detachListener)
         return true
     }
 
-    private fun animateFrom(from: Long, delay: Long) {
-        val root = runningRoot ?: return
-        val duration = FluidUnlockMotion.FLY_MS + FluidUnlockMotion.SETTLE_MS +
-            (items.maxOfOrNull { it.delay } ?: 0L)
+    private fun animateFrom(from: Long, delay: Long, grid: UnlockWorkspace? = null) {
+        val root = runningRoot?.get() ?: return finish()
+        val duration = if (grid == null) coverDuration() else UnlockFlight.duration(
+            ModulePrefs.float(PrefKeys.FLUID_UNLOCK_DURATION, PrefKeys.DEFAULT_FLUID_UNLOCK_DURATION)
+        )
         val start = from.coerceIn(0L,duration)
         val a = ValueAnimator.ofFloat(start.toFloat(),duration.toFloat()).apply {
             this.duration = (duration-start).coerceAtLeast(1L)
@@ -226,14 +262,29 @@ internal object FluidUnlock {
         }
         animator = a
         try {
-            frame(start)
+            if (grid == null) frame(start)
+            else main.postDelayed(timeout, delay + duration + 350L)
+            a.addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationStart(animation: Animator) {
+                    if (animator !== a || grid == null) return
+                    if (!root.isShown || !root.hasWindowFocus() || !sessionEnabled() ||
+                        runCatching { grid.start(duration) }.isFailure) finish()
+                }
+                override fun onAnimationCancel(animation: Animator) {
+                    if (animator === a) finish()
+                }
+            })
             a.addUpdateListener {
                 if (animator !== a) return@addUpdateListener
-                if (!sessionEnabled() || !root.isAttachedToWindow || (coverReveal && !root.hasWindowFocus())) {
+                if (!sessionEnabled() || !root.isAttachedToWindow || !root.hasWindowFocus() || !root.isShown) {
                     finish()
                     return@addUpdateListener
                 }
-                Guard.run("$TAG.frame",Unit) { frame((it.animatedValue as Float).toLong()) }
+                val ok = Guard.run("$TAG.frame", false) {
+                    if (grid == null) frame((it.animatedValue as Float).toLong())
+                    true
+                }
+                if (!ok) finish()
             }
             a.addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
@@ -241,7 +292,7 @@ internal object FluidUnlock {
                 }
             })
             a.start()
-            HookEnv.log("$TAG: ${if (coverReveal) "clock cover" else "native unlock"} fly-in started, icons=${items.size}, dock=${items.count { it.dock }}")
+            HookEnv.log("$TAG: ${if (centerReveal) "center dismissal" else if (coverReveal) "clock cover" else "native unlock"} fly-in, ${duration}ms")
         } catch (t: Throwable) {
             finish()
             HookEnv.log("$TAG: animation failed; restored stock views",t)
@@ -250,7 +301,7 @@ internal object FluidUnlock {
 
     private val detachListener = object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(v: View) = Unit
-        override fun onViewDetachedFromWindow(v: View) { if (runningRoot === v) finish() }
+        override fun onViewDetachedFromWindow(v: View) { if (runningRoot?.get() === v) finish() }
     }
 
     private fun viewName(v: View): String =
@@ -276,7 +327,7 @@ internal object FluidUnlock {
         if (v is ViewGroup) for (i in 0 until v.childCount) findDock(v.getChildAt(i),root,output)
     }
 
-    private fun collect(v: View, cell: Class<*>, output: MutableList<View>, dock: Set<View>) {
+    private fun collect(v: View, cell: Class<*>?, output: MutableList<View>, dock: Set<View>) {
         if (v.visibility != View.VISIBLE || v.width <= 0 || v.height <= 0 ||
             output.size >= 96 || v in dock) return
         val name = v.javaClass.name
@@ -285,7 +336,9 @@ internal object FluidUnlock {
             output.add(v)
             return
         }
-        if (v is ViewGroup && cell.isInstance(v)) {
+        if (v is ViewGroup && (cell?.isInstance(v) == true ||
+                (v.javaClass.simpleName.endsWith("CellLayout") &&
+                    (name.startsWith("com.honeyspace.") || name.startsWith("com.sec.android.app.launcher."))))) {
             for (i in 0 until v.childCount) {
                 val child = v.getChildAt(i)
                 if (child.visibility == View.VISIBLE && child.width > 0 && child.height > 0 &&
@@ -298,36 +351,40 @@ internal object FluidUnlock {
 
     private fun frame(time: Long) {
         for (item in items) {
+            val view = item.view.get() ?: continue
             val p = FluidUnlockMotion.progress(time - item.delay)
             if (item.dock) {
                 val d = FluidUnlockMotion.dockProgress(time - item.delay)
-                matrix.setTranslate(0f, item.view.height * (if(coverReveal) .65f else 3f) * (1f-d))
-                item.view.transitionAlpha = item.alpha * (d*2.5f).coerceIn(0f,1f)
+                matrix.setTranslate(0f, view.height * (if(coverReveal) .65f else 3f) * (1f-d))
             } else {
-                val scale = if(coverReveal) (1f+.22f*(1f-p)).coerceIn(.98f,1.22f) else FluidUnlockMotion.scale(p)
+                val scale = if(coverReveal) (1f+.48f*(1f-p)).coerceIn(.96f,1.48f) else FluidUnlockMotion.scale(p)
                 matrix.setScale(scale, scale, item.anchorX, item.anchorY)
-                item.view.transitionAlpha = item.alpha * FluidUnlockMotion.alpha(p)
             }
-            item.view.setAnimationMatrix(matrix)
+            view.setAnimationMatrix(matrix)
         }
     }
 
     private fun finish() {
+        main.removeCallbacks(timeout)
+        val grid = workspace
+        workspace = null
         val a = animator
         animator = null
         a?.removeAllUpdateListeners()
         a?.removeAllListeners()
-        a?.cancel()
-        runningRoot?.removeOnAttachStateChangeListener(detachListener)
+        runCatching { a?.cancel() }
+        runningRoot?.get()?.removeOnAttachStateChangeListener(detachListener)
         runningRoot = null
+        grid?.restore()
         for (item in items) {
+            val view = item.view.get() ?: continue
             runCatching {
-                item.view.setAnimationMatrix(null)
-                item.view.transitionAlpha = item.alpha
+                view.setAnimationMatrix(null)
             }
         }
         items.clear()
         coverReveal = false
+        centerReveal = false
         coverTime = 0L
     }
 }

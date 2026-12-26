@@ -8,6 +8,9 @@ import com.backbar.crystal.domain.model.StyleParam
 @StringRes
 internal fun levelLabel(level: GlassLevel): Int = when (level) {
     GlassLevel.GLOBAL_GLASS_TINT -> R.string.global_glass_tint
+    GlassLevel.PIN_DESIGN -> R.string.liquid_pin_design
+    GlassLevel.NOTIFICATION_STYLE -> R.string.liquid_banner_style
+    GlassLevel.BACK_BAR_STYLE -> R.string.back_bar_style
     GlassLevel.NAV_BAR_STYLE -> R.string.nav_bar_style
     GlassLevel.COVER_CLOCK_STYLE -> R.string.cover_clock_style
     GlassLevel.COVER_CLOCK_SIZE -> R.string.cover_clock_size
@@ -61,6 +64,7 @@ internal fun levelLabel(level: GlassLevel): Int = when (level) {
     GlassLevel.KEYBOARD_TINT -> R.string.level_keyboard_tint
     GlassLevel.KEYBOARD_KEY_TINT -> R.string.level_keyboard_key_tint
     GlassLevel.KEYBOARD_ACCENT_TINT -> R.string.level_keyboard_accent_tint
+    GlassLevel.FLUID_UNLOCK_DURATION -> R.string.level_unlock_speed
     GlassLevel.UNLOCK_RIPPLE_DURATION -> R.string.level_ripple_duration
     GlassLevel.UNLOCK_RIPPLE_STRENGTH -> R.string.level_ripple_strength
     GlassLevel.UNLOCK_RIPPLE_SPEED -> R.string.level_ripple_speed

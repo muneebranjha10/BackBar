@@ -1,3 +1,5 @@
+// Glasmio 0.1.7 NativeGlassRefraction.kt, Copyright 2026 NEORUAA, Apache-2.0.
+// Adapted for Canvas input, premultiplied color and LiquidBar surface geometry.
 package com.backbar.crystal.xposed.glass
 
 import android.graphics.Color
@@ -28,7 +30,6 @@ object LiquidGlassShader {
         uniform float reflection;
         uniform float shadow;
         uniform float saturation;
-        uniform float crystal;
         uniform float4 dim;
         uniform float masterTint;
         uniform float join;
@@ -36,6 +37,7 @@ object LiquidGlassShader {
         uniform float2 joinSize;
         uniform float4 joinRadii;
         uniform float2 lightDir;
+        uniform float frostPx;
 
         float corner(float2 a, float r) {
             float2 q = r - a;
@@ -59,6 +61,11 @@ object LiquidGlassShader {
             return d;
         }
 
+
+float nativeGlassDisplacement(float signedDistance, float inverseHeight, float signedAmount) {
+    float u = clamp(-signedDistance * inverseHeight, 0.0, 1.0);
+    return signedAmount * (1.0 - clamp(sqrt(u * (2.0 - u)), 0.0, 1.0));
+}
         half4 main(float2 coord) {
             float2 e = float2(1.0, 0.0);
             float d = shape(coord);
@@ -68,24 +75,31 @@ object LiquidGlassShader {
             );
             normal = normal / max(length(normal), 0.0001);
 
-            float band = clamp(1.0 + d / max(edge, 1.0), 0.0, 1.0);
-            float bend = band * band * band;
-            if (crystal > 0.5) bend = band * band;
+            float bend = nativeGlassDisplacement(d, 1.0 / max(edge, 1.0), 1.0);
             float2 offset = -normal * refraction * bend;
             float rimBand = smoothstep(-rimWidth, 0.0, d);
-            float light = clamp(dot(normal, lightDir), 0.0, 1.0);
+            float incidence = dot(normal, lightDir);
+            float light = smoothstep(.08, .98, incidence) + .42 * smoothstep(.55, 1.0, -incidence);
             float shade = clamp(dot(normal, normalize(float2(0.5, 0.85))), 0.0, 1.0);
 
             if (overlay > 0.5) {
-                half highlight = half(clamp(rim * rimBand * (0.18 + 0.5 * light) + reflection * bend * 0.12 * light, 0.0, 1.0));
+                half highlight = half(clamp(rim * rimBand * (0.10 + 0.52 * light) + reflection * bend * 0.12 * light, 0.0, 1.0));
                 half darken = half(clamp(shadow * bend * 0.06 * shade, 0.0, 1.0));
                 half4 base = half4(highlight, highlight, highlight, clamp(highlight + darken, 0.0, 1.0));
                 half amount = half(masterTint);
                 return half4(mix(base.rgb, half3(dim.rgb), amount), mix(base.a, half(1.0), amount));
             }
 
-            half4 color = image.eval(coord + offset);
-            if (crystal < 0.5 || bend > 0.001) {
+            float2 uv = coord + offset;
+            half4 color = image.eval(uv);
+            if (frostPx > 0.0) {
+                // Keep wallpaper detail on the bevel and soften the text area.
+                float2 a = float2(.48, .21) * frostPx * (1.0 - bend);
+                float2 b = float2(-a.y, a.x);
+                color = color * .28 + .18 * (image.eval(uv+a) + image.eval(uv-a)
+                    + image.eval(uv+b) + image.eval(uv-b));
+            }
+            if (bend > 0.001 && dispersion > 0.0) {
                 color.r = image.eval(coord + offset * (1.0 + dispersion)).r;
                 color.b = image.eval(coord + offset * (1.0 - dispersion)).b;
             }
@@ -93,7 +107,7 @@ object LiquidGlassShader {
             color.rgb = clamp(mix(half3(luma), color.rgb, half(saturation)), 0.0, 1.0);
             color.rgb = mix(color.rgb, half3(dim.rgb), half(dim.a));
 
-            half lit = half(clamp(rim * rimBand * (0.18 + 0.5 * light) + reflection * bend * 0.12 * light, 0.0, 1.0));
+            half lit = half(clamp(rim * rimBand * (0.10 + 0.52 * light) + reflection * bend * 0.12 * light, 0.0, 1.0));
             half dark = half(clamp(shadow * bend * 0.06 * shade, 0.0, 1.0));
             color.rgb += half3(lit);
             color.rgb -= half3(dark * color.a);
@@ -138,6 +152,7 @@ object LiquidGlassShader {
         lightX: Float = GlassLight.defaultX,
         lightY: Float = GlassLight.defaultY
     ) {
+        shader.setFloatUniform("frostPx", 0f)
         shader.setFloatUniform("lightDir", lightX, lightY)
         shader.setFloatUniform("masterTint", GlobalGlassTint.opacity(0f, GlobalGlassTint.fraction(
             ModulePrefs.float(PrefKeys.GLOBAL_GLASS_TINT, 0f))))
@@ -160,7 +175,6 @@ object LiquidGlassShader {
         shader.setFloatUniform("reflection", style.reflection)
         shader.setFloatUniform("shadow", style.shadow * (if (style.crystal) 0.35f else 1f))
         shader.setFloatUniform("saturation", if (style.crystal) 1f else SATURATION)
-        shader.setFloatUniform("crystal", if (style.crystal) 1f else 0f)
         shader.setFloatUniform("join", 0f)
         shader.setFloatUniform(
             "dim",

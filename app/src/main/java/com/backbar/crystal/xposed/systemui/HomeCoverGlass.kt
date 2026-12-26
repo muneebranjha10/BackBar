@@ -3,6 +3,7 @@ package com.backbar.crystal.xposed.systemui
 import android.app.ActivityManager
 import android.app.KeyguardManager
 import android.app.WallpaperManager
+import com.backbar.crystal.xposed.hook.openHostWallpaper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -235,7 +236,7 @@ internal object HomeCoverGlass {
             val bitmap = runCatching {
                 val wm = WallpaperManager.getInstance(context)
                 if (wm.getWallpaperInfo(WallpaperManager.FLAG_SYSTEM) != null) return@runCatching null
-                wm.getWallpaperFile(WallpaperManager.FLAG_SYSTEM)?.use { fd ->
+                wm.openHostWallpaper(WallpaperManager.FLAG_SYSTEM)?.use { fd ->
                     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeFileDescriptor(fd.fileDescriptor,null,opts)
                     if (opts.outWidth <= 0 || opts.outHeight <= 0) return@use null

@@ -5,6 +5,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BetaStabilityTest {
+    @Test fun glasmioLiftAndReleaseAcrossRefreshRates() {
+        for (hz in listOf(60, 90, 120, 144)) {
+            val spring = NativeToggleSpring(false)
+            repeat(hz * 2) { frame ->
+                spring.update(false, true, false, 0f, 1000L + frame * 1000L / hz, true)
+            }
+            val lifted = spring.sample()
+            assertEquals(58f, 37f * lifted.scaleX, .04f)
+            assertEquals(38.333333f, 24f * lifted.scaleY, .04f)
+            repeat(hz * 2) { frame ->
+                spring.update(true, false, false, 1f, 3000L + frame * 1000L / hz, true)
+            }
+            assertFalse(spring.moving())
+            assertEquals(1f, spring.sample().value, 0f)
+            assertEquals(0f, spring.sample().pressProgress, 0f)
+        }
+    }
+
     @Test fun rapidTapsSettleAtNativeState() {
         val spring = NativeToggleSpring(false)
         var now = 1000L

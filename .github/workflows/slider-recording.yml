@@ -1,0 +1,96 @@
+name: Record PIN 72.5 settings slider
+on:
+  push:
+    branches: [test/liquidbar-clock-72-5]
+    paths: ['.github/workflows/slider-recording.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 51755793555
+          github-token: ${{ github.token }}
+          name: LiquidBar-2.9.0-pin.72.5
+      - name: Start fresh Android 16 test device
+        run: |
+          set -eu
+          mkdir capture
+          sha256sum -c LiquidBar-2.9.0-pin.72.5.apk.sha256
+          sudo setfacl -m u:"$USER":rw /dev/kvm || sudo chown "$USER" /dev/kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          image='system-images;android-36;google_apis;x86_64'
+          sdkmanager --install emulator "$image" platform-tools > sdk.log || { tail sdk.log; exit 1; }
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n slider -k "$image" --force
+          ini=$(find "$HOME" -name slider.ini -print -quit)
+          if [ -n "$ini" ]; then export ANDROID_AVD_HOME=$(dirname "$ini"); fi
+          emulator -list-avds
+          emulator -avd slider -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader -skin 720x1520 -memory 3072 -cores 2 -camera-back none -camera-front none >emulator.log 2>&1 &
+          trap 'tail -30 emulator.log' ERR
+          pid=$!
+          sleep 4
+          kill -0 $pid
+          timeout 80 adb wait-for-device
+          for i in {1..110}; do
+            if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
+            sleep 2
+          done
+          adb shell wm size 720x1520
+          adb shell wm density 320
+          adb shell input keyevent 82
+          adb shell settings put system screen_off_timeout 600000
+          adb install -r LiquidBar-2.9.0-pin.72.5.apk
+          adb shell am start -W -n com.backbar.crystal/.ui.display.GlassAppearanceActivity
+          sleep 6
+          adb shell uiautomator dump /sdcard/slider.xml
+          adb pull /sdcard/slider.xml capture/ui.xml
+          adb exec-out screencap -p > capture/before.png
+          python3 - <<'PY' > coords
+          import re,xml.etree.ElementTree as ET
+          nodes=list(ET.parse('capture/ui.xml').iter('node'))
+          n=next(n for n in nodes if 'Liquid Glass tint' in n.get('content-desc','') or n.get('class','').endswith('SeekBar'))
+          l,t,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
+          assert r-l>150
+          print(l+28,r-28,(t+b)//2)
+          PY
+          read left right y < coords
+          echo "Slider $left..$right at $y"
+          mid=$((left+(right-left)*32/100))
+          adb shell input tap "$mid" "$y"
+          sleep 1
+          adb shell screenrecord --bit-rate 10000000 --time-limit 18 /sdcard/slider.mp4 >record.log 2>&1 &
+          recorder=$!
+          sleep 1.3
+          adb shell input touchscreen draganddrop "$mid" "$y" "$right" "$y" 2400 &
+          drag=$!
+          sleep 1.35
+          adb exec-out screencap -p > capture/drag.png
+          wait "$drag"
+          sleep .8
+          adb shell input touchscreen swipe "$right" "$y" "$left" "$y" 2900
+          sleep .6
+          adb shell input touchscreen swipe "$left" "$y" "$mid" "$y" 1400
+          sleep 1
+          adb shell pkill -INT screenrecord || true
+          wait "$recorder" || cat record.log
+          adb pull /sdcard/slider.mp4 capture/slider.mp4
+          adb exec-out screencap -p > capture/after.png
+          adb emu kill || true
+      - if: always()
+        run: |
+          timeout 5 "$ANDROID_HOME/platform-tools/adb" logcat -d -b crash | tail -60 || true
+          tail -20 record.log || true
+          tail -20 emulator.log || true
+        timeout-minutes: 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Slider-capture
+          path: capture/
+          retention-days: 2

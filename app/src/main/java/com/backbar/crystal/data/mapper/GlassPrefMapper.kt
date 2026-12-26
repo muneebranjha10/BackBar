@@ -28,14 +28,22 @@ object GlassPrefMapper {
         GlassToggle.SWITCH_COLOR_GREEN -> PrefKeys.SWITCH_COLOR_GREEN
         GlassToggle.SWITCH_SINGLE_TAP -> PrefKeys.SWITCH_SINGLE_TAP
         GlassToggle.SEARCH_BARS -> PrefKeys.SEARCH_BARS
+        GlassToggle.PHONE_TABS -> PrefKeys.PHONE_TABS
+        GlassToggle.CLOCK_TABS -> PrefKeys.CLOCK_TABS
+        GlassToggle.PIN_KEY_MOTION -> PrefKeys.PIN_KEY_MOTION
         GlassToggle.CRYSTAL_PIN_SURFACES -> PrefKeys.CRYSTAL_PIN_SURFACES
         GlassToggle.CRYSTAL_LOCKSCREEN_CARDS -> PrefKeys.CRYSTAL_LOCKSCREEN_CARDS
         GlassToggle.IOS_LOCKSCREEN_GESTURES -> PrefKeys.IOS_LOCKSCREEN_GESTURES
         GlassToggle.IOS_NAV_BAR -> PrefKeys.IOS_NAV_BAR
         GlassToggle.FLUID_UNLOCK -> PrefKeys.FLUID_UNLOCK
         GlassToggle.FACE_UNLOCK_MOTION -> PrefKeys.FACE_UNLOCK_MOTION
+        GlassToggle.GLASS_CENTER -> PrefKeys.GLASS_CENTER
         GlassToggle.HOME_COVER_GLASS -> PrefKeys.HOME_COVER_GLASS
         GlassToggle.IOS_NOTIFICATION_CENTER -> PrefKeys.IOS_NOTIFICATION_CENTER
+        GlassToggle.SETTINGS_PHOTO -> PrefKeys.SETTINGS_PHOTO
+        GlassToggle.BIXBY_GLASS -> PrefKeys.BIXBY_GLASS
+        GlassToggle.ASSISTANT_LIGHT -> PrefKeys.ASSISTANT_LIGHT
+        GlassToggle.STACK_NOTIFICATIONS -> PrefKeys.STACK_NOTIFICATIONS
         GlassToggle.SLIDERS -> PrefKeys.SLIDERS
         GlassToggle.BUTTONS -> PrefKeys.BUTTONS
         GlassToggle.VOLUME_PANEL -> PrefKeys.VOLUME_PANEL
@@ -58,7 +66,11 @@ object GlassPrefMapper {
     fun default(toggle: GlassToggle): Boolean = when (toggle) {
         GlassToggle.ENABLED -> PrefKeys.DEFAULT_ENABLED
         GlassToggle.SWITCH_SINGLE_TAP -> true
-        GlassToggle.CRYSTAL_PIN_SURFACES, GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, GlassToggle.IOS_LOCKSCREEN_GESTURES, GlassToggle.IOS_NAV_BAR, GlassToggle.FLUID_UNLOCK, GlassToggle.FACE_UNLOCK_MOTION, GlassToggle.HOME_COVER_GLASS, GlassToggle.IOS_NOTIFICATION_CENTER -> false
+        GlassToggle.SETTINGS_PHOTO -> false
+        GlassToggle.BIXBY_GLASS -> false
+        GlassToggle.ASSISTANT_LIGHT -> false
+        GlassToggle.PHONE_TABS, GlassToggle.CLOCK_TABS, GlassToggle.PIN_KEY_MOTION -> false
+        GlassToggle.CRYSTAL_PIN_SURFACES, GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, GlassToggle.IOS_LOCKSCREEN_GESTURES, GlassToggle.IOS_NAV_BAR, GlassToggle.FLUID_UNLOCK, GlassToggle.FACE_UNLOCK_MOTION, GlassToggle.GLASS_CENTER, GlassToggle.HOME_COVER_GLASS, GlassToggle.IOS_NOTIFICATION_CENTER, GlassToggle.STACK_NOTIFICATIONS -> false
         GlassToggle.SEARCH_BARS, GlassToggle.SWITCH_COLOR_GREEN, GlassToggle.SWITCHES, GlassToggle.LAUNCHER_POPUP, GlassToggle.NOTIFICATIONS,
         GlassToggle.SHADE_BACKGROUND, GlassToggle.INSTALLER_DIALOGS -> false
         GlassToggle.LOCKSCREEN_NOTIFICATIONS, GlassToggle.LOCKSCREEN_SHORTCUTS, GlassToggle.LOCKSCREEN_CLOCK, GlassToggle.FINGERPRINT, GlassToggle.BOUNCER -> PrefKeys.DEFAULT_LOCKSCREEN
@@ -67,6 +79,9 @@ object GlassPrefMapper {
 
     fun key(level: GlassLevel): String = when (level) {
         GlassLevel.GLOBAL_GLASS_TINT -> PrefKeys.GLOBAL_GLASS_TINT
+        GlassLevel.PIN_DESIGN -> PrefKeys.PIN_DESIGN
+        GlassLevel.NOTIFICATION_STYLE -> PrefKeys.NOTIFICATION_STYLE
+        GlassLevel.BACK_BAR_STYLE -> PrefKeys.BACK_BAR_STYLE
         GlassLevel.NAV_BAR_STYLE -> PrefKeys.NAV_BAR_STYLE
         GlassLevel.COVER_CLOCK_STYLE -> PrefKeys.COVER_CLOCK_STYLE
         GlassLevel.COVER_CLOCK_SIZE -> PrefKeys.COVER_CLOCK_SIZE
@@ -120,6 +135,7 @@ object GlassPrefMapper {
         GlassLevel.KEYBOARD_TINT -> PrefKeys.KEYBOARD_TINT
         GlassLevel.KEYBOARD_KEY_TINT -> PrefKeys.KEYBOARD_KEY_TINT
         GlassLevel.KEYBOARD_ACCENT_TINT -> PrefKeys.KEYBOARD_ACCENT_TINT
+        GlassLevel.FLUID_UNLOCK_DURATION -> PrefKeys.FLUID_UNLOCK_DURATION
         GlassLevel.UNLOCK_RIPPLE_DURATION -> PrefKeys.UNLOCK_RIPPLE_DURATION
         GlassLevel.UNLOCK_RIPPLE_STRENGTH -> PrefKeys.UNLOCK_RIPPLE_STRENGTH
         GlassLevel.UNLOCK_RIPPLE_SPEED -> PrefKeys.UNLOCK_RIPPLE_SPEED
@@ -127,6 +143,9 @@ object GlassPrefMapper {
 
     fun default(level: GlassLevel): Float = when (level) {
         GlassLevel.GLOBAL_GLASS_TINT -> 0f
+        GlassLevel.PIN_DESIGN -> 0f
+        GlassLevel.NOTIFICATION_STYLE -> 0f
+        GlassLevel.BACK_BAR_STYLE -> 0f
         GlassLevel.NAV_BAR_STYLE -> 0f
         GlassLevel.COVER_CLOCK_STYLE -> 0f
         GlassLevel.COVER_CLOCK_SIZE -> 19f
@@ -180,6 +199,7 @@ object GlassPrefMapper {
         GlassLevel.KEYBOARD_TINT -> PrefKeys.DEFAULT_KEYBOARD_TINT
         GlassLevel.KEYBOARD_KEY_TINT -> PrefKeys.DEFAULT_KEYBOARD_KEY_TINT
         GlassLevel.KEYBOARD_ACCENT_TINT -> PrefKeys.DEFAULT_KEYBOARD_ACCENT_TINT
+        GlassLevel.FLUID_UNLOCK_DURATION -> PrefKeys.DEFAULT_FLUID_UNLOCK_DURATION
         GlassLevel.UNLOCK_RIPPLE_DURATION -> PrefKeys.DEFAULT_UNLOCK_RIPPLE_DURATION
         GlassLevel.UNLOCK_RIPPLE_STRENGTH -> PrefKeys.DEFAULT_UNLOCK_RIPPLE_STRENGTH
         GlassLevel.UNLOCK_RIPPLE_SPEED -> PrefKeys.DEFAULT_UNLOCK_RIPPLE_SPEED

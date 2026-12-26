@@ -125,6 +125,9 @@ object BackGestureGlass {
         radii[7] = startRadius
 
         val surface = GlassConfig.surface(PrefKeys.BACK_GESTURE)
+        val blur = GlassConfig.backBarLiveBlur
+        val material = BackGestureMaterial.resolve(surface, blur, panel.resources.displayMetrics.density)
+        // Keep the same capture exclusions, clipping and stock arrow for both modes.
         return ComposeLiquidGlass.drawView(
             panel,
             canvas,
@@ -133,10 +136,12 @@ object BackGestureGlass {
             right - left,
             bottom - top,
             radii,
-            0f,
-            Color.TRANSPARENT,
-            surface.style.copy(crystal = true, overlay = false),
+            material.blurRadiusPx,
+            Color.argb((GlassConfig.backGestureTint * 255f).toInt().coerceIn(0, 255), 9, 12, 17),
+            material.style,
             alpha.coerceIn(0f, 1f),
+            // Keep the bitmap shader separate from the blur RenderEffect on mode switches.
+            key = if (blur) 0 else 1,
             stableCapture = true
         )
     }

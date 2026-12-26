@@ -48,13 +48,32 @@ object GlassConfig {
         private set
     var shadeBackground = false
         private set
+    // Read these once per preference update, never via remote preferences in onDraw.
+    var iosPin = false
+        private set
+    var pinKeyMotion = false
+        private set
+    // Never resurrect row transforms from a previous installation.
+    val stackNotifications: Boolean get() = false
+    var lockCardGlass = false
+        private set
+    var lockCardTint = 0f
+        private set
+    var iosNotificationCenter = false
+        private set
+    var useNativeHomeClock = true
+        private set
+    var homeCoverGlass = false
+        private set
     var notifications = false
         private set
     var notificationTint = PrefKeys.DEFAULT_NOTIFICATION_TINT / 100f
         private set
     var notificationFooterTint = PrefKeys.DEFAULT_NOTIFICATION_FOOTER_TINT / 100f
         private set
-    var headsUp = PrefKeys.DEFAULT_MODULE
+    var headsUp = false
+        private set
+    @Volatile var notificationStyle = 0
         private set
     var headsUpTint = PrefKeys.DEFAULT_HEADS_UP_TINT / 100f
         private set
@@ -159,6 +178,8 @@ object GlassConfig {
         private set
     var toastTint = PrefKeys.DEFAULT_TOAST_TINT / 100f
     var backGesture = PrefKeys.DEFAULT_MODULE
+    var backBarLiveBlur = false
+        private set
     var backGestureTint = PrefKeys.DEFAULT_BACK_GESTURE_TINT / 100f
         private set
     var statusBarChips = PrefKeys.DEFAULT_MODULE
@@ -325,11 +346,19 @@ object GlassConfig {
         brightness = ModulePrefs.boolean(PrefKeys.BRIGHTNESS, PrefKeys.DEFAULT_MODULE)
         media = ModulePrefs.boolean(PrefKeys.MEDIA, PrefKeys.DEFAULT_MODULE)
         shadeBackground = false
+        iosPin = ModulePrefs.float(PrefKeys.PIN_DESIGN, 0f) == 1f
+        pinKeyMotion = ModulePrefs.boolean(PrefKeys.PIN_KEY_MOTION, false)
+        lockCardGlass = ModulePrefs.boolean(PrefKeys.CRYSTAL_LOCKSCREEN_CARDS, false)
+        lockCardTint = GlobalGlassTint.fraction(ModulePrefs.float(PrefKeys.GLOBAL_GLASS_TINT, 0f))
+        iosNotificationCenter = false
+        useNativeHomeClock = ModulePrefs.float(PrefKeys.COVER_CLOCK_STYLE, 0f).toInt() == 0
+        homeCoverGlass = ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS, false)
         notifications = ModulePrefs.boolean(PrefKeys.NOTIFICATIONS, false)
         notificationTint = percent(PrefKeys.NOTIFICATION_TINT, PrefKeys.DEFAULT_NOTIFICATION_TINT)
         notificationFooterTint =
             percent(PrefKeys.NOTIFICATION_FOOTER_TINT, PrefKeys.DEFAULT_NOTIFICATION_FOOTER_TINT)
-        headsUp = ModulePrefs.boolean(PrefKeys.HEADS_UP, PrefKeys.DEFAULT_MODULE)
+        headsUp = false
+        notificationStyle = ModulePrefs.float(PrefKeys.NOTIFICATION_STYLE, 0f).toInt().coerceIn(0, 3)
         headsUpTint = percent(PrefKeys.HEADS_UP_TINT, PrefKeys.DEFAULT_HEADS_UP_TINT)
         lockscreenNotifications =
             ModulePrefs.boolean(PrefKeys.LOCKSCREEN_NOTIFICATIONS, PrefKeys.DEFAULT_LOCKSCREEN)
@@ -392,6 +421,7 @@ object GlassConfig {
         toasts = ModulePrefs.boolean(PrefKeys.TOASTS, PrefKeys.DEFAULT_MODULE)
         toastTint = percent(PrefKeys.TOAST_TINT, PrefKeys.DEFAULT_TOAST_TINT)
         backGesture = ModulePrefs.boolean(PrefKeys.BACK_GESTURE, PrefKeys.DEFAULT_MODULE)
+        backBarLiveBlur = ModulePrefs.float(PrefKeys.BACK_BAR_STYLE, 0f) == 1f
         backGestureTint = percent(PrefKeys.BACK_GESTURE_TINT, PrefKeys.DEFAULT_BACK_GESTURE_TINT)
         statusBarChips = ModulePrefs.boolean(PrefKeys.STATUS_BAR_CHIPS, PrefKeys.DEFAULT_MODULE)
         statusBarChipTint = percent(PrefKeys.STATUS_BAR_CHIP_TINT, PrefKeys.DEFAULT_STATUS_BAR_CHIP_TINT)

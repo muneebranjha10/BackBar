@@ -243,7 +243,7 @@ internal object QuickPanelComposeSwitch {
             val hostCanvas=a.getCanvas.invoke(ctx) ?: return false
             val canvas=a.canvasField.get(hostCanvas) as? Canvas ?: return false
             if(!canvas.isHardwareAccelerated)return false
-            val rtl=a.direction.invoke(draw).toString()=="Rtl"
+            val rtl=a.direction.invoke(draw)?.toString()=="Rtl"
             val w=minOf(ToggleSpec.TRACK_W*density,vw,vh*ToggleSpec.TRACK_W/ToggleSpec.TRACK_H)
             val h=w*ToggleSpec.TRACK_H/ToggleSpec.TRACK_W
             if(w<32f*density)return false
@@ -257,12 +257,12 @@ internal object QuickPanelComposeSwitch {
             val sample=motion.sample()
             val f=if(animate)sample.value.coerceIn(0f,1f) else if(checked)1f else 0f
             val tint=NativeCrystalSwitch.glassTintAmount()
-            val color=ColorUtils.blendARGB(0x5C787880,
-                if(NativeCrystalSwitch.greenSwitches())ToggleSpec.GREEN_ON else ToggleSpec.BLUE_ON,f)
+            val night=Resources.getSystem().configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK==Configuration.UI_MODE_NIGHT_YES
+            val color=ColorUtils.blendARGB(ToggleSpec.trackOff(night),
+                ToggleSpec.trackOn(night,NativeCrystalSwitch.greenSwitches()),f)
             val track=ColorUtils.setAlphaComponent(color,
                 (255f*GlobalGlassTint.opacity(Color.alpha(color)/255f,tint)).roundToInt().coerceIn(0,255))
             val opacity=if(enabled)1f else .38f
-            val night=Resources.getSystem().configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK==Configuration.UI_MODE_NIGHT_YES
             val base=if(night)0xFF25232D.toInt() else 0xFFF3F2F6.toInt()
             // Prepare the complete replacement off the host canvas. On any
             // error the stock switch is rendered, never a half-masked control.

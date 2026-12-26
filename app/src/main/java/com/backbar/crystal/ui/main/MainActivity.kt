@@ -41,7 +41,6 @@ class MainActivity : ComponentActivity() {
             val switchSettings by settingsFlow.collectAsStateWithLifecycle(initialValue = container.getDefaultSettings())
             GlassLayerTheme(dark = true,
                 greenSwitches = switchSettings.isOn(GlassToggle.SWITCH_COLOR_GREEN),
-                singleTap = switchSettings.isOn(GlassToggle.SWITCH_SINGLE_TAP),
                 glassTint = GlobalGlassTint.fraction(switchSettings.level(GlassLevel.GLOBAL_GLASS_TINT))) {
                 var intro by rememberSaveable { mutableStateOf(android.animation.ValueAnimator.areAnimatorsEnabled()) }
                 var socialStage by rememberSaveable {
