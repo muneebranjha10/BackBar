@@ -21,9 +21,9 @@ def table(data):
     return data
 
 def manifest(data):
-    data=once(data,'3.0.2'.encode('utf-16le'),'3.1.2'.encode('utf-16le'))
+    data=once(data,'3.0.2'.encode('utf-16le'),'3.1.3'.encode('utf-16le'))
     def code(n):return struct.pack('<HBBI',8,0,16,n)
-    return once(data,code(230),code(236))
+    return once(data,code(230),code(237))
 
 def patch(name,data,icon):
     if name=='AndroidManifest.xml':data=manifest(data)

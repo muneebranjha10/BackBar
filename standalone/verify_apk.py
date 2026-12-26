@@ -79,10 +79,32 @@ def check_direct_chat(hook,wa):
     assert watch.index('->watched:')<watch.index('->registerActivityLifecycleCallbacks(')
     print('Direct chat resume path and duplicate attachment guards verified')
 
+def check_startup(hook):
+    import re
+    from startup import DELAYS
+    code=(hook/'ScannerSession.smali').read_text()
+    def body(signature):
+        return code.split('.method '+signature)[1].split('.end method')[0]
+    queue=body('public final scheduleScans()')
+    delays=tuple(int(x,16) for x in re.findall(r'const-wide/16 v3, (0x[0-9a-f]+)',queue))
+    assert delays==DELAYS and queue.count('->postDelayed(')==len(DELAYS)
+    assert queue.index('->cancelPending(')<queue.index('->pendingScan:')<queue.index('->postDelayed(')
+    assert '->removeCallbacks(' in body('private cancelPending(')
+    assert '->cancelPending(' in body('public final dispose()')
+    scan=body('private final scan()')
+    assert scan.index('->isLaidOut()')<scan.index('NavigationFinder;->find(')<scan.index('GlassInstaller;->install(')<scan.index('->cancelPending(')
+    layout=body('private static final scheduleScans$lambda$1(')
+    assert layout.index('->firstLayoutPending:')<layout.index('->scan()')<layout.index('->fastUntil:')
+    assert layout.count('0x30')==2 and '0x12c' in layout
+    assert layout.index('->recoveryScanPending:')<layout.index('->earlyBudget:')<layout.index('->postDelayed(')
+    assert '0x3e8' in layout and '0x136' in layout
+    assert '->earlyBudget:I' in queue and '0x258' in queue
+    print('Measured layout path, startup retries and callback cleanup verified')
+
 def check(root, apk):
     with zipfile.ZipFile(apk) as z:
         assert z.testzip() is None
-        assert '3.1.2'.encode('utf-16le') in z.read('AndroidManifest.xml')
+        assert '3.1.3'.encode('utf-16le') in z.read('AndroidManifest.xml')
         assert b'io.github.offlineglass.hook.ModernHookEntry' in z.read('META-INF/xposed/java_init.list')
         scope=z.read('META-INF/xposed/scope.list').splitlines()
         for pkg in (b'com.whatsapp', b'com.instagram.android', b'com.sec.android.gallery3d', b'com.samsung.android.dialer', b'com.sec.android.app.clockpackage'):
@@ -112,6 +134,7 @@ def check(root, apk):
         assert '->selectedSamsung(' in (adapters.parent/'GlassHostLayout.smali').read_text()
         wa=d/'smali_classes3'
         home=(wa/'LtWaHome.smali').read_text()
+        check_startup(adapters.parent)
         check_direct_chat(adapters.parent,wa)
         check_preview(home)
         assert 'LLtWaHome;->flow(' not in home and 'LLtWaHome;->two(' in home
@@ -124,7 +147,7 @@ def check(root, apk):
         page=(ig/'InstagramNavigationState.smali').read_text().split('.method public feedCollapsePage(')[1].split('.end method')[0]
         assert '->getReels()Z' in page and '0x2ee' in page and 'FeedCollapsePage;-><init>' in page
         assert page.count('return-object')==2
-    print('3.1.2 package checks passed')
+    print('3.1.3 package checks passed')
 
 if __name__=='__main__':
     check(Path(sys.argv[1]),Path(sys.argv[2]))

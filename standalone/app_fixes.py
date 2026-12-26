@@ -103,6 +103,8 @@ def install(first,wa):
 """)
 
     direct_chat(first,wa)
+    import startup
+    startup.install(first)
 
 def direct_chat(first,wa):
     # The normal navigation scan only accepts HomeActivity. A cold start via
