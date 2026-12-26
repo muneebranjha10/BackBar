@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Verify and publish APK on dedicated download branch
         run: |
           set -euo pipefail
@@ -19,7 +19,7 @@ jobs:
           cat apk-parts/part-[0-9] > "$apk"
           echo "631416b99ff1f441d2a43f73018dd70c9d832a07fd4b5656a095456d6734e205  $apk" | sha256sum -c -
           parent=203a7b4badf20179a307eaa5ae2b263c68e3acad
-          test "$(git rev-parse HEAD^)" = "$parent"
+          test "$(git rev-parse HEAD~2)" = "$parent"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git read-tree "$parent"
