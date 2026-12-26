@@ -10,40 +10,69 @@ assert hashlib.sha256(tool.read_bytes()).hexdigest()=='c0350abbab5314248dfe2ee0c
 def run(*args):
     subprocess.run(['java','-Xmx3g','-jar',tool,*args],check=True)
 
-def theme(folder):
-    def patch(name,changes):
-        file=folder/'smali'/(name+'.smali')
-        code=file.read_text()
-        for before,after in changes.items():
-            assert code.count(before)==1,(name,before,code.count(before))
-            code=code.replace(before,after)
-        file.write_text(code)
-    # LiquidBar dark and light palette, preserving LiquidTab's theme selection.
-    patch('j91',{'0xffafc6ffL':'0xffb5c8e8L','0xffc0c6ddL':'0xffb3b5bbL',
-                 '0xff2f5fa7L':'0xff0088ffL','0xff52627bL':'0xff59595eL'})
-    patch('rs0',{'0xb2ebebf5L':'0xffb3b5bbL','0xff1c1c1eL':'0xff19191dL',
-                 '0xfff8f8faL':'0xffffffffL','0x2bffffff':'0x1fffffff',
-                 '0xffff4245L':'0xffff453aL','0xffff383cL':'0xffff453aL'})
-    patch('bq0',{'0xff30d158L':'0xff729ed2L'})
-    patch('ia1',{'0xff30d158L':'0xff729ed2L'})
-    for n in ('yo0','z01'):
-        patch(n,{'0xff0091ffL':'0xffb5c8e8L'})
-    # Keep the version value and all existing destinations.
-    patch('vq1',{'const-string v2, "LiquidTab "':r'const-string v2, "Created by s23_hype\nLiquidTab "',
-                 'const-string v1, "LiquidTab "':r'const-string v1, "Created by s23_hype\nLiquidTab "'})
-
+import os,struct,shutil
+src=Path(__file__).resolve().parent
+sdk=Path(os.environ['ANDROID_HOME'])
+jar=sdk/'platforms/android-35/android.jar'
+tools=sdk/'build-tools/35.0.0'
+def call(*args):
+    subprocess.run(args,check=True)
+def rename(data):
+    b=bytearray(data)
+    pos=12
+    typ,header,size,count,styles,flags,start,styleStart=struct.unpack_from('<HH6I',b,pos)
+    assert typ==1 and flags==256 and not styles and not styleStart
+    found=0
+    for i in range(count):
+        loc=pos+header+4*i
+        offset,=struct.unpack_from('<I',b,loc)
+        addr=pos+start+offset
+        if b[addr:addr+12]==b'\x09\x09LiquidTab\x00':
+            struct.pack_into('<I',b,loc,size-start)
+            found+=1
+    assert found==1
+    name=b'Liquid Bar Tabs'
+    raw=bytes([len(name)]*2)+name+b'\0'
+    raw+=bytes(-len(raw)%4)
+    b[pos+size:pos+size]=raw
+    struct.pack_into('<I',b,pos+4,size+len(raw))
+    struct.pack_into('<I',b,4,len(b))
+    return b
 with tempfile.TemporaryDirectory() as temp:
     work=Path(temp)
     decoded=work/'decoded'
     run('d','-r','-o',decoded,base)
-    theme(decoded)
+    main=decoded/'smali/io/github/offlineglass/MainActivity.smali'
+    s=main.read_text()
+    i=s.index('    new-instance v0, Lfl1;',s.index('.method public final onCreate('))
+    j=s.index('.end method',i)
+    main.write_text(s[:i]+'    invoke-static {p0}, Ltabs/Tabs;->show(Landroid/app/Activity;)V\n    return-void\n'+s[j:])
     run('b',decoded,'-o',work/'menu.apk')
     with zipfile.ZipFile(work/'menu.apk') as menu:
         dex=menu.read('classes.dex')
-        assert b'Created by s23_hype' in dex
+        assert b'Ltabs/Tabs;' in dex
+    classes=work/'classes'
+    classes.mkdir()
+    call('javac','-encoding','UTF-8','-source','8','-target','8','-cp',jar,'-d',classes,src/'Tabs.java')
+    call(tools/'d8','--min-api','35','--lib',jar,'--output',work/'ui.zip',*classes.rglob('*.class'))
+    with zipfile.ZipFile(work/'ui.zip') as ui: uiDex=ui.read('classes.dex')
+    res=work/'res/drawable'
+    res.mkdir(parents=True)
+    shutil.copy(src/'icon.xml',res/'tabs.xml')
+    (work/'AndroidManifest.xml').write_text('<manifest package="tabs.icon" />')
+    call(tools/'aapt2','compile','--dir',work/'res','-o',work/'icon.zip')
+    call(tools/'aapt2','link','-I',jar,'--manifest',work/'AndroidManifest.xml','--min-sdk-version','35','-o',work/'icon.apk',work/'icon.zip')
+    with zipfile.ZipFile(work/'icon.apk') as z: icon=z.read('res/drawable/tabs.xml')
     with zipfile.ZipFile(base) as original, zipfile.ZipFile(work/'patched.apk','w') as out:
         for entry in original.infolist():
-            data=dex if entry.filename=='classes.dex' else original.read(entry)
+            data=original.read(entry)
+            if entry.filename=='classes.dex':data=dex
+            elif entry.filename=='resources.arsc':data=rename(data)
+            elif entry.filename=='res/eo.xml':data=icon
+            elif entry.filename in ['res/E4.xml','res/av.xml']:
+                assert data.count(struct.pack('<I',0x7f050014))==1
+                data=data.replace(struct.pack('<I',0x7f050014),struct.pack('<I',0x7f050015))
             out.writestr(entry,data)
+        out.writestr('classes4.dex',uiDex,compress_type=zipfile.ZIP_DEFLATED)
+        out.write(src/'freddy.webp','assets/freddy.webp',compress_type=zipfile.ZIP_STORED)
     base.write_bytes((work/'patched.apk').read_bytes())
-
