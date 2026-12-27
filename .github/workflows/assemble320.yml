@@ -1,0 +1,25 @@
+name: Assemble signed Liquid Bar Tabs 3.2.0
+on:
+  push:
+    branches: [test/liquid-tabs-3.2.0]
+    paths: ['parts/**']
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and publish the original signed file
+        run: |
+          set -euo pipefail
+          cat parts/part?? > Liquid-Bar-Tabs-3.2.0.apk
+          echo '4671fa983db0a3a485a4bd6a7d44235dea6e28ecfc4c1912786dee60c7ff5bac  Liquid-Bar-Tabs-3.2.0.apk' | sha256sum -c -
+          echo 'f4aeff5d38a08e981cb5c48a642957f7d00b91b193eb004d0c5da76bdde4709a  Liquid-Bar-Tabs-3.2.0-source-patch.zip' | sha256sum -c -
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm -r parts
+          git add Liquid-Bar-Tabs-3.2.0.apk
+          git commit -m 'Assemble and verify signed Liquid Bar Tabs 3.2.0 APK'
+          git push origin HEAD:refs/heads/test/liquid-tabs-3.2.0
