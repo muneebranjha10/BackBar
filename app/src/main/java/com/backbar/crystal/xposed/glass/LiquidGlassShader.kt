@@ -16,7 +16,7 @@ object LiquidGlassShader {
     private const val SATURATION = 1.15f
     private const val RIM_WIDTH = 2.5f
 
-    private const val SOURCE = """
+    private const val PRELUDE = """
         uniform shader image;
         uniform float2 origin;
         uniform float2 size;
@@ -66,6 +66,8 @@ float nativeGlassDisplacement(float signedDistance, float inverseHeight, float s
     float u = clamp(-signedDistance * inverseHeight, 0.0, 1.0);
     return signedAmount * (1.0 - clamp(sqrt(u * (2.0 - u)), 0.0, 1.0));
 }
+    """
+    private const val BODY = """
         half4 main(float2 coord) {
             float2 e = float2(1.0, 0.0);
             float d = shape(coord);
@@ -100,8 +102,12 @@ float nativeGlassDisplacement(float signedDistance, float inverseHeight, float s
                     + image.eval(uv+b) + image.eval(uv-b));
             }
             if (bend > 0.001 && dispersion > 0.0) {
+    """
+    private const val RGB = """
                 color.r = image.eval(coord + offset * (1.0 + dispersion)).r;
                 color.b = image.eval(coord + offset * (1.0 - dispersion)).b;
+    """
+    private const val FINISH = """
             }
             half luma = dot(color.rgb, half3(0.2126, 0.7152, 0.0722));
             color.rgb = clamp(mix(half3(luma), color.rgb, half(saturation)), 0.0, 1.0);
@@ -120,7 +126,12 @@ float nativeGlassDisplacement(float signedDistance, float inverseHeight, float s
         }
     """
 
-    fun create(): RuntimeShader = RuntimeShader(SOURCE)
+    fun create(): RuntimeShader = RuntimeShader(PRELUDE + BODY + RGB + FINISH)
+
+    // Restrict the seven-band sample to the refracting lip of lock cards.
+    fun createCard(spectrum: String): RuntimeShader = RuntimeShader(
+        PRELUDE + spectrum + BODY + "color = nativeGlassAberrate(uv, offset * dispersion, 0.0);" + FINISH
+    )
 
     fun join(shader: RuntimeShader, join: GlassJoin, offset: Float, scale: Float) {
         val rect = join.rect

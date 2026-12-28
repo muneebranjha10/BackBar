@@ -26,3 +26,5 @@ GlasmioSearchTransition and NativeGlassRefraction for Android Views.
 
 
 GlassAppearanceActivity.kt adapts the LiquidGlassDemo scene controls and slider layout from Glasmio 0.1.7 with a locally drawn landscape and a glass comparison switch.
+
+CardSpectrum.kt uses the seven-band NativeGlassSpectralFunctions from Glasmio 0.1.7 NativeGlassRefraction.kt with a LiquidBar wallpaper sampler.

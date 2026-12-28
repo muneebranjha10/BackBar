@@ -165,12 +165,12 @@ internal class LockGlass {
             }
             if (cardRadii != null && canvas.isHardwareAccelerated && now >= lensRetryAt) {
                 try {
-                    val shader = cardLens ?: LiquidGlassShader.create().also { cardLens = it }
+                    val shader = cardLens ?: LiquidGlassShader.createCard(CARD_SPECTRUM).also { cardLens = it }
                     val config = GlassConfig.surface(PrefKeys.LOCKSCREEN_NOTIFICATIONS)
                     val tint = android.graphics.Color.argb(
                         (GlassConfig.lockscreenNotificationTint * 255f).toInt().coerceIn(0,255), 9, 12, 17)
                     LiquidGlassShader.update(shader, 0f, 0f, width, height, cardRadii, tint,
-                        config.style.copy(crystal = true))
+                        config.style.copy(crystal = true, overlay = false))
                     shader.setFloatUniform("frostPx", minOf(config.blurRadiusPx, height * .16f))
                     shader.setInputShader("image", image)
                     surface.shader = shader

@@ -7,6 +7,17 @@ internal object IosNotificationGeometry {
     fun locked(hostState: Int?, rowKeyguard: Boolean): Boolean =
         if (hostState == null) rowKeyguard else hostState == 1
 
+    fun width(host: Int, actual: Int?, background: Int?): Int {
+        if (host <= 0) return 0
+        return actual?.takeIf { it in 1..host } ?: background?.takeIf { it in 1..host } ?: host
+    }
+
+    fun ink(host: Int?, stock: Int?, samsung: Boolean): Int {
+        // An explicit zero is a real dismissal fade. A missing drawable
+        // can still have an OEM blur-only background.
+        return host?.takeIf { it in 0..255 } ?: stock?.coerceIn(0,255) ?: if (samsung) 255 else 0
+    }
+
     const val CARD_RADIUS=23f
     const val CARD_HEIGHT=65.27f
     const val CARD_FILL=0x329d9d9d

@@ -11,6 +11,12 @@ import com.backbar.crystal.xposed.hook.hookAllAfter
 import java.lang.ref.WeakReference
 
 internal object PinBackgroundPolicy {
+    // The wallpaper lifts slightly during the first quarter second.
+    fun shadeAlpha(elapsedMs: Long): Int {
+        val t = (elapsedMs / 260f).coerceIn(0f, 1f)
+        return (56f - 14f * t * t * (3f - 2f * t) + .5f).toInt()
+    }
+
     fun dim(visible: Boolean, ios: Boolean, sameWindow: Boolean, fullSize: Boolean) =
         visible && ios && sameWindow && fullSize
 
@@ -44,7 +50,8 @@ internal object PinBackground {
     private var replaying = false
     private var clipped = WeakReference<View>(null)
     private var shaded = WeakReference<View>(null)
-    private val shade = ColorDrawable(0x19000000)
+    private val shade = ColorDrawable(android.graphics.Color.BLACK)
+    private var shadeStart = 0L
     private var prior: Rect? = null
     private val empty = Rect()
     private val current = Rect()
@@ -129,8 +136,16 @@ internal object PinBackground {
                 target.width == root.width && target.height == root.height)
         if (!dim || shaded.get() !== target) restoreShade()
         if (dim && target.background == null) {
+            shadeStart = android.os.SystemClock.uptimeMillis()
             target.background = shade
             shaded = WeakReference(target)
+        }
+        if (dim && target.background === shade) {
+            val age = android.os.SystemClock.uptimeMillis() - shadeStart
+            val alpha = PinBackgroundPolicy.shadeAlpha(
+                if (android.animation.ValueAnimator.areAnimatorsEnabled()) age else 260L)
+            if (alpha != shade.alpha) shade.alpha = alpha
+            if (alpha > 42) panel.postInvalidateOnAnimation()
         }
         if (!cleared && window != null && PinBackgroundPolicy.window(visible,
                 window.rootView === panel.rootView, amount)) {

@@ -43,7 +43,7 @@ object GlassPrefMapper {
         GlassToggle.SETTINGS_PHOTO -> PrefKeys.SETTINGS_PHOTO
         GlassToggle.BIXBY_GLASS -> PrefKeys.BIXBY_GLASS
         GlassToggle.ASSISTANT_LIGHT -> PrefKeys.ASSISTANT_LIGHT
-        GlassToggle.STACK_NOTIFICATIONS -> PrefKeys.STACK_NOTIFICATIONS
+        GlassToggle.STACK_NOTIFICATIONS -> PrefKeys.LOCK_DECK
         GlassToggle.SLIDERS -> PrefKeys.SLIDERS
         GlassToggle.BUTTONS -> PrefKeys.BUTTONS
         GlassToggle.VOLUME_PANEL -> PrefKeys.VOLUME_PANEL
@@ -143,7 +143,7 @@ object GlassPrefMapper {
 
     fun default(level: GlassLevel): Float = when (level) {
         GlassLevel.GLOBAL_GLASS_TINT -> 0f
-        GlassLevel.PIN_DESIGN -> 0f
+        GlassLevel.PIN_DESIGN -> 1f
         GlassLevel.NOTIFICATION_STYLE -> 0f
         GlassLevel.BACK_BAR_STYLE -> 0f
         GlassLevel.NAV_BAR_STYLE -> 0f

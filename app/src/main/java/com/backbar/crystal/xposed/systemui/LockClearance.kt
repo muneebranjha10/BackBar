@@ -1,6 +1,10 @@
 package com.backbar.crystal.xposed.systemui
 
 import android.view.View
+import android.graphics.Rect
+import com.backbar.crystal.xposed.hook.HookEnv
+import com.backbar.crystal.xposed.hook.callStatic
+import com.backbar.crystal.xposed.hook.intercept
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.field
 import java.lang.ref.WeakReference
@@ -18,7 +22,7 @@ internal class LockClearance(owner: View) {
         val height = window.height
         window.getLocationOnScreen(position)
         val winY = position[1]
-        var limit = height
+        var limit = zone(window, option)?.top?.minus(winY) ?: height
         for (id in targets) {
             val sensor = window.findViewById<View>(id) ?: continue
             if (!sensor.isShown || sensor.alpha <= 0f || sensor.height !in 1..(height / 4)) continue
@@ -35,9 +39,54 @@ internal class LockClearance(owner: View) {
     companion object {
         private var monitor = WeakReference<Any>(null)
 
+        private var auth = WeakReference<Any>(null)
+        private val device by lazy { HookEnv.findClass("com.android.systemui.util.DeviceState") }
+
+        // Observe controller creation only. Never intercept a credential,
+        // authentication result, enrollment request or permission check.
+        fun install(): Int {
+            var count = 0
+            for (name in listOf("com.android.systemui.biometrics.AuthController",
+                    "com.android.keyguard.KeyguardUpdateMonitor")) {
+                val type = HookEnv.findClass(name) ?: continue
+                for (ctor in type.declaredConstructors) {
+                    if (ctor.intercept { chain ->
+                        val result = chain.proceed()
+                        chain.thisObject?.let { owner ->
+                            if (name.endsWith("AuthController")) auth = WeakReference(owner)
+                            else monitor = WeakReference(owner)
+                        }
+                        result
+                    } != null) count++
+                }
+            }
+            return count
+        }
+
+        private fun zone(root: View, option: Boolean?): SensorZone? {
+            if (root.display?.displayId != 0 || root.width >= root.height) return null
+            val m = monitor.get()
+            val listening = m.call("isFingerprintDetectionRunning") as? Boolean
+            if (!SensorZone.reserve(option, listening)) return null
+            val w = root.width
+            val h = root.height
+            val bounds = auth.get().field("mUdfpsBounds") as? Rect
+            if (bounds != null) SensorZone.measured(w,h,bounds.left,bounds.top,bounds.right,bounds.bottom)
+                ?.let { return it }
+            if (m.call("isUdfpsSupported") == false) return null
+            val distance = device.callStatic("getInDisplayFingerprintHeight") as? Int ?: return null
+            val size = device.callStatic("getInDisplayFingerprintImageSize") as? Int ?: return null
+            return SensorZone.samsung(w,h,distance,size)
+        }
+
+        fun protects(root: View, x: Float, y: Float): Boolean {
+            val target = zone(root, keypadFingerprint()) ?: return false
+            return target.covers(x,y,12f * root.resources.displayMetrics.density)
+        }
+
         // Reuse the shade's existing monitor. No stored biometric state.
         fun observe(panel: Any?) {
-            val current = panel.field("mUpdateMonitor") ?: return
+            val current = panel.field("mUpdateMonitor") ?: panel.field("mKeyguardUpdateMonitor") ?: return
             if (monitor.get() !== current) monitor = WeakReference(current)
         }
 

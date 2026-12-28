@@ -84,7 +84,7 @@ internal object LockscreenGestureRouter {
                         val height = root.height.toFloat()
                         val density = view.resources.displayMetrics.density
                         if (root.height > root.width && root.display?.displayId == 0 &&
-                            root.hasWindowFocus() && view.context.getSystemService(
+                            root.hasWindowFocus() && !LockClearance.protects(root, event.rawX, event.rawY) && view.context.getSystemService(
                                 AccessibilityManager::class.java)?.isTouchExplorationEnabled != true &&
                             LockscreenGesturePolicy.middle(event.rawY - top, height, density)) {
                             starts[owner] = Start(WeakReference(panel), event.rawX, event.rawY,

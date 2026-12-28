@@ -94,16 +94,16 @@ internal class PinGlassKey(
                 intArrayOf(0xA2081521.toInt(), 0x9E081521.toInt(), 0x00081521),
                 floatArrayOf(0f, .64f, .96f), Shader.TileMode.CLAMP)
         if (ios) {
-            // Match the shader's pearl gradient without an inner shadow.
+            // Let the real wallpaper show through when the bitmap is unavailable.
             reflection.shader = RadialGradient(x, y, radius,
-                intArrayOf(0xA0434C58.toInt(), 0x9B434C58.toInt(), 0x65AAB9C4, 0xBCFAFDFF.toInt()),
+                intArrayOf(0x42F5F8FF, 0x39F5F8FF, 0x2CE6F1FF, 0x40525D6A),
                 floatArrayOf(0f,.62f,.84f,1f), Shader.TileMode.CLAMP)
             rim.strokeWidth = (d * .009f).coerceAtLeast(1.5f)
             body.shader = RadialGradient(x, y, radius,
                 intArrayOf(0x0CFFFFFF, 0x10FFFFFF, 0x17FFFFFF, 0x30FFFFFF),
                 floatArrayOf(0f, .72f, .93f, 1f), Shader.TileMode.CLAMP)
             rim.shader = LinearGradient(x, y-radius, x+radius*.12f, y+radius,
-                intArrayOf(0xC0FFFFFF.toInt(), 0x94FFFFFF.toInt(), 0x74FFFFFF, 0x78FFFFFF, 0xA8FFFFFF.toInt()),
+                intArrayOf(0xEBFFFFFF.toInt(), 0x48FFFFFF, 0x10FFFFFF, 0x30FFFFFF, 0xF5FFFFFF.toInt()),
                 floatArrayOf(0f, .19f, .46f, .7f, 1f), Shader.TileMode.CLAMP)
             sheen.shader = LinearGradient(x, y-radius, x, y+radius,
                 intArrayOf(0x23FFFFFF, 0x02FFFFFF, 0x00000000, 0x17000000),
@@ -202,7 +202,8 @@ internal class PinGlassKey(
                     contrast.alpha = opacity
                     canvas.drawCircle(cx, cy, radius, contrast)
                 }
-                rim.alpha = (opacity * (.19f + .34f * glow)).roundToInt()
+                val base = if (lens && optics.material != "canvas") .32f else .77f
+                rim.alpha = (opacity * (base + .20f * glow)).roundToInt()
                 canvas.drawCircle(cx, cy, radius - rim.strokeWidth*.5f, rim)
                 reportDrawn()
                 return

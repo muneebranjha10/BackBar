@@ -131,8 +131,8 @@ internal fun PreviewButtons(surface: PreviewSurface = PreviewSurface.BANNER) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
             runDemo() else permission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
-    Text("S23_hype  ·  hi s23_hype here", color = Color.White, fontSize = 14.sp)
-    Text(if (stack) "Posts two local test cards for 90 seconds. Lock your phone with detailed notifications enabled."
+    Text(if (stack) "Try it on the lock screen" else "S23_hype  ·  hi s23_hype here", color = Color.White, fontSize = 14.sp)
+    Text(if (stack) "Preview posts two local cards for 90 seconds. Burst updates three cards. Lock your phone and drag down on the cards."
         else "Local test only. Replies stay on this device. Burst updates three cards 12 times in total.",
         color = Color(0xFFB8C2D7), fontSize = 12.sp)
     Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {

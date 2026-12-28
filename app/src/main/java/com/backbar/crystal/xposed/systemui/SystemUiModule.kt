@@ -25,6 +25,7 @@ object SystemUiModule {
         "EclipseCharging" to EclipseCharging::install,
         "AssistantEdge" to AssistantEdge::install,
         "BackGestureGlass" to BackGestureGlass::install,
+        "Sensor clearance" to LockClearance::install,
         "PinKeyMotion" to PinKeyMotion::install,
         "IosNavBar" to IosNavBar::install,
         "LockWallpaperTracker" to {
@@ -37,6 +38,7 @@ object SystemUiModule {
         },
         "WallpaperSurfaceSource" to WallpaperSurfaceSource::install,
         "LiquidBanners" to LiquidBanners::install,
+        "LockNotificationStack" to LockNotificationStack::install,
         "IosNotificationCards" to IosNotificationCards::install,
         "LockscreenHomeIndicator" to LockscreenHomeIndicator::install,
         "GlassCenter" to com.backbar.crystal.center.GlassCenter::install,
@@ -58,6 +60,7 @@ object SystemUiModule {
         BackGestureGlass::refresh,
         PinKeyMotion::refresh,
         IosNavBar::refresh,
+        LockNotificationStack::refresh,
         IosNotificationCards::refresh,
         LockscreenHomeIndicator::refresh,
         NativeCrystalSwitch::refresh,
@@ -99,7 +102,7 @@ object SystemUiModule {
         }
         HookEnv.owner = ""
         CapturePacing.start(::refreshAll)
-        WindowBlurState.start {}
+        WindowBlurState.start { IosNotificationCards.refresh() }
         startReporter()
     }
 

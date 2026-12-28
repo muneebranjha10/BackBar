@@ -56,6 +56,8 @@ internal class PinPanelFit(private val ios: Boolean = false) {
     private var baseDirection = 0
     private var baseConfig = 0
     private var baseFingerprint: Boolean? = null
+    private var baseTarget: Int? = null
+    private var clearance: LockClearance? = null
     private var checkFingerprintAt = 0L
     private fun safeInsets(window: View) = window.rootWindowInsets?.getInsets(
         android.view.WindowInsets.Type.navigationBars() or android.view.WindowInsets.Type.displayCutout()
@@ -99,7 +101,8 @@ internal class PinPanelFit(private val ios: Boolean = false) {
         val now = android.os.SystemClock.uptimeMillis()
         if (now >= checkFingerprintAt) {
             checkFingerprintAt = now + 1000L
-            if (baseFingerprint != LockClearance.keypadFingerprint()) return false
+            if (baseFingerprint != LockClearance.keypadFingerprint() ||
+                baseTarget != clearance?.sensorTop(window, baseFingerprint)) return false
         }
         val msg = messageSlot ?: return false
         val size = msg.view.measuredHeight
@@ -181,7 +184,9 @@ internal class PinPanelFit(private val ios: Boolean = false) {
             minOf(originalFooter + delta, inputBottom - footer.height).coerceAtLeast(originalFooter)
         } else originalFooter
         val option = LockClearance.keypadFingerprint()
-        val target = LockClearance(panel).sensorTop(window, option)
+        clearance = LockClearance(panel)
+        val target = clearance?.sensorTop(window, option)
+        baseTarget = target
         val footerY = PinLegibility.footerTop(originalFooter,proposedFooter,scanner,option,target)
         val limit = PinLegibility.keypadLimit(Build.MODEL, scanner, option, h, footerY, target)
         val plan = PinLayoutSpec.create(w, h, panel.resources.displayMetrics.density, limit, ios,

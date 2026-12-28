@@ -54,7 +54,8 @@ object GlassConfig {
     var pinKeyMotion = false
         private set
     // Never resurrect row transforms from a previous installation.
-    val stackNotifications: Boolean get() = false
+    var stackNotifications = false
+        private set
     var lockCardGlass = false
         private set
     var lockCardTint = 0f
@@ -346,9 +347,10 @@ object GlassConfig {
         brightness = ModulePrefs.boolean(PrefKeys.BRIGHTNESS, PrefKeys.DEFAULT_MODULE)
         media = ModulePrefs.boolean(PrefKeys.MEDIA, PrefKeys.DEFAULT_MODULE)
         shadeBackground = false
-        iosPin = ModulePrefs.float(PrefKeys.PIN_DESIGN, 0f) == 1f
+        iosPin = ModulePrefs.float(PrefKeys.PIN_DESIGN, 1f) == 1f
         pinKeyMotion = ModulePrefs.boolean(PrefKeys.PIN_KEY_MOTION, false)
         lockCardGlass = ModulePrefs.boolean(PrefKeys.CRYSTAL_LOCKSCREEN_CARDS, false)
+        stackNotifications = lockCardGlass && ModulePrefs.boolean(PrefKeys.LOCK_DECK, false)
         lockCardTint = GlobalGlassTint.fraction(ModulePrefs.float(PrefKeys.GLOBAL_GLASS_TINT, 0f))
         iosNotificationCenter = false
         useNativeHomeClock = ModulePrefs.float(PrefKeys.COVER_CLOCK_STYLE, 0f).toInt() == 0

@@ -29,6 +29,7 @@ import com.backbar.crystal.xposed.systemui.IosPin
 import com.backbar.crystal.xposed.systemui.IosPinLens
 import com.backbar.crystal.xposed.systemui.PinKeyFrames
 import com.backbar.crystal.xposed.systemui.PinReference
+import com.backbar.crystal.xposed.systemui.PinBackgroundPolicy
 
 /** Static sample numeral only. Tapping either tile replays its own motion. */
 @Composable
@@ -80,6 +81,8 @@ internal fun PinDesignChooser(ios: Boolean, enabled: Boolean, select: (Boolean) 
                         paint.shader = backdrop
                         canvas.drawRect(0f,0f,size.width,size.height,paint)
                         paint.shader = null
+                        canvas.drawColor(android.graphics.Color.argb(
+                            PinBackgroundPolicy.shadeAlpha(ms.toLong()), 0, 0, 0))
                         val matrix = android.graphics.Matrix()
                         matrix.setTranslate(-size.width*.5f,-size.height*.5f-pose.shift*r*2f)
                         matrix.postScale(1f/pose.scale,1f/pose.scale)
@@ -119,6 +122,8 @@ internal fun PinDesignChooser(ios: Boolean, enabled: Boolean, select: (Boolean) 
                         canvas.drawCircle(r, r, r, paint)
                         paint.shader = null
                     }
+                    paint.alpha = (255f * pose.alpha).toInt()
+                    if (glass) paint.setShadowLayer(r * .036f, 0f, r * .0104f, 0x85000000.toInt())
                     paint.typeface = face
                     paint.style = Paint.Style.FILL
                     paint.textAlign = Paint.Align.CENTER
@@ -126,10 +131,12 @@ internal fun PinDesignChooser(ios: Boolean, enabled: Boolean, select: (Boolean) 
                     paint.letterSpacing = 0f
                     canvas.drawText("2", r, r * (if (glass) 1.145f else 1.31f), paint)
                     if (glass) {
+                        paint.setShadowLayer(r * .05f, 0f, r * .016f, 0x66000000)
                         paint.textSize = r * .30f
-                        paint.letterSpacing = .092f
+                        paint.letterSpacing = .115f
                         canvas.drawText("ABC", r, r * 1.475f, paint)
                     }
+                    paint.clearShadowLayer()
                     canvas.restoreToCount(save)
                 }
                 Text(if (glass) "iOS Liquid Glass" else "ColorOS", color = tint, fontSize = 13.sp)

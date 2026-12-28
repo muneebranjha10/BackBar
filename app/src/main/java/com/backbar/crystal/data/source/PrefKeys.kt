@@ -76,6 +76,7 @@ object PrefKeys {
     const val SETTINGS_PHOTO = "settings_photo"
     const val BIXBY_GLASS = "bixby_glass"
     const val ASSISTANT_LIGHT = "assistant_light"
+    const val LOCK_DECK = "lock_deck_v73"
     const val STACK_NOTIFICATIONS = "stack_notifications"
     const val IOS_NOTIFICATION_CENTER = "ios_notification_center"
     const val COVER_CLOCK_STYLE = "cover_clock_style"

@@ -7,9 +7,8 @@ import android.view.ViewGroup
 /** Decorative heading in the same coordinate space as the card deck. */
 internal class StackHeader(group: ViewGroup) : Drawable() {
     private val d = group.resources.displayMetrics.density
+    private val font = NotificationFont(23f)
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 23f * d * group.resources.configuration.fontScale.coerceIn(.9f, 1.28f)
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         setShadowLayer(4*d, 0f, d, 0x88000000.toInt())
     }
     private val circle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -26,9 +25,10 @@ internal class StackHeader(group: ViewGroup) : Drawable() {
             hide(group)
             return
         }
+        val fontChanged = font.refresh(group,label,!attached)
         setBounds(hit.left, top, hit.right, hit.top)
         if (!attached) { group.overlay.add(this); attached = true }
-        if (opacity != alpha) { opacity = alpha; invalidateSelf() }
+        if (fontChanged || opacity != alpha) { opacity = alpha; invalidateSelf() }
     }
     fun closeAt(x: Float, y: Float) = attached && opacity > .94f &&
         x in (bounds.right - 52*d)..bounds.right.toFloat() &&

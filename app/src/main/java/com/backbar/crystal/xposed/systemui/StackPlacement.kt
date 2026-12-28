@@ -15,6 +15,15 @@ internal data class StackPlacement(val front: Float, val offset: Float, val bott
             return if (externalS23) (height * .77f).roundToInt() else height
         }
 
+        fun single(screenHeight: Int, hostY: Int, viewportBottom: Int, safetyLimit: Int,
+                   top: Float, height: Int): Float? {
+            if (screenHeight <= 0 || viewportBottom <= 0 || safetyLimit <= 0 ||
+                !top.isFinite() || top < 0f || height <= 0) return null
+            val bottom = minOf(viewportBottom.toFloat(), minOf(screenHeight * .806f,
+                safetyLimit.toFloat()) - hostY)
+            return (bottom - height).takeIf { it >= top }
+        }
+
         fun fit(screenHeight: Int, hostY: Int, viewportBottom: Int, safetyLimit: Int,
                 first: Float, firstHeight: Int, last: Float, count: Int, next: Float?,
                 density: Float): StackPlacement? {

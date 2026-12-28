@@ -345,7 +345,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                                         viewModel.onLevelChange(GlassLevel.PIN_DESIGN, if (it) 1f else 0f)
                                     }
                                     Spacer(Modifier.height(10.dp))
-                                    Text(if (iosPin) "For live refraction, remove any lock glass photo and enable your wallpaper in LiquidBar’s LSPosed scope. Select MIUI Geometry (com.miui.miwallpaper.geometry) or Samsung (com.samsung.android.wallpaper.live), then reboot."
+                                    Text(if (iosPin) "English digits and letters. Samsung handles fingerprint unlock. For live refraction, remove any lock glass photo and enable your wallpaper in LiquidBar’s LSPosed scope. Select MIUI Geometry (com.miui.miwallpaper.geometry) or Samsung (com.samsung.android.wallpaper.live), then reboot."
                                         else "DM Sans numbers, floating keys and falling dots.",
                                         color = Silver, fontSize = 13.sp)
                                 }
@@ -354,15 +354,26 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                         val cardsOn = state.settings.isOn(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS)
                         item(key = "lock_card_glass") {
                             RootedMenuRow("Liquid Glass notifications",
-                                if (cardsOn && !hasPinWallpaper) "Add a lock screen photo below or use a supported live wallpaper." else "Refracts your wallpaper behind Samsung’s notification cards.",
+                                if (hasPinWallpaper) "System blur and wallpaper refraction on Samsung notification cards." else "Uses system blur where available. Add a lock screen photo for refraction.",
                                 R.drawable.ic_section_notifications, cardsOn, enabled,
-                                { requestGlass(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, it) })
+                                { viewModel.onToggle(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, it) })
+                        }
+                        if (cardsOn) item(key = "lock_deck") {
+                            RootedMenuRow("Stack notifications",
+                                "Swipe down on cards for Stack, then Count. Swipe up to reverse, tap the count to reopen, or pinch to change views.",
+                                R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS), enabled,
+                                { viewModel.onToggle(GlassToggle.STACK_NOTIFICATIONS, it) })
+                        }
+                        if (cardsOn && state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS)) item(key = "deck_test") {
+                            GlassContainer(Panel, Modifier.fillMaxWidth(), exportForControls = false) {
+                                Column(Modifier.padding(16.dp)) { PreviewButtons(PreviewSurface.STACK) }
+                            }
                         }
                         item(key = "lock_glass_photo") {
                             RootedMenuRow(if (importing) "Saving photo…" else if (hasPinWallpaper)
                                 "Change lock glass photo" else "Add lock screen wallpaper",
                                 if (hasPinWallpaper) "Private copy saved. Replace it when you change your wallpaper."
-                                else "Required for static glass. Use the same image and crop as your lock screen.",
+                                else "Use the same image and crop as your lock screen for static refraction.",
                                 R.drawable.ic_section_lockscreen, enabled = !importing,
                                 onOpen = { if (!importing) { pendingGlass = null; pickPhoto() } })
                         }

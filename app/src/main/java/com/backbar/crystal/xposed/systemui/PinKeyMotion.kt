@@ -371,6 +371,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
 
         fun restartEntrance() {
             enter = true
+            nativeArrival = (root.field("mAppearAnimator") as? android.animation.Animator)?.isStarted == true
             retry.reset()
         }
 
@@ -484,7 +485,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
 
         fun attach() {
             runCatching { PinBackground.begin(root) }
-            runCatching { PinLockArtwork.showPanel(root) }
+            if (!ios) runCatching { PinLockArtwork.showPanel(root) }
             root.postDelayed(retryGlass, delays[0])
             tree.addOnPreDrawListener(this)
             root.postInvalidateOnAnimation()
@@ -528,7 +529,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     return@safe
                 }
                 runCatching { PinBackground.update(root) }
-                glyphs.update(layoutChanged || rescan || enter)
+                if (!ios) glyphs.update(layoutChanged || rescan || enter)
                 if (root.width == 0 || root.height == 0 || root.alpha <= 0f) return@safe
                 // Samsung can replace a single themed key without replacing
                 // the panel or reporting a new size. Retire the entire old set.
@@ -682,9 +683,10 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             }
             pressed = down
             val arriving = phase == PinKeyFrames.Phase.ARRIVE
-            // The Samsung panel already owns the entrance when its animator
-            // is running. Do not start a second set of ten animations.
-            if (ios && arriving && nativeArrival) return
+            // Leave a fallback layout, the delete action and any per-key
+            // OEM animation alone. A parent lift can coexist with a local fade.
+            if (ios && arriving && (nativePad || deleting ||
+                    view.animation?.let { it !== motion && !it.hasEnded() } == true)) return
             val from = pose
             val length = when {
                 ios && arriving -> IosPin.OPEN
@@ -699,7 +701,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             val reach = if (nativePad && !deleting) IosPin.GROWTH else growth
             val origin = pressOrigin
             val elapsed = downTimeMs
-            fun sample(t: Float) = if (ios && arriving) IosPin.entrance(row, column, t)
+            fun sample(t: Float) = if (ios && arriving) IosPin.entrance(row, column, t, nativeArrival)
                 else if (continuePress) IosPin.release(origin, elapsed, t, reach)
                 // A whole re-tap may land between renders during rebound.
                 // Run its full attack from the visible pose, even near peak.

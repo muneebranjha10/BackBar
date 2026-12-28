@@ -35,14 +35,6 @@ half4 glassBlur(float2 center, float extent) {
     // At nominal Clear radii these taps fit inside a single phone key.
     // Sample HWUI's bilinear bitmap directly instead of allocating an atlas.
     if (extent <= 0.0) return nativeMipBilinear(center);
-    // A small cross filter keeps wallpaper detail at native resolution.
-    if (frost > .5) {
-        float2 dx = float2(extent, 0.0);
-        float2 dy = dx.yx;
-        return nativeMipBilinear(center) * half(.52) +
-            (nativeMipBilinear(center - dx) + nativeMipBilinear(center + dx) +
-             nativeMipBilinear(center - dy) + nativeMipBilinear(center + dy)) * half(.12);
-    }
     float grid = exp2(nativeGlassLod(extent));
     float2 inner = float2(grid);
     float2 outer = inner * 2.0;
@@ -227,8 +219,8 @@ half4 main(float2 p) {
     if (coverage <= 0.0 && stroke <= 0.0) return half4(0.0);
 
     // NavigationGlassGeometry.Clear, in points converted to device pixels.
-    float lip = mix(18.0 * dp, min(16.0 * dp, .46 * extent), frost);
-    float bend = mix(32.5 * dp, min(22.0 * dp, .67 * extent), frost);
+    float lip = min(18.0 * dp, frost > .5 ? .52 * extent : 18.0 * dp);
+    float bend = min(32.5 * dp, frost > .5 ? .90 * extent : 32.5 * dp);
     float shift = nativeGlassDisplacement(sd, 1.0 / lip, -bend);
     // Expand the optical footprint along with the spring. Keep the
     // center aligned and pull detail inward most strongly at the rim.
@@ -237,57 +229,37 @@ half4 main(float2 p) {
     float2 ray = p + normal * shift * (1.0 + .12 * contact)
         - v * ((.065 + .095 * contact) * (1.0 - edgeWeight));
     if (frost > .5) {
-        // Keep the radial sampling continuous. A folded ray repeats strips
-        // of wallpaper around the perimeter of the small fingerprint keys.
-        float t = clamp(len / extent, 0.0, 1.0);
-        // A broad clear center and a narrow, curved shoulder. Preserve
-        // radial ordering and bring more of the outer wallpaper into view.
-        float t2 = t*t;
-        float t4 = t2*t2;
-        float magnification = 1.16 + .19 * contact;
-        float shoulder = .57 + .13 * contact;
-        ray = float2(radius) + v * (magnification - shoulder*t2 + (.20 + .04 * contact)*t4);
+        // Use the Clear shoulder with a bounded outward ray. The glass
+        // near the curved edge picks up colors just outside the circle.
+        float reach = .26 + .09 * contact;
+        ray = p - normal * shift * reach - v * (.075 + .09 * contact);
     }
     float opacity = nativeAtlasBlurOpacity(sd + shift, dp, float3(-extent / dp, 1.0, .5));
     // A soft edge during compression, with the digit drawn separately.
     opacity *= 1.0 + contact * (.20 + .58 * edgeWeight);
-    // Diffuse the resting center, leaving the rim and the expanded
-    // wallpaper detail clear. Reuse the same five taps at all radii.
-    float softRadius = min(mix(.43, .13, edgeWeight) * dp, .015 * extent)
-        * (1.0 - .78 * contact);
+    // Diffuse detail within a key only. Keep the lip and pressed face
+    // clearer and use the same normalized Glasmio footprint throughout.
+    float softRadius = min(mix(2.35, .63, edgeWeight) * dp, .071 * extent)
+        * (1.0 - .61 * contact);
     float blur = mix(.75 * dp * opacity, softRadius, frost);
     float3 sampled = float3(glassBlur(ray, blur).rgb);
     if (frost > .5) {
         float t = clamp(len / extent, 0.0, 1.0);
-        // Keep white legends readable without a separate dark center disk.
-        // Use the filtered texture directly, avoiding the Clear press matrix.
-        // As the face expands, sweep the reflected ray outward and align
-        // it radially. The reflection recedes before the color pulse.
-        float3 nearColor = clamp(sampled, 0.0, 1.0);
-        float2 reflectedRay = mix(float2(v.x * .91 + v.y * .38, v.y * .91 - v.x * .38),
-            v * 1.13, contact);
-        float3 reflected = float3(content.eval(float2(radius) + reflectedRay).rgb);
-        float3 rgb = mix(nearColor, max(nearColor, reflected),
-            (.08 + .36 * contact) * smoothstep(.34, .84, t));
-        float lum = dot(rgb, float3(.2126, .7152, .0722));
-        // Use the wallpaper hue rather than a fixed accent. Keep a shoulder
-        // for bright, neutral images so the native white digits stay legible.
         float pulse = clamp(press, 0.0, 1.0);
-        float chroma = max(rgb.r, max(rgb.g,rgb.b)) - min(rgb.r, min(rgb.g,rgb.b));
-        float saturation = smoothstep(.015,.16,chroma);
-        float tone = .114 + .300 * (1.0 - pow(max(1.0 - lum,0.0), 2.48));
-        float gain = 1.0 - exp(-5.4 * lum);
-        float energy = gain * (1.0 - smoothstep(.46, .97, lum));
-        tone += pulse * (.042 * (1.0-lum) + energy * (.33 + .29*saturation));
-        float3 body = float3(tone) + (rgb - lum) * (1.16 + pulse * (1.13 + .93 * energy));
-        float sky = clamp(.5 + .5 * dot(normal, float2(-.42, -.9075)), 0.0, 1.0);
-        float3 pearl = float3(.96, .985, 1.0);
-        float3 edge = mix(rgb, pearl, .074 + .06 * sky * sky);
-        float3 color = mix(body, edge, smoothstep(.77, 1.0, t) * (1.0 - .68*pulse));
-        float band = (t - (.978 - .011 * contact)) / (.026 + .008 * contact);
-        float light = smoothstep(.76,.88,t) * exp(-band * band) *
-            (.15 + .07 * contact) * sky * sky * sky;
-        color = mix(color, pearl, light + (.12 + .16 * sky) * smoothstep(.943, 1.0, t));
+        float3 rgb = clamp(sampled, 0.0, 1.0);
+        float3 pearl = float3(.97, .983, 1.0);
+        float3 body = clearFace(rgb * .82);
+        body = mix(body, pearl, .16 + .11 * pulse - .065 * edgeWeight);
+        // Roll off only the brightest samples behind the white type.
+        float lum = dot(body, float3(.2126, .7152, .0722));
+        body -= .115 * smoothstep(.60, .98, lum) * (1.0 - edgeWeight);
+        float poles = normal.y * normal.y;
+        float side = smoothstep(.85, .995, t) * (1.0 - poles);
+        body *= 1.0 - .15 * side;
+        float rim = nativeCasdfHighlightCoverage(sd, normal, dp, -.12, .68, 1.0);
+        float band = (t - (.951 - .025 * contact)) / .061;
+        float caustic = exp(-band * band) * poles * (.13 + .09 * pulse);
+        float3 color = mix(body, pearl, clamp(.76 * rim + caustic, 0.0, 1.0));
         return half4(clamp(color, 0.0, 1.0), 1.0);
     }
     float3 face = clearFace(sampled);

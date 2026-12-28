@@ -31,8 +31,8 @@ class IosPinTest {
         assertFalse(IosPin.canReuseBackdrop(0,0,true,false,true))
         assertFalse(IosPin.canReuseBackdrop(0,0,true,true,false))
     }
-    @Test fun colorOsIsPreservedUntilExplicitlyChanged() {
-        assertEquals(0f, GlassPrefMapper.default(GlassLevel.PIN_DESIGN), 0f)
+    @Test fun iosIsDefaultAndLegacyLayoutRemainsSelectable() {
+        assertEquals(1f, GlassPrefMapper.default(GlassLevel.PIN_DESIGN), 0f)
         assertEquals(PrefKeys.PIN_DESIGN, GlassPrefMapper.key(GlassLevel.PIN_DESIGN))
         assertTrue(PrefKeys.PIN_DESIGN in SyncedPrefKeys.all)
         assertFalse(PrefKeys.PIN_DESIGN in RecommendedGlassPreset.values())
@@ -70,19 +70,51 @@ class IosPinTest {
         listOf("0","1","","OK").forEach { assertEquals("", IosPin.legend(it)) }
     }
 
-    @Test fun entranceRemainsCenteredOnEveryRealTouchTarget() {
+    @Test fun entranceStaysInsideEachRealTouchTarget() {
         for (row in 0..3) for (col in 0..2) {
             var peak = 0f
             for (ms in 0L..IosPin.OPEN) {
                 val p = IosPin.entrance(row, col, ms.toFloat() / IosPin.OPEN)
-                assertEquals(0f, p.lateral, 0f)
-                assertEquals(0f, p.shift, 0f)
-                assertEquals(1f, p.alpha, 0f)
-                assertTrue(p.scale in .939f..1.036f)
+                assertTrue(p.lateral * p.lateral + p.shift * p.shift <= .25f * .25f)
+                assertTrue(p.alpha in 0f..1f)
+                assertTrue(p.scale in .759f..1.053f)
+                val moving = IosPin.entrance(row, col, ms.toFloat() / IosPin.OPEN, true)
+                assertEquals(0f, moving.shift, 0f)
+                assertEquals(0f, moving.lateral, 0f)
+                assertEquals(p.alpha, moving.alpha, 0f)
                 peak = maxOf(peak, p.scale)
             }
             assertTrue(peak > 1f)
             assertEquals(PinKeyFrames.rest, IosPin.entrance(row, col, 1f))
+        }
+    }
+
+    @Test fun entrySpreadsSymmetricallyAndZeroFollowsLast() {
+        val left = IosPin.entrance(0, 0, .15f)
+        val right = IosPin.entrance(0, 2, .15f)
+        assertTrue(left.lateral > 0f)
+        assertEquals(-left.lateral, right.lateral, 0f)
+        assertEquals(0f, IosPin.entrance(3, 1, .15f).alpha, 0f)
+        assertTrue(left.alpha > IosPin.entrance(2, 1, .15f).alpha)
+        assertTrue(IosPin.entrance(3, 1, .30f).shift < 0f)
+        for (row in 0..3) {
+            var alpha = 0f
+            for (ms in 0..400) {
+                val p = IosPin.entrance(row, 1, ms / 400f)
+                assertTrue(p.alpha >= alpha)
+                alpha = p.alpha
+            }
+            assertEquals(1f, alpha, 0f)
+        }
+    }
+
+    @Test fun interruptedOpeningFinishesOnTarget() {
+        for (ms in 0..400 step 5) {
+            val p = IosPin.entrance(3, 1, ms / 400f)
+            val held = IosPin.contact(p, true, 1f)
+            assertEquals(1f, held.alpha, 0f)
+            assertEquals(0f, held.shift, 0f)
+            assertEquals(PinKeyFrames.rest, IosPin.release(p, 15f, 1f, .08f))
         }
     }
 

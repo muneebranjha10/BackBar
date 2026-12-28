@@ -5,6 +5,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PinBackgroundTest {
+    @Test fun wallpaperLiftIsBoundedAndSettles() {
+        var previous = 56
+        for (age in -20L..400L) {
+            val alpha = PinBackgroundPolicy.shadeAlpha(age)
+            assertTrue(alpha in 42..previous)
+            previous = alpha
+        }
+        assertTrue(PinBackgroundPolicy.shadeAlpha(0) == 56)
+        assertTrue(PinBackgroundPolicy.shadeAlpha(260) == 42)
+        assertTrue(PinBackgroundPolicy.shadeAlpha(Long.MAX_VALUE) == 42)
+    }
+
     @Test fun tintOnlyTheVisibleFullSizeIosHost() {
         assertTrue(PinBackgroundPolicy.dim(true,true,true,true))
         assertFalse(PinBackgroundPolicy.dim(false,true,true,true))

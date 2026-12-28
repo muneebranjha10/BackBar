@@ -10,7 +10,7 @@ import android.widget.TextView
 
 /**
  * Only the two static labels in a verified Samsung number button.
- * Keep Samsung's label, including its choice of numeral and any shuffle.
+ * Keep Samsung's key order and shuffle. Localize only the painted numeral.
  * Never derive a digit from position or inspect the entry indicator.
  */
 internal class PinDigits private constructor(
@@ -21,6 +21,12 @@ internal class PinDigits private constructor(
     // A decorative legend on the existing number button. Only consult the
     // permanent numeral label, never the entry field or the pressed sequence.
     private val legend = if (ios) PinLegend(face) else null
+    private val originalTransform = number.transformationMethod
+    private val english = object : android.text.method.TransformationMethod {
+        override fun getTransformation(source: CharSequence, view: View) = IosPin.englishLabel(source)
+        override fun onFocusChanged(view: View, source: CharSequence, focused: Boolean,
+                                    direction: Int, rect: Rect?) = Unit
+    }
     private val gravity = number.gravity
     private val padding = number.includeFontPadding
     private val inset = Rect(number.paddingLeft, number.paddingTop, number.paddingRight, number.paddingBottom)
@@ -41,12 +47,14 @@ internal class PinDigits private constructor(
         if (!number.isShown || key.width <= 0 || key.height <= 0) return false
         if (!active) {
             active = true
+            if (ios && originalTransform == null) number.transformationMethod = english
             typography.apply()
             if (legend != null) key.overlay.add(legend)
             number.includeFontPadding = false
             number.setPadding(0, 0, 0, 0)
             number.gravity = Gravity.CENTER
-            number.setShadowLayer(pixels * .072f, 0f, pixels * .018f, 0xC0000000.toInt())
+            if (ios) number.setShadowLayer(pixels * .038f, 0f, pixels * .011f, 0x85000000.toInt())
+            else number.setShadowLayer(pixels * .072f, 0f, pixels * .018f, 0xC0000000.toInt())
         }
         if (number.paint.shader != null) {
             number.paint.shader = null
@@ -98,6 +106,7 @@ internal class PinDigits private constructor(
         active = false
         if (letters != null && lettersAlpha != null && letters.alpha == 0f) letters.alpha = lettersAlpha
         if (legend != null) (number.parent as? View)?.overlay?.remove(legend)
+        if (number.transformationMethod === english) number.transformationMethod = originalTransform
         typography.restore()
         if (number.gravity == Gravity.CENTER) number.gravity = gravity
         number.includeFontPadding = padding

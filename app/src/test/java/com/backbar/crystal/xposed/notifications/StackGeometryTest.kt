@@ -9,11 +9,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StackGeometryTest {
-    @Test fun stackIsOptInAndSyncedToBothHosts() {
+    @Test fun stackIsOptInAndIsolatedFromRetiredHomeSetting() {
         assertFalse(GlassPrefMapper.default(GlassToggle.STACK_NOTIFICATIONS))
-        assertEquals(PrefKeys.STACK_NOTIFICATIONS, GlassPrefMapper.key(GlassToggle.STACK_NOTIFICATIONS))
-        assertTrue(SyncedPrefKeys.all.contains(PrefKeys.STACK_NOTIFICATIONS))
-        assertNotEquals(PrefKeys.IOS_NOTIFICATION_CENTER, PrefKeys.STACK_NOTIFICATIONS)
+        assertEquals(PrefKeys.LOCK_DECK, GlassPrefMapper.key(GlassToggle.STACK_NOTIFICATIONS))
+        assertTrue(SyncedPrefKeys.all.contains(PrefKeys.LOCK_DECK))
+        assertFalse(SyncedPrefKeys.all.contains(PrefKeys.STACK_NOTIFICATIONS))
+        assertNotEquals(PrefKeys.IOS_NOTIFICATION_CENTER, PrefKeys.LOCK_DECK)
     }
 
     @Test fun rearStripsTaperUntilExpanded() {
