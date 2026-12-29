@@ -1,8 +1,8 @@
-name: Samsung tabs 3.2.3
+name: Glasmio Samsung tabs 3.2.4
 on:
   push:
-    branches: ['test/liquid-tabs-3.2.3']
-    paths: ['build321/**', '.github/workflows/tabs321.yml']
+    branches: ['test/liquid-tabs-3.2.4']
+    paths: ['build321/**','dock/**','.github/workflows/tabs321.yml']
 permissions:
   contents: read
 jobs:
@@ -10,10 +10,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Test Samsung projection control, Spotify navigation and assemble APK
-        run: bash build321/build.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/setup-java@v4
         with:
-          name: Liquid-Bar-Tabs-3.2.3
-          path: Liquid-Bar-Tabs-3.2.3.apk
-          if-no-files-found: error
+          java-version: '21'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.0'
+      - name: Check Glasmio component
+        run: |
+          sdkmanager 'platforms;android-37.1'
+          gradle -p dock checkReleaseAarMetadata --no-daemon

@@ -1,0 +1,3 @@
+-keep class tabs.samsung324.Dock { public *; }
+-repackageclasses 'tabs.samsung324.compiled'
+-keepnames class io.github.neoruaa.glasmio.glass.** { native <methods>; }
