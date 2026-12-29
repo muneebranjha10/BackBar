@@ -67,6 +67,32 @@ public final class SamsungBar {
         return v.getWidth()>=bar.getWidth()*.48f && v.getWidth()<=bar.getWidth()*1.6f &&
             v.getHeight()>=bar.getHeight()*.45f && v.getHeight()<=bar.getHeight()*1.8f;
     }
+    private static String name(View v){
+        try {return v.getId()>0?v.getResources().getResourceEntryName(v.getId()):"";}
+        catch(android.content.res.Resources.NotFoundException ignored){return "";}
+    }
+    // SESL draws the projected plate outside the tab frame. Only accept the
+    // app-specific frame AND its matching floating bottom ancestor.
+    private static final String BOTTOM="com.google.android.material.oneui.floatingactioncontainer.FloatingBottomLayout";
+    private static boolean projection(View v){
+        return v.getClass().getName().endsWith(".SeslProjectionView") && passive(v)
+                && (!(v instanceof ViewGroup)||((ViewGroup)v).getChildCount()==0);
+    }
+    private int oneUi(String pkg,ViewGroup row,int n){
+        boolean clock=pkg.equals("com.sec.android.app.clockpackage") && n==4;
+        boolean phone=pkg.equals("com.samsung.android.dialer") && n==3;
+        if(!clock&&!phone)return -1;
+        String frame=clock?"floating_bottom_tab_frame_layout":"bottom_container";
+        String outer=clock?"floating_bottom_tab_container":"floating_bottom_container";
+        boolean found=frame.equals(name(row));
+        int i=0;
+        for(ViewGroup p=parent(row);p!=null && i<chain.length;p=parent(p),i++){
+            chain[i]=p;
+            if(BOTTOM.equals(p.getClass().getName()))return found && outer.equals(name(p))?i:-1;
+            if(frame.equals(name(p)))found=true;
+        }
+        return -1;
+    }
     private static boolean decoration(View v,View bar){
         if(!passive(v)||!plate(v,bar))return false;
         if(v.getClass()==View.class)return true;
@@ -99,7 +125,9 @@ public final class SamsungBar {
         if(row!=source && source!=null)restore();
         int n=row.getChildCount();
         String pkg=bar.getContext().getPackageName();
-        int host=-1,depth=0;
+        int exact=oneUi(pkg,row,n);
+        int host=exact,depth=exact+1;
+        if(exact<0){
         for(ViewGroup p=parent(row);p!=null && depth<4;p=parent(p)){
             chain[depth++]=p;
             if(accepts(pkg,p.getClass().getName(),n)){host=depth-1;break;}
@@ -110,6 +138,7 @@ public final class SamsungBar {
             if(!passive(p)||!plate(p,bar))break;
             chain[depth++]=p;
         }
+        }
         View target=row,branch=row;
         int collapse=-1,limit=depth;
         for(int i=0;i<depth;i++){
@@ -118,9 +147,13 @@ public final class SamsungBar {
             for(int j=0;j<group.getChildCount();j++){
                 View v=group.getChildAt(j);
                 if(v==branch || v.getVisibility()==View.GONE || contains(v,bar))continue;
-                if(!decoration(v,bar)){other=true;break;}
+                if(!(exact>=0 && projection(v)) && !decoration(v,bar)){other=true;break;}
             }
-            if(other){limit=i+1;break;}
+            if(other){
+                if(exact<0){limit=i+1;break;}
+                branch=group;
+                continue;
+            }
             if(!replacement && collapse==i-1){target=group;collapse=i;}
             branch=group;
         }
@@ -146,7 +179,7 @@ public final class SamsungBar {
                 if(v==bar||v==row||v==hidden||v==source||contains(v,bar)||contains(v,row))continue;
                 if(retained(v)){
                     if(v.getVisibility()!=View.GONE)v.setVisibility(View.GONE);
-                }else if(v.getVisibility()==View.VISIBLE && ornaments<decorations.length && decoration(v,bar)){
+                }else if(v.getVisibility()==View.VISIBLE && ornaments<decorations.length && ((exact>=0 && projection(v)) || decoration(v,bar))){
                     decorations[ornaments++]=v;v.setVisibility(View.GONE);
                 }
             }
