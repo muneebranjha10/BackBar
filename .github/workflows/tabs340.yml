@@ -1,0 +1,40 @@
+name: YouTube Music glass tabs 3.4.0
+on:
+  push:
+    branches: ['test/liquid-tabs-3.4.0']
+    paths: ['music340/**', '.github/workflows/tabs340.yml']
+permissions:
+  contents: read
+concurrency:
+  group: tabs340
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Android SDK and verify base
+        run: |
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          echo "$tools" >> "$GITHUB_PATH"
+          echo "JAR=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)" >> "$GITHUB_ENV"
+          echo "8dbaf481c1fe5dc8252ed03458e2516db2b1cd6cb2af074c23ce9f4ee4263853  Liquid-Bar-Tabs-3.3.6-build260.apk" | sha256sum -c -
+          unzip -p Liquid-Bar-Tabs-3.3.6-build260.apk META-INF/xposed/scope.list
+      - name: Build and validate module
+        if: hashFiles('music340/build.py') != ''
+        run: |
+          python3 music340/build.py Liquid-Bar-Tabs-3.3.6-build260.apk aligned.apk --jar "$JAR"
+          python3 music340/links.py aligned.apk
+          export TEST_PASS=$(openssl rand -hex 24)
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -alias tabs -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=Liquid Bar Tabs Test 264" -storepass:env TEST_PASS
+          out=Liquid-Bar-Tabs-3.4.0-build264.apk
+          apksigner sign --ks "$RUNNER_TEMP/test.jks" --ks-pass env:TEST_PASS --v4-signing-enabled false --out "$out" aligned.apk
+          python3 music340/build.py Liquid-Bar-Tabs-3.3.6-build260.apk "$out" --verify-signed
+          sha256sum "$out"
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('music340/build.py') != ''
+        with:
+          name: Liquid-Bar-Tabs-3.4.0-build264
+          path: Liquid-Bar-Tabs-3.4.0-build264.apk
+          if-no-files-found: error
