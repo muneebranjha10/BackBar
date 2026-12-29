@@ -4,8 +4,8 @@ java -Xmx4g -jar apktool.jar d -r Liquid-Bar-Tabs-3.2.0.apk -o decoded
 cd decoded
 find . -iname '*scope*list' -exec grep spotify {} + || true
 cd smali/io/github/offlineglass/hook/adapters/spotify
-for f in TargetSpecKt NativeAdapter SpotifyNativeTabs HookSignalsKt SpotifyNavigationState; do
+for f in SpotifyAdapter SpotifyNavigationIndex SpotifyBackdropScene; do
 echo "$f"
 grep -E '^\.method|const-string' "$f.smali" | cut -c1-230
 done
-grep -vE '^ *($|\.line|#)' SpotifyNativeTabs.smali |head -500
+sed -n '/^\.method .*\(find\|resolve\|match\|Source\|Candidate\|Hook\|get.*[Ss]ignal\)/,/^\.end method/p' SpotifyAdapter.smali |grep -vE '^ *($|\.line|#)'|head -550
