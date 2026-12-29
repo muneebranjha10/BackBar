@@ -21,3 +21,10 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.1'
           gradle -p dock assembleRelease --no-daemon
+      - name: Assemble module and verify signatures
+        run: bash build321/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Liquid-Bar-Tabs-3.2.4
+          path: Liquid-Bar-Tabs-3.2.4.apk
+          if-no-files-found: error
