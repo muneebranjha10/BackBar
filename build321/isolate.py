@@ -11,7 +11,7 @@ rename={}
 shared={}
 for name in dupes:
     src=dock[name].read_text()
-    if ' native ' in src or name.endswith('/LiquidMenuNativeField'):
+    if name.endswith('/LiquidMenuNativeField'):
         shared[name]=base[name].read_text()
         continue
     assert name.startswith(('androidx/','android/support/')),name

@@ -6,7 +6,7 @@ android {
     namespace = "tabs.samsung324"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
-        minSdk = 31
+        minSdk = 34
         targetSdk = 37
     }
     buildFeatures { compose = true }
