@@ -121,7 +121,7 @@ assert '->getLayoutKnown()Z' in section and '->findFirst(' in section
 assert '"navigation_bar"' in s and 'MainLayoutContentContainerView"' in s
 # Continue through the normal attached, visible, measured portrait matcher.
 # Keep the original landscape path gated until the model is known.
-gate=r'(if-nez p0, :cond_0\s+)(return-object p2)'
+gate=r'(if-nez p0, :cond_0(?:\s|\.line [0-9]+|#[^\n]*)+)(return-object p2)'
 new,n=re.subn(gate,r'''\1invoke-virtual {p1}, Landroid/view/View;->getResources()Landroid/content/res/Resources;
     move-result-object v0
     invoke-virtual {v0}, Landroid/content/res/Resources;->getConfiguration()Landroid/content/res/Configuration;
