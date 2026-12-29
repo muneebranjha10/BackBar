@@ -1,7 +1,7 @@
-# Liquid Bar Tabs 3.3.4 · test build 258
+# Liquid Bar Tabs 3.3.6 · build 260
 
-[Download the signed test APK](https://github.com/muneebranjha10/BackBar/raw/refs/heads/test/liquid-tabs-3.3.4/Liquid-Bar-Tabs-3.3.4-build258.apk) · [Snapchat changes, build scripts and test plan](snap334/README.md)
+[Download the signed APK](https://github.com/muneebranjha10/BackBar/raw/refs/heads/test/liquid-tabs-3.3.6/Liquid-Bar-Tabs-3.3.6-build260.apk) · [Patch, build instructions and tests](music336/README.md)
 
-This test brings the module's YouTube-style tab layout to Snapchat. The glass host draws the capsule and moving selection. Snapchat keeps its own tab order, badges where detectable, tap targets and swipe handling. The previous merged build and its scripts remain available under [3.3.3](merge333/README.md).
+YouTube Music touch compatibility test for Android 15+ and LSPosed. Install over 3.3.5, then force-stop and reopen YouTube Music. This branch retains the Snapchat and YouTube adaptations from 3.3.4.
 
-Android 15+ and LSPosed are required. Install over test build 257, keep Snapchat in scope, then restart Snapchat. Only the module is updated. The test certificate matches build 257. Live device testing is pending.
+Music uses its own controls with a translucent background and animated selection. Live refraction is disabled in Music. Device confirmation is pending.
