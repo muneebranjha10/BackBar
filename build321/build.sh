@@ -31,16 +31,16 @@ python3 build321/patch.py
 java -Xmx4g -jar apktool.jar b -j 3 decoded -o rebuilt.apk
 python3 build321/pack.py
 zipalign -P 16 -f 4 unsigned.apk aligned.apk
-out=Liquid-Bar-Tabs-3.2.1.apk
-keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storepass android -keypass android -alias test -dname "CN=Liquid Bar Tabs 3.2.1 Test" -keyalg RSA -keysize 3072 -validity 3650
+out=Liquid-Bar-Tabs-3.2.2.apk
+keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storepass android -keypass android -alias test -dname "CN=Liquid Bar Tabs 3.2.2 Test" -keyalg RSA -keysize 3072 -validity 3650
 apksigner sign --ks "$RUNNER_TEMP/test.jks" --ks-pass pass:android --out "$out" aligned.apk
 apksigner verify --verbose --print-certs "$out"
 apksigner verify --print-certs Liquid-Bar-Tabs-3.2.0.apk
 zipalign -c -P 16 4 "$out"
-aapt dump badging "$out" | grep '^package:' | grep "versionCode='245'" | grep "versionName='3.2.1'"
+aapt dump badging "$out" | grep '^package:' | grep "versionCode='246'" | grep "versionName='3.2.2'"
 python3 - <<'PY'
 import zipfile,re
-with zipfile.ZipFile('Liquid-Bar-Tabs-3.2.0.apk') as a,zipfile.ZipFile('Liquid-Bar-Tabs-3.2.1.apk') as b:
+with zipfile.ZipFile('Liquid-Bar-Tabs-3.2.0.apk') as a,zipfile.ZipFile('Liquid-Bar-Tabs-3.2.2.apk') as b:
     for n in a.namelist():
         if n in ('classes.dex','AndroidManifest.xml') or re.fullmatch('META-INF/[^/]+\\.(SF|RSA|DSA|EC|MF)',n,re.I):continue
         assert a.read(n)==b.read(n),n

@@ -5,10 +5,8 @@ import android.graphics.drawable.Drawable;
 import android.animation.ValueAnimator;
 
 public final class SamsungBar {
-    private View hidden, shell;
+    private View hidden;
     private ViewGroup source;
-    private Drawable background;
-    private float elevation;
     private NavigationTabMotion motion;
     private final Path capsule = new Path();
     private int width, height, count;
@@ -32,40 +30,127 @@ public final class SamsungBar {
         default: return false;
         }
     }
-    public void restore() {
-        if(hidden!=null && hidden.getVisibility()==View.GONE)hidden.setVisibility(View.VISIBLE);
-        if(shell!=null) {
-            if(shell.getBackground()==null && background!=null)shell.setBackground(background);
-            if(shell.getElevation()==0)shell.setElevation(elevation);
+    // Keep references only for this overlay's lifetime. Samsung can reinstall
+    // the surface drawable when changing page, wallpaper or dark mode.
+    private static final class Surface {
+        View view;
+        Drawable bg,fg;
+        float elevation,z;
+        void clear(View v){
+            if(view!=v){restore();view=v;}
+            if(v.getBackground()!=null){bg=v.getBackground();v.setBackground(null);}
+            if(v.getForeground()!=null){fg=v.getForeground();v.setForeground(null);}
+            if(v.getElevation()!=0){elevation=v.getElevation();v.setElevation(0);}
+            if(v.getTranslationZ()!=0){z=v.getTranslationZ();v.setTranslationZ(0);}
         }
-        hidden=shell=source=null; background=null; motion=null; down=false; previous=0;
+        void restore(){
+            if(view==null)return;
+            if(bg!=null && view.getBackground()==null)view.setBackground(bg);
+            if(fg!=null && view.getForeground()==null)view.setForeground(fg);
+            if(view.getElevation()==0)view.setElevation(elevation);
+            if(view.getTranslationZ()==0)view.setTranslationZ(z);
+            view=null;bg=fg=null;elevation=z=0;
+        }
+    }
+    private final Surface[] layers=new Surface[8];
+    private final ViewGroup[] chain=new ViewGroup[8];
+    private final View[] decorations=new View[8];
+    private int ornaments;
+    private static ViewGroup parent(View v){
+        return v.getParent() instanceof ViewGroup?(ViewGroup)v.getParent():null;
+    }
+    private static boolean passive(View v){
+        return !v.isClickable() && !v.isLongClickable() && !v.isFocusable() &&
+            v.getContentDescription()==null;
+    }
+    private static boolean plate(View v,View bar){
+        return v.getWidth()>=bar.getWidth()*.48f && v.getWidth()<=bar.getWidth()*1.6f &&
+            v.getHeight()>=bar.getHeight()*.45f && v.getHeight()<=bar.getHeight()*1.8f;
+    }
+    private static boolean decoration(View v,View bar){
+        if(!passive(v)||!plate(v,bar))return false;
+        if(v.getClass()==View.class)return true;
+        String id="";
+        try {if(v.getId()>0)id=v.getResources().getResourceEntryName(v.getId()).toLowerCase(java.util.Locale.ROOT);}
+        catch(android.content.res.Resources.NotFoundException ignored){}
+        return (!(v instanceof ViewGroup)||((ViewGroup)v).getChildCount()==0) &&
+            (id.contains("background")||id.endsWith("_bg")||id.contains("shadow")||id.contains("backdrop"));
+    }
+    private boolean retained(View v){
+        for(int i=0;i<ornaments;i++)if(decorations[i]==v)return true;
+        return false;
+    }
+    private void resetLayers(){
+        for(Surface s:layers)if(s!=null)s.restore();
+        while(ornaments>0){
+            View d=decorations[--ornaments];decorations[ornaments]=null;
+            if(d.getVisibility()==View.GONE)d.setVisibility(View.VISIBLE);
+        }
+    }
+    public void restore() {
+        resetLayers();
+        if(hidden!=null && hidden.getVisibility()==View.GONE)hidden.setVisibility(View.VISIBLE);
+        hidden=source=null;motion=null;down=false;previous=0;
+        java.util.Arrays.fill(chain,null);
     }
     public void update(View bar, ViewGroup row) {
         if(row==null || !row.isAttachedToWindow() || !bar.isShown() || bar.getAlpha()<=0 ||
-           bar.getWidth()==0 || bar.getHeight()==0 || contains(row,bar) ||
-           !(row.getParent() instanceof ViewGroup)) { restore(); return; }
-        ViewGroup host=(ViewGroup)row.getParent();
+           bar.getWidth()==0 || bar.getHeight()==0 || contains(row,bar)) { restore();return; }
+        if(row!=source && source!=null)restore();
         int n=row.getChildCount();
-        if(!accepts(bar.getContext().getPackageName(),host.getClass().getName(),n)){
-            restore();return;
+        String pkg=bar.getContext().getPackageName();
+        int host=-1,depth=0;
+        for(ViewGroup p=parent(row);p!=null && depth<4;p=parent(p)){
+            chain[depth++]=p;
+            if(accepts(pkg,p.getClass().getName(),n)){host=depth-1;break;}
         }
-        // Never collapse a parent of the replacement or a sibling action such as Search.
-        View target=host;
-        for(int i=0;i<host.getChildCount();i++){
-            View child=host.getChildAt(i);
-            if(child!=row && child.getVisibility()!=View.GONE)target=row;
+        if(host<0){restore();return;}
+        // Only follow compact wrappers directly enclosing the verified tab host.
+        for(ViewGroup p=parent(chain[host]);p!=null && depth<host+4;p=parent(p)){
+            if(!passive(p)||!plate(p,bar))break;
+            chain[depth++]=p;
         }
-        if(contains(host,bar))target=row;
-        if(hidden!=target || source!=row || count!=n) {
-            restore();
-            if(!row.isShown() || row.getHeight()<=0 || row.getWidth()<=0)return;
-            hidden=target;source=row;count=n;
-            if(target==row){
-                shell=host; background=host.getBackground(); elevation=host.getElevation();
-                host.setBackground(null);host.setElevation(0);
+        View target=row,branch=row;
+        int collapse=-1,limit=depth;
+        for(int i=0;i<depth;i++){
+            ViewGroup group=chain[i];
+            boolean replacement=contains(group,bar),other=false;
+            for(int j=0;j<group.getChildCount();j++){
+                View v=group.getChildAt(j);
+                if(v==branch || v.getVisibility()==View.GONE || contains(v,bar))continue;
+                if(!decoration(v,bar)){other=true;break;}
             }
+            if(other){limit=i+1;break;}
+            if(!replacement && collapse==i-1){target=group;collapse=i;}
+            branch=group;
+        }
+        if(hidden!=target || source!=row || count!=n) {
+            if(hidden!=null) {
+                resetLayers();
+                if(hidden.getVisibility()==View.GONE)hidden.setVisibility(View.VISIBLE);
+            }
+            if(row.getHeight()<=0 || row.getWidth()<=0 || !row.isShown()){restore();return;}
+            hidden=target;source=row;count=n;
         }
         if(hidden.getVisibility()!=View.GONE)hidden.setVisibility(View.GONE);
+        for(int i=0;i<layers.length;i++){
+            if(i<=collapse || i>=limit){
+                if(layers[i]!=null)layers[i].restore();
+                continue;
+            }
+            ViewGroup group=chain[i];
+            if(layers[i]==null)layers[i]=new Surface();
+            layers[i].clear(group);
+            for(int j=0;j<group.getChildCount();j++){
+                View v=group.getChildAt(j);
+                if(v==bar||v==row||v==hidden||v==source||contains(v,bar)||contains(v,row))continue;
+                if(retained(v)){
+                    if(v.getVisibility()!=View.GONE)v.setVisibility(View.GONE);
+                }else if(v.getVisibility()==View.VISIBLE && ornaments<decorations.length && decoration(v,bar)){
+                    decorations[ornaments++]=v;v.setVisibility(View.GONE);
+                }
+            }
+        }
     }
     public boolean active(){return hidden!=null;}
     public boolean isCollapsed(View v){return v!=null && v==hidden && v.getVisibility()==View.GONE;}

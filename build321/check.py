@@ -6,6 +6,7 @@ def emit(name,body):
     p.parent.mkdir(parents=True,exist_ok=True)
     p.write_text('package '+name.rsplit('.',1)[0]+'; public '+body)
 emit('android.graphics.drawable.Drawable','class Drawable {}')
+emit('android.content.res.Resources','class Resources { public static class NotFoundException extends RuntimeException {} public String getResourceEntryName(int id){return "";} }')
 emit('android.graphics.Path','class Path {}')
 emit('android.animation.ValueAnimator','class ValueAnimator {}')
 emit('android.view.View','''class View {
@@ -16,9 +17,15 @@ emit('android.view.View','''class View {
  public View getParent(){return parent;}public boolean isAttachedToWindow(){return true;}
  public float getAlpha(){return 1;} public int getHeight(){return 120;}public int getWidth(){return 900;}
  public boolean isShown(){return visibility==0 && (parent==null||parent.isShown());}
- public float getElevation(){return 0;} public void setElevation(float f){}
- public android.graphics.drawable.Drawable getBackground(){return null;}
- public void setBackground(android.graphics.drawable.Drawable d){}
+ public boolean button;public boolean isClickable(){return button;}public boolean isLongClickable(){return false;}
+ public boolean isFocusable(){return false;}public String getContentDescription(){return null;}
+ public int getId(){return -1;} public android.content.res.Resources getResources(){return null;}
+ private float elevation,z;private android.graphics.drawable.Drawable bg,fg;
+ public float getElevation(){return elevation;} public void setElevation(float f){elevation=f;}
+ public float getTranslationZ(){return z;} public void setTranslationZ(float f){z=f;}
+ public android.graphics.drawable.Drawable getForeground(){return fg;}public void setForeground(android.graphics.drawable.Drawable d){fg=d;}
+ public android.graphics.drawable.Drawable getBackground(){return bg;}
+ public void setBackground(android.graphics.drawable.Drawable d){bg=d;}
 }''')
 emit('android.view.ViewGroup','''class ViewGroup extends View {
  java.util.ArrayList<View> children=new java.util.ArrayList<>();
@@ -41,9 +48,29 @@ test='''class Check {
     assert b.isCollapsed(host) && !row.isShown() && bar.isShown();
     assert b.owns(row.getChildAt(0));
     b.restore();assert row.isShown();
+    android.view.ViewGroup outer=new android.view.ViewGroup();
+    outer.add(host);b.update(bar,row);b.update(bar,row);
+    assert b.isCollapsed(outer) && !row.isShown() && bar.isShown();
+    b.restore();assert outer.isShown();
+    android.view.View plate=new android.view.View();
+    android.view.View search=new android.view.View();search.button=true;
+    outer.add(plate);outer.add(search);
+    android.graphics.drawable.Drawable bg=new android.graphics.drawable.Drawable();
+    outer.setBackground(bg);outer.setForeground(bg);outer.setElevation(9);outer.setTranslationZ(2);
+    b.update(bar,row);assert !plate.isShown() && search.isShown() && !host.isShown();
+    assert outer.getBackground()==null && outer.getForeground()==null && outer.getElevation()==0;
+    outer.setBackground(bg);plate.setVisibility(0);b.update(bar,row);
+    assert !plate.isShown() && outer.getBackground()==null && outer.getTranslationZ()==0;
+    b.restore();assert outer.getBackground()==bg && outer.getForeground()==bg && outer.getElevation()==9;
+    assert outer.getTranslationZ()==2 && plate.isShown() && search.isShown();
+    System.out.println(pkg+" outer capsule, sibling plate, rebind, Search and restore passed");
     host.add(bar);b.update(bar,row);
     assert b.isCollapsed(row) && bar.isShown() && host.isShown();
     b.update(bar,null);assert row.isShown() && !b.active();
+    android.view.ViewGroup middle=new android.view.ViewGroup();
+    host.children.remove(row);host.add(middle);middle.add(row);
+    b.update(bar,row);assert b.isCollapsed(middle) && bar.isShown() && !row.isShown();
+    b.restore();assert row.isShown();
     System.out.println(pkg+" GONE, nested replacement and restore passed");
  }
  public static void main(String[] args){
