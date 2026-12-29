@@ -11,7 +11,7 @@ def once(a,b):
 a='.field private chrome317:Ltabs/samsung321/SamsungBar;'
 once(a,a+'\n.field private dock324:Landroid/view/View;\n.field private failed324:Z')
 a='    :chrome_done\n'
-once(a,'''    sget v2, Landroid/os/Build$VERSION;->SDK_INT
+once(a,'''    sget v2, Landroid/os/Build$VERSION;->SDK_INT:I
     const/16 v3, 0x22
     if-lt v2, v3, :chrome_done
     iget-boolean v0, p0, @->failed324:Z
