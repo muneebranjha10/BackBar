@@ -30,6 +30,10 @@ java -Xmx4g -jar apktool.jar d -r Liquid-Bar-Tabs-3.2.0.apk -o decoded
 python3 build321/patch.py
 python3 build321/dock.py
 java -Xmx4g -jar apktool.jar b -j 3 decoded -o rebuilt.apk
+dockapk=$(find dock/build/outputs/apk/release -name '*.apk' | head -1)
+java -Xmx4g -jar apktool.jar d -r "$dockapk" -o component
+python3 build321/isolate.py
+java -Xmx4g -jar apktool.jar b -j 3 component -o component.apk
 python3 build321/pack.py
 zipalign -P 16 -f 4 unsigned.apk aligned.apk
 out=Liquid-Bar-Tabs-3.2.4.apk

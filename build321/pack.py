@@ -32,7 +32,7 @@ with zipfile.ZipFile('Liquid-Bar-Tabs-3.2.0.apk') as base, zipfile.ZipFile('rebu
     def dexes(z):return [n for n in z.namelist() if re.fullmatch('classes[0-9]*.dex',n)]
     used=classes(Path('dex/classes.dex').read_bytes())
     for name in dexes(base):used.update(classes((new if name=='classes.dex' else base).read(name)))
-    dock=next(Path('dock/build/outputs/apk/release').glob('*.apk'))
+    dock=Path('component.apk')
     present=set()
     with zipfile.ZipFile(dock) as lib:
         for i,n in enumerate(dexes(lib),dex+1):
