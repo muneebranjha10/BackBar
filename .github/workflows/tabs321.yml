@@ -19,5 +19,5 @@ jobs:
           gradle-version: '9.6.0'
       - name: Check Glasmio component
         run: |
-          sdkmanager 'platforms;android-37.1'
-          gradle -p dock checkReleaseAarMetadata --no-daemon
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.1'
+          gradle -p dock assembleRelease --no-daemon
