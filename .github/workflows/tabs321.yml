@@ -1,7 +1,7 @@
-name: Samsung tabs 3.2.2
+name: Samsung tabs 3.2.3
 on:
   push:
-    branches: ['test/liquid-tabs-3.2.2']
+    branches: ['test/liquid-tabs-3.2.3']
     paths: ['build321/**', '.github/workflows/tabs321.yml']
 permissions:
   contents: read
@@ -10,10 +10,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Test tab containers and motion, build and verify 3.2.2
+      - name: Inspect existing Spotify navigation adapter
         run: bash build321/build.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Liquid-Bar-Tabs-3.2.2
-          path: Liquid-Bar-Tabs-3.2.2.apk
-          if-no-files-found: error
