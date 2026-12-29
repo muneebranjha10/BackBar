@@ -67,6 +67,8 @@ public final class SamsungBar {
         }
         if(hidden.getVisibility()!=View.GONE)hidden.setVisibility(View.GONE);
     }
+    public boolean active(){return hidden!=null;}
+    public boolean isCollapsed(View v){return v!=null && v==hidden && v.getVisibility()==View.GONE;}
     public boolean owns(View v){return hidden!=null && contains(hidden,v) && hidden.isAttachedToWindow();}
     public int clip(View owner, Canvas canvas) {
         int w=owner.getWidth(),h=owner.getHeight();

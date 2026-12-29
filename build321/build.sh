@@ -12,6 +12,7 @@ if ! command -v kotlinc; then
   export PATH="$PWD/kotlinc/bin:$PATH"
 fi
 mkdir dex obj
+python3 build321/check.py
 kotlinc build321/NavigationTabMotion.kt -jvm-target 1.8 -d obj
 kotlinc -cp obj build321/Test.kt -d test
 kotlin -classpath obj:test TestKt

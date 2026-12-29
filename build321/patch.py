@@ -51,4 +51,53 @@ for method,reg,res,this in [('refreshGalleryRow()V','v0','v1','p0'),('performNav
     new=section.replace(a,extra+a)
     j=new.index('    move-result '+res,new.index(a))+len('    move-result '+res)
     once(section,new[:j]+'\n    :handled321'+new[j:])
+# Exclude only the collapsed native view from the host's ancestor check.
+# A real hidden screen or parent must still suppress the glass bar.
+i=s.index('.method private final ancestorsAreVisible(')
+section=s[i:s.index('.end method',i)]
+new=section.replace('.locals 3',f'''.locals 4
+    iget-object v3, p0, {H}->chrome317:{B}''')
+a='    invoke-virtual {p1}, Landroid/view/View;->getVisibility()I'
+assert new.count(a)==1
+new=new.replace(a,f'''    if-eqz v3, :read321
+    invoke-virtual {{v3,p1}}, {B}->isCollapsed(Landroid/view/View;)Z
+    move-result v1
+    if-nez v1, :cond_1
+    :read321
+'''+a)
+once(section,new)
+a='    const/4 v4, 0x4\n\n    .line'
+i=s.index('    :goto_3',s.index('    :chrome_done'))
+j=s.index('    if-eq v3, v4, :cond_7',i)
+assert j-i<1800
+s=s[:j]+f'''    iget-object v5, p0, {H}->chrome317:{B}
+    if-eqz v5, :legacy321
+    invoke-virtual {{v5,v2}}, {B}->isCollapsed(Landroid/view/View;)Z
+    move-result v5
+    if-nez v5, :cond_7
+    :legacy321
+'''+s[j:]
+# Keep the old alpha-based suppressors away from the Samsung source.
+# Use the Android visibility path only while the replacement owns that row.
+i=s.index('    :chrome_done')
+j=s.index('.end method',i)
+pre=s[i:j]
+def guard(m):
+    guard.index+=1
+    label=':keepNative321_'+str(guard.index)
+    return f'''    iget-object v5, p0, {H}->chrome317:{B}
+    if-eqz v5, {label}_normal
+    invoke-virtual {{v5}}, {B}->active()Z
+    move-result v5
+    if-nez v5, {label}
+    {label}_normal
+{m.group(0)}
+    {label}'''
+guard.index=0
+# v5 is scratch at each call site. Preserve the receiver and arguments.
+pat=r'    invoke-(?:interface|direct) [^\n]+(?:->suppressNative(?:ChromeEarly|Chrome|BottomChrome|BottomChromeOnRebind|RedrawnBottomBar)|AppNativeChromeController;->update)\([^\n]+'
+pre=re.sub(pat,guard,pre)
+print('Legacy suppressors guarded',guard.index)
+assert guard.index==7
+s=s[:i]+pre+s[j:]
 Path('decoded/'+file).write_text(s)
