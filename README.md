@@ -1,16 +1,9 @@
-# Liquid Bar Tabs 3.2.0 · Test build
+# Liquid Bar Tabs 3.3.3 · build 257
 
-[Signed APK](./Liquid-Bar-Tabs-3.2.0.apk) · [Source patch for 3.1.9](./Liquid-Bar-Tabs-3.2.0-source-patch.zip)
+[Download the signed test APK](https://github.com/muneebranjha10/BackBar/raw/refs/heads/test/liquid-tabs-3.3.3/Liquid-Bar-Tabs-3.3.3-build257.apk) · [Changes, build scripts and test steps](merge333/README.md)
 
-Open Performance or Effects in the module, select a preset and tap Apply. Reopen the target app. To compare Ultra and Potato, turn off Auto battery saver during testing.
+This combines the Snapchat adapter and live preset refresh from 3.2.5 with the Optimisation menu, Samsung and YouTube fixes, Glasmio tuning and smaller asset set from 3.3.2. Android 15+ and LSPosed are required. On-device testing is pending.
 
-This build changes settings synchronization and hides detected native Samsung tab surfaces while preserving their controls. Check Phone, Gallery and Clock for a second background while scrolling and switching tabs. Visual behavior on a Galaxy S23 remains unverified.
+**New test certificate.** Save your settings first. Uninstall the previous Liquid Bar Tabs module before installing this build, then re-enable it in LSPosed and review its scope.
 
-The ZIP contains the changes against 3.1.9 and rebuild instructions in README320.md.
-
-## SHA-256
-
-```
-4671fa983db0a3a485a4bd6a7d44235dea6e28ecfc4c1912786dee60c7ff5bac  Liquid-Bar-Tabs-3.2.0.apk
-f4aeff5d38a08e981cb5c48a642957f7d00b91b193eb004d0c5da76bdde4709a  Liquid-Bar-Tabs-3.2.0-source-patch.zip
-```
+The earlier 3.2.0 APK and 3.2.4 project files are historical. The current build is under `merge333/`. The two developer input APKs are required for the merge. To recover the signed output from this branch alone, run `python3 merge333/restore.py`.
