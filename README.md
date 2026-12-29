@@ -1,9 +1,7 @@
-# Liquid Bar Tabs 3.3.3 · build 257
+# Liquid Bar Tabs 3.3.4 · test build 258
 
-[Download the signed test APK](https://github.com/muneebranjha10/BackBar/raw/refs/heads/test/liquid-tabs-3.3.3/Liquid-Bar-Tabs-3.3.3-build257.apk) · [Changes, build scripts and test steps](merge333/README.md)
+[Download the signed test APK](https://github.com/muneebranjha10/BackBar/raw/refs/heads/test/liquid-tabs-3.3.4/Liquid-Bar-Tabs-3.3.4-build258.apk) · [Snapchat changes, build scripts and test plan](snap334/README.md)
 
-This combines the Snapchat adapter and live preset refresh from 3.2.5 with the Optimisation menu, Samsung and YouTube fixes, Glasmio tuning and smaller asset set from 3.3.2. Android 15+ and LSPosed are required. On-device testing is pending.
+This test brings the module's YouTube-style tab layout to Snapchat. The glass host draws the capsule and moving selection. Snapchat keeps its own tab order, badges where detectable, tap targets and swipe handling. The previous merged build and its scripts remain available under [3.3.3](merge333/README.md).
 
-**New test certificate.** Save your settings first. Uninstall the previous Liquid Bar Tabs module before installing this build, then re-enable it in LSPosed and review its scope.
-
-The earlier 3.2.0 APK and 3.2.4 project files are historical. The current build is under `merge333/`. The two developer input APKs are required for the merge. To recover the signed output from this branch alone, run `python3 merge333/restore.py`.
+Android 15+ and LSPosed are required. Install over test build 257, keep Snapchat in scope, then restart Snapchat. Only the module is updated. The test certificate matches build 257. Live device testing is pending.
