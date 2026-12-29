@@ -8,7 +8,7 @@ with zipfile.ZipFile('Liquid-Bar-Tabs-3.2.0.apk') as base, zipfile.ZipFile('rebu
         if re.fullmatch('META-INF/[^/]+\\.(SF|RSA|DSA|EC|MF)',name,re.I):continue
         data=(new if name=='classes.dex' else base).read(name)
         if name=='AndroidManifest.xml':
-            for old,fresh in [(code(244),code(246)),('3.2.0'.encode('utf-16le'),'3.2.2'.encode('utf-16le'))]:
+            for old,fresh in [(code(244),code(247)),('3.2.0'.encode('utf-16le'),'3.2.3'.encode('utf-16le'))]:
                 assert data.count(old)==1
                 data=data.replace(old,fresh)
         info=copy.copy(f)

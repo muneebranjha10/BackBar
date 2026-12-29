@@ -74,6 +74,96 @@ public final class SamsungBar {
     // SESL draws the projected plate outside the tab frame. Only accept the
     // app-specific frame AND its matching floating bottom ancestor.
     private static final String BOTTOM="com.google.android.material.oneui.floatingactioncontainer.FloatingBottomLayout";
+    // One UI projects the plate into its own FrameLayout outside the tab row.
+    // Resolve the tab's start_first projection through the component API.
+    // Leave end_first, action mode and the toolbar projections intact.
+    private final Plate plateController=new Plate();
+    private static final class Plate {
+        ViewGroup container;
+        View projection,first;
+        int original;
+        long retry;
+        static View get(View owner,String method) throws ReflectiveOperationException {
+            java.lang.reflect.Method m=owner.getClass().getMethod(method);
+            m.setAccessible(true);
+            Object result=m.invoke(owner);
+            return result instanceof View?(View)result:null;
+        }
+        void restore(){
+            if(first!=null && first.getVisibility()==View.GONE)first.setVisibility(original);
+            container=null;projection=null;first=null;retry=0;
+        }
+        static String outer(String pkg) {
+            switch(pkg){
+            case "com.samsung.android.dialer": return "floating_bottom_container";
+            case "com.sec.android.app.clockpackage": return "floating_bottom_tab_container";
+            case "com.sec.android.gallery3d": return "tab_layout_floating_container";
+            default:return "";
+            }
+        }
+        static String frame(String pkg){
+            switch(pkg){
+            case "com.samsung.android.dialer":return "bottom_container";
+            case "com.sec.android.app.clockpackage":return "floating_bottom_tab_frame_layout";
+            default:return "tab_layout";
+            }
+        }
+        void update(View bar,ViewGroup row){
+            if(!bar.isShown()||bar.getAlpha()<=0||bar.getWidth()==0||bar.getHeight()==0){restore();return;}
+            if(first!=null && container.isAttachedToWindow() && contains(container,first)
+                && container.getRootView()==bar.getRootView() && (row==null || contains(container,row))){
+                enforce();return;
+            }
+            long now=android.os.SystemClock.uptimeMillis();
+            if(now<retry)return;
+            restore();retry=now+350;
+            String pkg=bar.getContext().getPackageName(), id=outer(pkg);
+            if(id.isEmpty())return;
+            ViewGroup group=null;
+            boolean found=false;
+            String childId=frame(pkg);
+            View cursor=row;
+            for(int i=0;i<12 && cursor!=null;i++,cursor=parent(cursor)){
+                if(childId.equals(name(cursor)))found=true;
+                if(found && BOTTOM.equals(cursor.getClass().getName()) && id.equals(name(cursor))){
+                    group=(ViewGroup)cursor;break;
+                }
+            }
+            if(group==null){
+                int outerId=bar.getResources().getIdentifier(id,"id",pkg);
+                int innerId=bar.getResources().getIdentifier(childId,"id",pkg);
+                if(outerId==0||innerId==0)return;
+                View candidate=bar.getRootView().findViewById(outerId);
+                if(candidate==null || !BOTTOM.equals(candidate.getClass().getName())
+                    || candidate.findViewById(innerId)==null)return;
+                group=(ViewGroup)candidate;
+            }
+            try{
+                View panel=get(group,"getProjectionView$material_release");
+                if(panel==null || !contains(group,panel))return;
+                View start=get(panel,"getPrjBgStartFirstView");
+                if(start==null || start instanceof ViewGroup || !contains(panel,start)
+                        || start==bar || start.isClickable())return;
+                original=start.getVisibility();
+                container=group;projection=panel;first=start;
+                enforce();
+                android.util.Log.i("LiquidTabs323",pkg+" plate="+start.getClass().getName()+" host="+id);
+            }catch(ReflectiveOperationException|RuntimeException ignored){
+                retry=now+3000;
+            }
+        }
+        void enforce(){
+            if(first!=null && first.getVisibility()!=View.GONE)first.setVisibility(View.GONE);
+        }
+    }
+    public void sync(View bar,ViewGroup row){
+        update(bar,row);
+        plateController.update(bar,row);
+    }
+    public void detach(){
+        plateController.restore();
+        restore();
+    }
     private static boolean projection(View v){
         return v.getClass().getName().endsWith(".SeslProjectionView") && passive(v)
                 && (!(v instanceof ViewGroup)||((ViewGroup)v).getChildCount()==0);
@@ -81,9 +171,9 @@ public final class SamsungBar {
     private int oneUi(String pkg,ViewGroup row,int n){
         boolean clock=pkg.equals("com.sec.android.app.clockpackage") && n==4;
         boolean phone=pkg.equals("com.samsung.android.dialer") && n==3;
-        if(!clock&&!phone)return -1;
-        String frame=clock?"floating_bottom_tab_frame_layout":"bottom_container";
-        String outer=clock?"floating_bottom_tab_container":"floating_bottom_container";
+        if(!clock&&!phone && !(pkg.equals("com.sec.android.gallery3d") && n>=3 && n<=5))return -1;
+        String frame=Plate.frame(pkg);
+        String outer=Plate.outer(pkg);
         boolean found=frame.equals(name(row));
         int i=0;
         for(ViewGroup p=parent(row);p!=null && i<chain.length;p=parent(p),i++){
@@ -189,6 +279,7 @@ public final class SamsungBar {
     public boolean isCollapsed(View v){return v!=null && v==hidden && v.getVisibility()==View.GONE;}
     public boolean owns(View v){return hidden!=null && contains(hidden,v) && hidden.isAttachedToWindow();}
     public int clip(View owner, Canvas canvas) {
+        plateController.enforce();
         int w=owner.getWidth(),h=owner.getHeight();
         if(h<=0 || w<h*2)return -1;
         if(w!=width || h!=height){

@@ -12,6 +12,8 @@ def once(a,b):
     global s
     assert s.count(a)==1,a
     s=s.replace(a,b)
+once(B+'->update(Landroid/view/View;Landroid/view/ViewGroup;)V',B+'->sync(Landroid/view/View;Landroid/view/ViewGroup;)V')
+once(B+'->restore()V',B+'->detach()V')
 a='.method public draw(Landroid/graphics/Canvas;)V\n    .locals 2'
 once(a,a[:-1]+'10')
 fields=['indicatorPosition','indicatorScaleX','indicatorScaleY','pressProgress']
@@ -101,3 +103,61 @@ print('Legacy suppressors guarded',guard.index)
 assert guard.index==7
 s=s[:i]+pre+s[j:]
 Path('decoded/'+file).write_text(s)
+# 9.2.10.3040 nests navigation_bar beneath navigation_bar_wrapper in one
+# variant. The stock recursive search already supports both, but used to
+# return before searching whenever the semantic model had not arrived.
+adapter=Path('decoded/smali/io/github/offlineglass/hook/adapters/spotify')
+sf=adapter/'SpotifyAdapter.smali'
+st=adapter/'SpotifyNavigationState.smali'
+native=adapter/'SpotifyNativeTabs.smali'
+nativeText=native.read_text()
+indices=nativeText.split('.method public final indices()')[1].split('.end method')[0]
+assert all(x in indices for x in ('renderedIndices','premiumAvailable','createEnabled'))
+s=sf.read_text()
+i=s.index('.method public findNavigation(Landroid/view/View;')
+j=s.index('.end method',i)
+section=s[i:j]
+assert '->getLayoutKnown()Z' in section and '->findFirst(' in section
+assert '"navigation_bar"' in s and 'MainLayoutContentContainerView"' in s
+# Continue through the normal attached, visible, measured portrait matcher.
+# Keep the original landscape path gated until the model is known.
+gate=r'(if-nez p0, :cond_0\s+)(return-object p2)'
+new,n=re.subn(gate,r'''\1invoke-virtual {p1}, Landroid/view/View;->getResources()Landroid/content/res/Resources;
+    move-result-object v0
+    invoke-virtual {v0}, Landroid/content/res/Resources;->getConfiguration()Landroid/content/res/Configuration;
+    move-result-object v0
+    iget v0, v0, Landroid/content/res/Configuration;->orientation:I
+    const/4 v1, 0x1
+    if-eq v0, v1, :cond_0
+    \2''',section)
+assert n==1
+marker='    new-instance p1, Lio/github/offlineglass/hook/NavigationCandidate;'
+assert new.count(marker)==1
+# Keep a weak reference only, as the activity can be destroyed on rotation.
+new=new.replace(marker,'''    new-instance v0, Ljava/lang/ref/WeakReference;
+    invoke-direct {v0,p0}, Ljava/lang/ref/WeakReference;-><init>(Ljava/lang/Object;)V
+    sput-object v0, Lio/github/offlineglass/hook/adapters/spotify/SpotifyAdapter;->matched323:Ljava/lang/ref/WeakReference;\n'''+marker)
+once(section,new)
+i=re.search(r'(?m)^\.field ',s).start()
+s=s[:i]+'.field public static volatile matched323:Ljava/lang/ref/WeakReference;\n'+s[i:]
+sf.write_text(s)
+# Preserve normal indices as soon as Spotify publishes them. During initial
+# loading only a verified, attached navigation container enables fallback.
+s=nativeText
+i=s.index('.method public final getLayoutKnown()Z')
+section=s[i:s.index('.end method',i)]
+assert section.count('const/4 p0, 0x0')==1
+new=section.replace('const/4 p0, 0x0','''sget-object p0, Lio/github/offlineglass/hook/adapters/spotify/SpotifyAdapter;->matched323:Ljava/lang/ref/WeakReference;
+    if-eqz p0, :unknown323
+    invoke-virtual {p0}, Ljava/lang/ref/WeakReference;->get()Ljava/lang/Object;
+    move-result-object p0
+    check-cast p0, Landroid/view/ViewGroup;
+    if-eqz p0, :unknown323
+    invoke-virtual {p0}, Landroid/view/View;->isAttachedToWindow()Z
+    move-result p0
+    return p0
+    :unknown323
+    const/4 p0, 0x0''')
+once(section,new)
+native.write_text(s)
+print('Spotify portrait matcher, optional tab flags and native model precedence checked')

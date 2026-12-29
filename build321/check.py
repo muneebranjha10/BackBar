@@ -6,12 +6,16 @@ def emit(name,body):
     p.parent.mkdir(parents=True,exist_ok=True)
     p.write_text('package '+name.rsplit('.',1)[0]+'; public '+body)
 emit('android.graphics.drawable.Drawable','class Drawable {}')
-emit('android.content.res.Resources','class Resources { public static class NotFoundException extends RuntimeException {} public String getResourceEntryName(int id){return new String[]{"","bottom_container","floating_bottom_container","floating_bottom_tab_frame_layout","floating_bottom_tab_container","floating_bottom_frame_layout"}[id];} }')
+emit('android.content.res.Resources','class Resources { public static class NotFoundException extends RuntimeException {} public int getIdentifier(String id,String t,String pkg){return 0;} public String getResourceEntryName(int id){return new String[]{"","bottom_container","floating_bottom_container","floating_bottom_tab_frame_layout","floating_bottom_tab_container","floating_bottom_frame_layout","tab_layout","tab_layout_floating_container"}[id];} }')
+emit('android.os.SystemClock','class SystemClock {public static long uptimeMillis(){return 10000;}}')
+emit('android.util.Log','class Log {public static int i(String tag,String s){return 0;}}')
 emit('android.graphics.Path','class Path {}')
 emit('android.animation.ValueAnimator','class ValueAnimator {}')
 emit('android.view.View','''class View {
  public static final int VISIBLE=0,GONE=8;
  public String pkg;public ViewGroup parent;int visibility;
+ public View getRootView(){return parent==null?this:parent.getRootView();}
+ public View findViewById(int id){return null;}
  public View getContext(){return this;}public String getPackageName(){return pkg;}
  public int getVisibility(){return visibility;}public void setVisibility(int a){visibility=a;}
  public View getParent(){return parent;}public boolean isAttachedToWindow(){return true;}
@@ -33,7 +37,16 @@ emit('android.view.ViewGroup','''class ViewGroup extends View {
  public int getChildCount(){return children.size();}
  public View getChildAt(int i){return children.get(i);}
 }''')
-emit('com.google.android.material.oneui.floatingactioncontainer.FloatingBottomLayout','class FloatingBottomLayout extends android.view.ViewGroup { public int getHeight(){return 400;} }')
+emit('com.google.android.material.oneui.floatingactioncontainer.FloatingBottomLayout','''class FloatingBottomLayout extends android.view.ViewGroup {
+ public int getHeight(){return 400;}
+ public static class ObfuscatedPanel extends android.view.ViewGroup {
+    public android.view.View start=new android.view.View(),end=new android.view.View();
+    public ObfuscatedPanel(){add(start);add(end);}
+    public android.view.View getPrjBgStartFirstView(){return start;}
+ }
+ public ObfuscatedPanel panel=new ObfuscatedPanel();
+ public ObfuscatedPanel getProjectionView$material_release(){return panel;}
+}''')
 emit('com.google.android.material.oneui.floatingactioncontainer.SeslProjectionView','class SeslProjectionView extends android.view.View { public int getWidth(){return 1800;} }')
 cases=[('com.samsung.android.dialer','com.samsung.android.dialer.tab.view.TabLayout',3),
 ('com.sec.android.app.clockpackage','com.sec.android.app.clockpackage.common.view.ClockTabLayout',4),
@@ -91,7 +104,25 @@ test='''class Check {
     b.restore();frame.id=5;b.update(bar,row);assert !b.active() && bg.isShown();
     System.out.println(pkg+" SESL projection isolation and action preservation passed");
  }
+ static void leaf(String pkg,int n,int id) {
+    com.google.android.material.oneui.floatingactioncontainer.FloatingBottomLayout root=new com.google.android.material.oneui.floatingactioncontainer.FloatingBottomLayout();
+    android.view.ViewGroup row=new android.view.ViewGroup(), frame=new android.view.ViewGroup();
+    android.view.View bar=new android.view.View();bar.pkg=pkg;root.id=id+1;frame.id=id;
+    root.add(frame);frame.add(row);root.add(root.panel);root.add(bar);
+    for(int i=0;i<n;i++)row.add(new android.view.View());
+    SamsungBar b=new SamsungBar();
+    b.sync(bar,row);
+    assert root.panel.start.getVisibility()==8 && root.panel.end.isShown() && bar.isShown();
+    root.panel.start.setVisibility(0);b.sync(bar,row);
+    assert root.panel.start.getVisibility()==8 && root.panel.end.isShown();
+    b.detach();assert root.panel.start.isShown() && row.isShown();
+    System.out.println(pkg+" direct start projection, re-show and detach passed");
+ }
  public static void main(String[] args){
+    leaf("com.samsung.android.dialer",3,1);
+    leaf("com.sec.android.app.clockpackage",4,3);
+    leaf("com.sec.android.gallery3d",4,6);
+
     projected("com.samsung.android.dialer",3,1);
     projected("com.sec.android.app.clockpackage",4,3);
 

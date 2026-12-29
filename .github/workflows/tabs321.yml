@@ -10,5 +10,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Inspect existing Spotify navigation adapter
+      - name: Test Samsung projection control, Spotify navigation and assemble APK
         run: bash build321/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Liquid-Bar-Tabs-3.2.3
+          path: Liquid-Bar-Tabs-3.2.3.apk
+          if-no-files-found: error
