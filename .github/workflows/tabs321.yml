@@ -1,0 +1,21 @@
+name: Samsung tabs 3.2.1
+on:
+  push:
+    branches: ['test/liquid-tabs-3.2.1']
+    paths: ['build321/**', '.github/workflows/tabs321.yml']
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          ls -la
+          git ls-files | head -80
+          if test -f build321/build.sh; then bash build321/build.sh; fi
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('Liquid-Bar-Tabs-3.2.1.apk') != ''
+        with:
+          name: Liquid-Bar-Tabs-3.2.1
+          path: Liquid-Bar-Tabs-3.2.1.apk
