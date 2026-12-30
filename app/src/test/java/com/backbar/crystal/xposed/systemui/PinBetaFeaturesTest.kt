@@ -9,6 +9,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PinBetaFeaturesTest {
+    @Test fun obsoleteSettingsCannotReachSystemUi() {
+        val retired = setOf("glass_center_v1", "lock_deck_v73", "ios_notification_center",
+            "stack_notifications", "crystal_lockscreen_cards", "notifications", "heads_up",
+            "lockscreen_notifications", "ios_lockscreen_gestures", "liquid_pin_design")
+        val synced = com.backbar.crystal.data.mapper.SyncedPrefKeys.all
+        assertTrue(retired.intersect(synced).isEmpty())
+        assertTrue(PrefKeys.PIN_KEY_MOTION in synced)
+    }
+
     @Test fun homeSlideIsUnavailableAndAbsentFromEnabledDefaults() {
         assertFalse(BuildConfig.HOME_SLIDE_AVAILABLE)
         assertFalse(GlassPrefMapper.default(GlassToggle.HOME_COVER_GLASS))
