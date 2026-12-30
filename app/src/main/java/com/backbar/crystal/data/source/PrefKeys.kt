@@ -30,13 +30,6 @@ object PrefKeys {
     const val MEDIA_TINT = "media_tint"
     const val BACKGROUND_DIM = "background_dim"
     const val BACKGROUND_BLUR = "background_blur"
-    const val NOTIFICATIONS = "notifications"
-    const val NOTIFICATION_TINT = "notification_tint"
-    const val NOTIFICATION_FOOTER_TINT = "notification_footer_tint"
-    const val HEADS_UP = "heads_up"
-    const val HEADS_UP_TINT = "heads_up_tint"
-    const val LOCKSCREEN_NOTIFICATIONS = "lockscreen_notifications"
-    const val LOCKSCREEN_NOTIFICATION_TINT = "lockscreen_notification_tint"
     const val LOCKSCREEN_SHORTCUTS = "lockscreen_shortcuts"
     const val LOCKSCREEN_SHORTCUT_TINT = "lockscreen_shortcut_tint"
     const val LOCKSCREEN_CLOCK = "lockscreen_clock"
@@ -59,31 +52,23 @@ object PrefKeys {
     const val SWITCH_COLOR_GREEN = "native_switch_color_green"
     const val SWITCH_SINGLE_TAP = "native_switch_single_tap"
     const val SEARCH_BARS = "liquid_search_bars"
-    const val PIN_DESIGN = "liquid_pin_design"
     const val PHONE_TABS = "phone_glasmio_tabs"
     const val CLOCK_TABS = "clock_glasmio_tabs"
     const val PIN_KEY_MOTION = "pin_key_motion"
     const val CRYSTAL_PIN_SURFACES = "crystal_pin_surfaces"
-    const val CRYSTAL_LOCKSCREEN_CARDS = "crystal_lockscreen_cards"
-    const val IOS_LOCKSCREEN_GESTURES = "ios_lockscreen_gestures"
     const val IOS_NAV_BAR = "ios_nav_bar"
     const val FLUID_UNLOCK_DURATION = "fluid_unlock_duration_ms"
     const val DEFAULT_FLUID_UNLOCK_DURATION = 650f
     const val FLUID_UNLOCK = "fluid_unlock"
     const val FACE_UNLOCK_MOTION = "face_unlock_motion"
-    const val GLASS_CENTER = "glass_center_v1"
     const val HOME_COVER_GLASS = "home_cover_glass"
     const val SETTINGS_PHOTO = "settings_photo"
     const val BIXBY_GLASS = "bixby_glass"
     const val ASSISTANT_LIGHT = "assistant_light"
-    const val LOCK_DECK = "lock_deck_v73"
-    const val STACK_NOTIFICATIONS = "stack_notifications"
-    const val IOS_NOTIFICATION_CENTER = "ios_notification_center"
     const val COVER_CLOCK_STYLE = "cover_clock_style"
     const val COVER_CLOCK_SIZE = "cover_clock_size"
     const val COVER_CLOCK_POSITION = "cover_clock_position"
     const val COVER_CLOCK_COLOR = "cover_clock_color"
-    const val NOTIFICATION_STYLE = "liquid_notification_style"
     const val BACK_BAR_STYLE = "back_bar_style"
     const val NAV_BAR_STYLE = "ios_nav_bar_style"
     const val GLOBAL_GLASS_TINT = "global_glass_tint"
@@ -138,9 +123,6 @@ object PrefKeys {
         FOOTER,
         BRIGHTNESS,
         MEDIA,
-        NOTIFICATIONS,
-        HEADS_UP,
-        LOCKSCREEN_NOTIFICATIONS,
         LOCKSCREEN_SHORTCUTS,
         LOCKSCREEN_CLOCK,
         FINGERPRINT,
@@ -178,10 +160,6 @@ object PrefKeys {
     const val DEFAULT_MEDIA_TINT = 60f
     const val DEFAULT_BACKGROUND_DIM = 40f
     const val DEFAULT_BACKGROUND_BLUR = 40f
-    const val DEFAULT_NOTIFICATION_TINT = 55f
-    const val DEFAULT_NOTIFICATION_FOOTER_TINT = 30f
-    const val DEFAULT_HEADS_UP_TINT = 55f
-    const val DEFAULT_LOCKSCREEN_NOTIFICATION_TINT = 55f
     const val DEFAULT_LOCKSCREEN = true
     const val DEFAULT_LOCKSCREEN_SHORTCUT_TINT = 30f
     const val DEFAULT_LOCKSCREEN_CLOCK_TINT = 60f

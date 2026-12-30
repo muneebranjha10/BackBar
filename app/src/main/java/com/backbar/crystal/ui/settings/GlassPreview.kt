@@ -165,7 +165,7 @@ private fun pieceShape(piece: PreviewPiece, scale: Float): Shape {
 @Preview(widthDp = 411, heightDp = 860)
 @Composable
 private fun QuickSettingsPreviews() {
-    PreviewSheet(listOf(GlassPage.TILES, GlassPage.FOOTER, GlassPage.BRIGHTNESS, GlassPage.NOTIFICATIONS))
+    PreviewSheet(listOf(GlassPage.TILES, GlassPage.FOOTER, GlassPage.BRIGHTNESS))
 }
 
 @Preview(widthDp = 411, heightDp = 860)

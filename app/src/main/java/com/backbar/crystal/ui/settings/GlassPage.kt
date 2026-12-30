@@ -67,34 +67,6 @@ enum class GlassPage(
         true,
         listOf(GlassLevel.MEDIA_TINT)
     ),
-    NOTIFICATIONS(
-        R.string.mod_notifications,
-        R.string.page_notifications_title,
-        R.string.mod_notifications_summary,
-        GlassToggle.NOTIFICATIONS,
-        GlassSurface.NOTIFICATIONS,
-        true,
-        emptyList(),
-        listOf(StyleParam.REFRACTION, StyleParam.REFLECTION, StyleParam.RIM, StyleParam.SHADOW)
-    ),
-    HEADS_UP(
-        R.string.mod_heads_up,
-        R.string.page_heads_up_title,
-        R.string.mod_heads_up_summary,
-        GlassToggle.HEADS_UP,
-        GlassSurface.HEADS_UP,
-        true,
-        listOf(GlassLevel.HEADS_UP_TINT)
-    ),
-    LOCKSCREEN_NOTIFICATIONS(
-        R.string.mod_lockscreen_notifications,
-        R.string.page_lockscreen_notifications_title,
-        R.string.mod_lockscreen_notifications_summary,
-        GlassToggle.LOCKSCREEN_NOTIFICATIONS,
-        GlassSurface.LOCKSCREEN_NOTIFICATIONS,
-        true,
-        listOf(GlassLevel.LOCKSCREEN_NOTIFICATION_TINT)
-    ),
     LOCKSCREEN_SHORTCUTS(
         R.string.mod_lockscreen_shortcuts,
         R.string.page_lockscreen_shortcuts_title,

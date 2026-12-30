@@ -30,20 +30,14 @@ object SystemUiModule {
         "IosNavBar" to IosNavBar::install,
         "LockWallpaperTracker" to {
             LockWallpaperTracker.install {
+                LockWallpaperFrames.forgetWallpaper()
                 PinKeyMotion.onBackdropChanged()
                 LockscreenHomeIndicator.textureChanged()
-                if (GlassConfig.iosNotificationCenter || GlassConfig.lockCardGlass)
-                    IosNotificationCards.onWallpaperChanged()
             }
         },
         "WallpaperSurfaceSource" to WallpaperSurfaceSource::install,
-        "LiquidBanners" to LiquidBanners::install,
-        "LockNotificationStack" to LockNotificationStack::install,
-        "IosNotificationCards" to IosNotificationCards::install,
         "LockscreenHomeIndicator" to LockscreenHomeIndicator::install,
-        "GlassCenter" to com.backbar.crystal.center.GlassCenter::install,
         "NativeFaceSwipe" to NativeFaceSwipe::install,
-        "LockscreenGestureRouter" to LockscreenGestureRouter::install,
         "NativeCrystalSwitch" to { NativeCrystalSwitch.install(quickPanelDetails = true) { GlassConfig.enabled && ModulePrefs.boolean(PrefKeys.CRYSTAL_SWITCHES, false) } },
         "QuickPanelComposeSwitch" to QuickPanelComposeSwitch::install
     ) + if (BuildConfig.HOME_SLIDE_AVAILABLE) listOf<Pair<String, () -> Int>>(
@@ -60,8 +54,6 @@ object SystemUiModule {
         BackGestureGlass::refresh,
         PinKeyMotion::refresh,
         IosNavBar::refresh,
-        LockNotificationStack::refresh,
-        IosNotificationCards::refresh,
         LockscreenHomeIndicator::refresh,
         NativeCrystalSwitch::refresh,
         QuickPanelComposeSwitch::refresh
@@ -102,7 +94,6 @@ object SystemUiModule {
         }
         HookEnv.owner = ""
         CapturePacing.start(::refreshAll)
-        WindowBlurState.start { IosNotificationCards.refresh() }
         startReporter()
     }
 

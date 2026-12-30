@@ -15,9 +15,6 @@ object GlassPrefMapper {
         GlassToggle.BRIGHTNESS -> PrefKeys.BRIGHTNESS
         GlassToggle.MEDIA -> PrefKeys.MEDIA
         GlassToggle.SHADE_BACKGROUND -> PrefKeys.ORIGINAL_SHADE_BACKGROUND
-        GlassToggle.NOTIFICATIONS -> PrefKeys.NOTIFICATIONS
-        GlassToggle.HEADS_UP -> PrefKeys.HEADS_UP
-        GlassToggle.LOCKSCREEN_NOTIFICATIONS -> PrefKeys.LOCKSCREEN_NOTIFICATIONS
         GlassToggle.LOCKSCREEN_SHORTCUTS -> PrefKeys.LOCKSCREEN_SHORTCUTS
         GlassToggle.LOCKSCREEN_CLOCK -> PrefKeys.LOCKSCREEN_CLOCK
         GlassToggle.FINGERPRINT -> PrefKeys.FINGERPRINT
@@ -32,18 +29,13 @@ object GlassPrefMapper {
         GlassToggle.CLOCK_TABS -> PrefKeys.CLOCK_TABS
         GlassToggle.PIN_KEY_MOTION -> PrefKeys.PIN_KEY_MOTION
         GlassToggle.CRYSTAL_PIN_SURFACES -> PrefKeys.CRYSTAL_PIN_SURFACES
-        GlassToggle.CRYSTAL_LOCKSCREEN_CARDS -> PrefKeys.CRYSTAL_LOCKSCREEN_CARDS
-        GlassToggle.IOS_LOCKSCREEN_GESTURES -> PrefKeys.IOS_LOCKSCREEN_GESTURES
         GlassToggle.IOS_NAV_BAR -> PrefKeys.IOS_NAV_BAR
         GlassToggle.FLUID_UNLOCK -> PrefKeys.FLUID_UNLOCK
         GlassToggle.FACE_UNLOCK_MOTION -> PrefKeys.FACE_UNLOCK_MOTION
-        GlassToggle.GLASS_CENTER -> PrefKeys.GLASS_CENTER
         GlassToggle.HOME_COVER_GLASS -> PrefKeys.HOME_COVER_GLASS
-        GlassToggle.IOS_NOTIFICATION_CENTER -> PrefKeys.IOS_NOTIFICATION_CENTER
         GlassToggle.SETTINGS_PHOTO -> PrefKeys.SETTINGS_PHOTO
         GlassToggle.BIXBY_GLASS -> PrefKeys.BIXBY_GLASS
         GlassToggle.ASSISTANT_LIGHT -> PrefKeys.ASSISTANT_LIGHT
-        GlassToggle.STACK_NOTIFICATIONS -> PrefKeys.LOCK_DECK
         GlassToggle.SLIDERS -> PrefKeys.SLIDERS
         GlassToggle.BUTTONS -> PrefKeys.BUTTONS
         GlassToggle.VOLUME_PANEL -> PrefKeys.VOLUME_PANEL
@@ -70,17 +62,15 @@ object GlassPrefMapper {
         GlassToggle.BIXBY_GLASS -> false
         GlassToggle.ASSISTANT_LIGHT -> false
         GlassToggle.PHONE_TABS, GlassToggle.CLOCK_TABS, GlassToggle.PIN_KEY_MOTION -> false
-        GlassToggle.CRYSTAL_PIN_SURFACES, GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, GlassToggle.IOS_LOCKSCREEN_GESTURES, GlassToggle.IOS_NAV_BAR, GlassToggle.FLUID_UNLOCK, GlassToggle.FACE_UNLOCK_MOTION, GlassToggle.GLASS_CENTER, GlassToggle.HOME_COVER_GLASS, GlassToggle.IOS_NOTIFICATION_CENTER, GlassToggle.STACK_NOTIFICATIONS -> false
-        GlassToggle.SEARCH_BARS, GlassToggle.SWITCH_COLOR_GREEN, GlassToggle.SWITCHES, GlassToggle.LAUNCHER_POPUP, GlassToggle.NOTIFICATIONS,
+        GlassToggle.CRYSTAL_PIN_SURFACES, GlassToggle.IOS_NAV_BAR, GlassToggle.FLUID_UNLOCK, GlassToggle.FACE_UNLOCK_MOTION, GlassToggle.HOME_COVER_GLASS -> false
+        GlassToggle.SEARCH_BARS, GlassToggle.SWITCH_COLOR_GREEN, GlassToggle.SWITCHES, GlassToggle.LAUNCHER_POPUP,
         GlassToggle.SHADE_BACKGROUND, GlassToggle.INSTALLER_DIALOGS -> false
-        GlassToggle.LOCKSCREEN_NOTIFICATIONS, GlassToggle.LOCKSCREEN_SHORTCUTS, GlassToggle.LOCKSCREEN_CLOCK, GlassToggle.FINGERPRINT, GlassToggle.BOUNCER -> PrefKeys.DEFAULT_LOCKSCREEN
+        GlassToggle.LOCKSCREEN_SHORTCUTS, GlassToggle.LOCKSCREEN_CLOCK, GlassToggle.FINGERPRINT, GlassToggle.BOUNCER -> PrefKeys.DEFAULT_LOCKSCREEN
         else -> PrefKeys.DEFAULT_MODULE
     }
 
     fun key(level: GlassLevel): String = when (level) {
         GlassLevel.GLOBAL_GLASS_TINT -> PrefKeys.GLOBAL_GLASS_TINT
-        GlassLevel.PIN_DESIGN -> PrefKeys.PIN_DESIGN
-        GlassLevel.NOTIFICATION_STYLE -> PrefKeys.NOTIFICATION_STYLE
         GlassLevel.BACK_BAR_STYLE -> PrefKeys.BACK_BAR_STYLE
         GlassLevel.NAV_BAR_STYLE -> PrefKeys.NAV_BAR_STYLE
         GlassLevel.COVER_CLOCK_STYLE -> PrefKeys.COVER_CLOCK_STYLE
@@ -96,10 +86,6 @@ object GlassPrefMapper {
         GlassLevel.MEDIA_TINT -> PrefKeys.MEDIA_TINT
         GlassLevel.BACKGROUND_DIM -> PrefKeys.BACKGROUND_DIM
         GlassLevel.BACKGROUND_BLUR -> PrefKeys.BACKGROUND_BLUR
-        GlassLevel.NOTIFICATION_TINT -> PrefKeys.NOTIFICATION_TINT
-        GlassLevel.NOTIFICATION_FOOTER_TINT -> PrefKeys.NOTIFICATION_FOOTER_TINT
-        GlassLevel.HEADS_UP_TINT -> PrefKeys.HEADS_UP_TINT
-        GlassLevel.LOCKSCREEN_NOTIFICATION_TINT -> PrefKeys.LOCKSCREEN_NOTIFICATION_TINT
         GlassLevel.LOCKSCREEN_SHORTCUT_TINT -> PrefKeys.LOCKSCREEN_SHORTCUT_TINT
         GlassLevel.LOCKSCREEN_CLOCK_TINT -> PrefKeys.LOCKSCREEN_CLOCK_TINT
         GlassLevel.FINGERPRINT_TINT -> PrefKeys.FINGERPRINT_TINT
@@ -143,8 +129,6 @@ object GlassPrefMapper {
 
     fun default(level: GlassLevel): Float = when (level) {
         GlassLevel.GLOBAL_GLASS_TINT -> 0f
-        GlassLevel.PIN_DESIGN -> 1f
-        GlassLevel.NOTIFICATION_STYLE -> 0f
         GlassLevel.BACK_BAR_STYLE -> 0f
         GlassLevel.NAV_BAR_STYLE -> 0f
         GlassLevel.COVER_CLOCK_STYLE -> 0f
@@ -160,10 +144,6 @@ object GlassPrefMapper {
         GlassLevel.MEDIA_TINT -> PrefKeys.DEFAULT_MEDIA_TINT
         GlassLevel.BACKGROUND_DIM -> PrefKeys.DEFAULT_BACKGROUND_DIM
         GlassLevel.BACKGROUND_BLUR -> PrefKeys.DEFAULT_BACKGROUND_BLUR
-        GlassLevel.NOTIFICATION_TINT -> PrefKeys.DEFAULT_NOTIFICATION_TINT
-        GlassLevel.NOTIFICATION_FOOTER_TINT -> PrefKeys.DEFAULT_NOTIFICATION_FOOTER_TINT
-        GlassLevel.HEADS_UP_TINT -> PrefKeys.DEFAULT_HEADS_UP_TINT
-        GlassLevel.LOCKSCREEN_NOTIFICATION_TINT -> PrefKeys.DEFAULT_LOCKSCREEN_NOTIFICATION_TINT
         GlassLevel.LOCKSCREEN_SHORTCUT_TINT -> PrefKeys.DEFAULT_LOCKSCREEN_SHORTCUT_TINT
         GlassLevel.LOCKSCREEN_CLOCK_TINT -> PrefKeys.DEFAULT_LOCKSCREEN_CLOCK_TINT
         GlassLevel.FINGERPRINT_TINT -> PrefKeys.DEFAULT_FINGERPRINT_TINT
@@ -223,9 +203,6 @@ object GlassPrefMapper {
         GlassSurface.FOOTER -> PrefKeys.FOOTER
         GlassSurface.BRIGHTNESS -> PrefKeys.BRIGHTNESS
         GlassSurface.MEDIA -> PrefKeys.MEDIA
-        GlassSurface.NOTIFICATIONS -> PrefKeys.NOTIFICATIONS
-        GlassSurface.HEADS_UP -> PrefKeys.HEADS_UP
-        GlassSurface.LOCKSCREEN_NOTIFICATIONS -> PrefKeys.LOCKSCREEN_NOTIFICATIONS
         GlassSurface.LOCKSCREEN_SHORTCUTS -> PrefKeys.LOCKSCREEN_SHORTCUTS
         GlassSurface.LOCKSCREEN_CLOCK -> PrefKeys.LOCKSCREEN_CLOCK
         GlassSurface.FINGERPRINT -> PrefKeys.FINGERPRINT

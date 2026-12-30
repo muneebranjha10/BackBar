@@ -146,7 +146,6 @@ internal object LockGlassAsset {
 
     fun allowed() = WallpaperPolicy.allowGlass(
         GlassConfig.enabled,DozeTracker.isDozing,GlassConfig.pinKeyMotion,
-        GlassConfig.lockCardGlass || GlassConfig.iosNotificationCenter,
         ModulePrefs.boolean(PrefKeys.IOS_NAV_BAR,false)
     )
 
@@ -154,8 +153,7 @@ internal object LockGlassAsset {
         user >= 0 && ActivityManager::class.java.callStatic("getCurrentUser") == user
 
     private fun refreshMaterials() {
-        IosNotificationCards.forgetWallpaper()
-        if (GlassConfig.lockCardGlass || GlassConfig.iosNotificationCenter) IosNotificationCards.refresh()
+        LockWallpaperFrames.forgetWallpaper()
         PinKeyMotion.onBackdropChanged()
         LockscreenHomeIndicator.textureChanged()
     }

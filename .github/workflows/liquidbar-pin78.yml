@@ -1,0 +1,38 @@
+name: LiquidBar PIN 78
+on:
+  push:
+    branches: [test/liquidbar-pin78]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Build and test
+        run: bash gradlew :app:assembleBeta :app:testDebugUnitTest --continue --console=plain
+      - name: Verify APK
+        run: |
+          set -eu
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          mkdir -p dist
+          cp app/build/outputs/apk/beta/*.apk dist/LiquidBar-2.9.0-pin.78.apk
+          apk=dist/LiquidBar-2.9.0-pin.78.apk
+          "$tools/apksigner" verify "$apk"
+          "$tools/aapt" dump badging "$apk" > badging.txt
+          grep -F "package: name='com.backbar.crystal' versionCode='153' versionName='2.9.0-pin.78'" badging.txt
+          ! grep -E 'POST_NOTIFICATIONS|BIND_NOTIFICATION_LISTENER_SERVICE' badging.txt
+          unzip -p "$apk" META-INF/xposed/java_init.list | grep -Fx 'com.backbar.crystal.xposed.ModuleMain'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiquidBar-2.9.0-pin.78
+          path: dist/*.apk
+          if-no-files-found: error

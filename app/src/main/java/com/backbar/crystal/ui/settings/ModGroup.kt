@@ -10,15 +10,15 @@ enum class ModGroup(@param:StringRes val title: Int, @param:DrawableRes val icon
         R.drawable.ic_section_quick_settings,
         listOf(GlassPage.TILES, GlassPage.FOOTER, GlassPage.BRIGHTNESS, GlassPage.MEDIA, GlassPage.QS_MOTION)
     ),
-    NOTIFICATIONS(
-        R.string.group_notifications,
-        R.drawable.ic_section_notifications,
-        listOf(GlassPage.NOTIFICATIONS, GlassPage.HEADS_UP, GlassPage.STATUS_BAR_CHIPS, GlassPage.TOASTS)
+    STATUS(
+        R.string.group_status,
+        R.drawable.ic_section_quick_settings,
+        listOf(GlassPage.STATUS_BAR_CHIPS, GlassPage.TOASTS)
     ),
     LOCKSCREEN(
         R.string.group_lockscreen,
         R.drawable.ic_section_lockscreen,
-        listOf(GlassPage.LOCKSCREEN_CLOCK, GlassPage.LOCKSCREEN_NOTIFICATIONS, GlassPage.LOCKSCREEN_SHORTCUTS, GlassPage.FINGERPRINT, GlassPage.BOUNCER, GlassPage.UNLOCK_RIPPLE)
+        listOf(GlassPage.LOCKSCREEN_CLOCK, GlassPage.LOCKSCREEN_SHORTCUTS, GlassPage.FINGERPRINT, GlassPage.BOUNCER, GlassPage.UNLOCK_RIPPLE)
     ),
     VOLUME(R.string.group_volume, R.drawable.ic_section_volume, listOf(GlassPage.VOLUME, GlassPage.VOLUME_PANEL)),
     DIALOGS(

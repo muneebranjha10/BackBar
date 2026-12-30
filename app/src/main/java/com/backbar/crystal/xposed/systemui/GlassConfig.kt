@@ -49,38 +49,11 @@ object GlassConfig {
     var shadeBackground = false
         private set
     // Read these once per preference update, never via remote preferences in onDraw.
-    var iosPin = false
-        private set
     var pinKeyMotion = false
-        private set
-    // Never resurrect row transforms from a previous installation.
-    var stackNotifications = false
-        private set
-    var lockCardGlass = false
-        private set
-    var lockCardTint = 0f
-        private set
-    var iosNotificationCenter = false
         private set
     var useNativeHomeClock = true
         private set
     var homeCoverGlass = false
-        private set
-    var notifications = false
-        private set
-    var notificationTint = PrefKeys.DEFAULT_NOTIFICATION_TINT / 100f
-        private set
-    var notificationFooterTint = PrefKeys.DEFAULT_NOTIFICATION_FOOTER_TINT / 100f
-        private set
-    var headsUp = false
-        private set
-    @Volatile var notificationStyle = 0
-        private set
-    var headsUpTint = PrefKeys.DEFAULT_HEADS_UP_TINT / 100f
-        private set
-    var lockscreenNotifications = PrefKeys.DEFAULT_LOCKSCREEN
-        private set
-    var lockscreenNotificationTint = PrefKeys.DEFAULT_LOCKSCREEN_NOTIFICATION_TINT / 100f
         private set
     var lockscreenShortcuts = PrefKeys.DEFAULT_LOCKSCREEN
         private set
@@ -233,15 +206,6 @@ object GlassConfig {
         // Original ShadeGlass uses native blur/scrims, not captured Compose glass.
         get() = false // Notification panel effect retired.
 
-    val notificationsActive: Boolean
-        get() = false // Retired notification card effect.
-
-    val headsUpActive: Boolean
-        get() = isActive && headsUp
-
-    val lockscreenNotificationsActive: Boolean
-        get() = isActive && lockscreenNotifications && !DozeTracker.isDozing
-
     val lockscreenShortcutsActive: Boolean
         get() = isActive && lockscreenShortcuts && !DozeTracker.isDozing
 
@@ -347,25 +311,9 @@ object GlassConfig {
         brightness = ModulePrefs.boolean(PrefKeys.BRIGHTNESS, PrefKeys.DEFAULT_MODULE)
         media = ModulePrefs.boolean(PrefKeys.MEDIA, PrefKeys.DEFAULT_MODULE)
         shadeBackground = false
-        iosPin = ModulePrefs.float(PrefKeys.PIN_DESIGN, 1f) == 1f
         pinKeyMotion = ModulePrefs.boolean(PrefKeys.PIN_KEY_MOTION, false)
-        lockCardGlass = ModulePrefs.boolean(PrefKeys.CRYSTAL_LOCKSCREEN_CARDS, false)
-        stackNotifications = lockCardGlass && ModulePrefs.boolean(PrefKeys.LOCK_DECK, false)
-        lockCardTint = GlobalGlassTint.fraction(ModulePrefs.float(PrefKeys.GLOBAL_GLASS_TINT, 0f))
-        iosNotificationCenter = false
         useNativeHomeClock = ModulePrefs.float(PrefKeys.COVER_CLOCK_STYLE, 0f).toInt() == 0
         homeCoverGlass = ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS, false)
-        notifications = ModulePrefs.boolean(PrefKeys.NOTIFICATIONS, false)
-        notificationTint = percent(PrefKeys.NOTIFICATION_TINT, PrefKeys.DEFAULT_NOTIFICATION_TINT)
-        notificationFooterTint =
-            percent(PrefKeys.NOTIFICATION_FOOTER_TINT, PrefKeys.DEFAULT_NOTIFICATION_FOOTER_TINT)
-        headsUp = false
-        notificationStyle = ModulePrefs.float(PrefKeys.NOTIFICATION_STYLE, 0f).toInt().coerceIn(0, 3)
-        headsUpTint = percent(PrefKeys.HEADS_UP_TINT, PrefKeys.DEFAULT_HEADS_UP_TINT)
-        lockscreenNotifications =
-            ModulePrefs.boolean(PrefKeys.LOCKSCREEN_NOTIFICATIONS, PrefKeys.DEFAULT_LOCKSCREEN)
-        lockscreenNotificationTint =
-            percent(PrefKeys.LOCKSCREEN_NOTIFICATION_TINT, PrefKeys.DEFAULT_LOCKSCREEN_NOTIFICATION_TINT)
         lockscreenShortcuts = ModulePrefs.boolean(PrefKeys.LOCKSCREEN_SHORTCUTS, PrefKeys.DEFAULT_LOCKSCREEN)
         lockscreenShortcutTint =
             percent(PrefKeys.LOCKSCREEN_SHORTCUT_TINT, PrefKeys.DEFAULT_LOCKSCREEN_SHORTCUT_TINT)

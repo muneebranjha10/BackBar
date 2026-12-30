@@ -180,7 +180,7 @@ internal class PinGlassKey(
         if (!deleting) {
             optics.key(canvas, owner, cx, cy, radius, glow, ios, opacity / 255f, expansion)
             val lens = optics.lensDrawn
-            val color = if (!lens) IosNotificationCards.colorFor(owner) else null
+            val color = if (!lens) LockWallpaperFrames.colorFor(owner) else null
             tinted = color != null
             if (color != null) {
                 tint.color = color

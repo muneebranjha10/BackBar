@@ -126,8 +126,8 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
         title = { Text("Lock screen wallpaper") },
         text = { Text("Static glass requires your lock screen photo. Choose the same image and crop. LiquidBar keeps a private copy and leaves your phone wallpaper unchanged.") },
         confirmButton = { TextButton(onClick = { pickPhoto() }) { Text("Choose photo") } },
-        dismissButton = { TextButton(onClick = { chooseSource = false; if (pendingGlass == GlassToggle.GLASS_CENTER.name) pendingGlass = null else enablePending() }) {
-            Text(if (pendingGlass == GlassToggle.GLASS_CENTER.name) "Cancel" else "Use live wallpaper")
+        dismissButton = { TextButton(onClick = { chooseSource = false; enablePending() }) {
+            Text("Use live wallpaper")
         } }
     )
     LifecycleResumeEffect(viewModel) {
@@ -296,26 +296,18 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                                 }
                             }
                         }
-                        item(key = "glass_center") {
-                            RootedMenuRow("Glass Notification Center",
-                                "Pull from the top left on Home or over apps. Swipe up to return. Tap here to customize.",
-                                R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.GLASS_CENTER), enabled,
-                                { requestGlass(GlassToggle.GLASS_CENTER, it) },
-                                { context.startActivity(Intent(context, com.backbar.crystal.center.CenterSettings::class.java)) })
-                        }
                         item(key = "face_unlock_motion") {
                             RootedMenuRow("Face ID-style animation", "Shows the scan animation on the lock screen clock page while Samsung Face recognition is active.",
                                 R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.FACE_UNLOCK_MOTION), enabled,
                                 { viewModel.onToggle(GlassToggle.FACE_UNLOCK_MOTION, it) })
                         }
-                        val iosPin = state.settings.level(GlassLevel.PIN_DESIGN) == 1f
                         item(key = "pin_key_motion") {
                             val summary = when {
                                 !enabled -> "Enable LiquidBar first"
                                 !active -> connection
                                 status.pinHooks == 0 -> "No compatible keypad hooks. See Diagnostics."
                                 status.pinHooks == null -> "Waiting for the keypad report"
-                                !state.settings.isOn(GlassToggle.PIN_KEY_MOTION) -> "Choose ColorOS or iOS Liquid Glass for your portrait PIN screen."
+                                !state.settings.isOn(GlassToggle.PIN_KEY_MOTION) -> "Use iOS Liquid Glass for your portrait PIN screen."
                                 !hasPinWallpaper && status.pinMaterial != "live" -> "Static glass needs a wallpaper photo. Supported live wallpapers connect automatically."
                                 !status.pinMotionEnabled -> "Waiting for System UI to apply the setting. Check Diagnostics if it stays here."
                                 status.pinMaterial == "live" -> "Live wallpaper blur and Liquid Glass active"
@@ -326,10 +318,10 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                                 status.pinLayout == "label_fallback" -> "Samsung keypad restored because a number could not be drawn."
                                 status.pinLayout == "unavailable" -> "Original keypad kept · Couldn’t verify all ten visible keys"
                                 status.pinKeypadDrawn && !android.animation.ValueAnimator.areAnimatorsEnabled() -> "Glass active · System animations are off"
-                                status.pinMaterial == "glasmio" && status.pinLayout == "reference" -> if (iosPin) "iOS Liquid Glass · Glasmio refraction active" else "ColorOS · Glasmio refraction active"
+                                status.pinMaterial == "glasmio" && status.pinLayout == "reference" -> "iOS Liquid Glass · Glasmio refraction active"
                                 status.pinLayout == "font_fallback" -> "Glass layout active · System font in use"
                                 status.pinLayout == "adjusted" -> "Layout adjusted to leave room for system controls"
-                                status.pinLayout == "reference" && status.pinKeypadDrawn -> if (iosPin) "iOS Liquid Glass · Inter" else "ColorOS · DM Sans · Delete on the right"
+                                status.pinLayout == "reference" && status.pinKeypadDrawn -> "iOS Liquid Glass · Inter"
                                 else -> "Open the phone’s PIN screen once, then return here to check the effect"
                             }
                             RootedMenuRow("Liquid PIN layout", summary, R.drawable.ic_section_lockscreen,
@@ -339,34 +331,11 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                         if (state.settings.isOn(GlassToggle.PIN_KEY_MOTION)) item(key = "pin_design") {
                             GlassContainer(Panel, Modifier.fillMaxWidth(), exportForControls = false) {
                                 Column(Modifier.padding(16.dp)) {
-                                    Text("PIN design", fontWeight = FontWeight.Medium, color = Color.White, fontSize = 16.sp)
+                                    Text("iOS Liquid Glass", fontWeight = FontWeight.Medium, color = Color.White, fontSize = 16.sp)
                                     Spacer(Modifier.height(12.dp))
-                                    PinDesignChooser(iosPin, enabled) {
-                                        viewModel.onLevelChange(GlassLevel.PIN_DESIGN, if (it) 1f else 0f)
-                                    }
-                                    Spacer(Modifier.height(10.dp))
-                                    Text(if (iosPin) "English digits and letters. Samsung handles fingerprint unlock. For live refraction, remove any lock glass photo and enable your wallpaper in LiquidBar’s LSPosed scope. Select MIUI Geometry (com.miui.miwallpaper.geometry) or Samsung (com.samsung.android.wallpaper.live), then reboot."
-                                        else "DM Sans numbers, floating keys and falling dots.",
+                                    Text("English digits and letters. Samsung handles fingerprint unlock. For live refraction, remove any lock glass photo and enable your wallpaper in LiquidBar’s LSPosed scope. Select MIUI Geometry (com.miui.miwallpaper.geometry) or Samsung (com.samsung.android.wallpaper.live), then reboot.",
                                         color = Silver, fontSize = 13.sp)
                                 }
-                            }
-                        }
-                        val cardsOn = state.settings.isOn(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS)
-                        item(key = "lock_card_glass") {
-                            RootedMenuRow("Liquid Glass notifications",
-                                if (hasPinWallpaper) "System blur and wallpaper refraction on Samsung notification cards." else "Uses system blur where available. Add a lock screen photo for refraction.",
-                                R.drawable.ic_section_notifications, cardsOn, enabled,
-                                { viewModel.onToggle(GlassToggle.CRYSTAL_LOCKSCREEN_CARDS, it) })
-                        }
-                        if (cardsOn) item(key = "lock_deck") {
-                            RootedMenuRow("Stack notifications",
-                                "Swipe down on cards for Stack, then Count. Swipe up to reverse, tap the count to reopen, or pinch to change views.",
-                                R.drawable.ic_section_notifications, state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS), enabled,
-                                { viewModel.onToggle(GlassToggle.STACK_NOTIFICATIONS, it) })
-                        }
-                        if (cardsOn && state.settings.isOn(GlassToggle.STACK_NOTIFICATIONS)) item(key = "deck_test") {
-                            GlassContainer(Panel, Modifier.fillMaxWidth(), exportForControls = false) {
-                                Column(Modifier.padding(16.dp)) { PreviewButtons(PreviewSurface.STACK) }
                             }
                         }
                         item(key = "lock_glass_photo") {
@@ -378,13 +347,11 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                                 onOpen = { if (!importing) { pendingGlass = null; pickPhoto() } })
                         }
                         if (hasPinWallpaper && !importing) item(key = "pin_wallpaper_remove") {
-                            RootedMenuRow("Remove lock glass photo", "Turns off Glass Notification Center and pauses static glass. Supported live wallpapers can still supply lock glass.",
+                            RootedMenuRow("Remove lock glass photo", "Pauses static glass. Supported live wallpapers can still supply lock glass.",
                                 R.drawable.ic_section_lockscreen,onOpen = {
                                     scope.launch {
                                         withContext(Dispatchers.IO) { PinWallpaperAsset.remove(context); PinWallpaperAsset.changed(context) }
                                         hasPinWallpaper = withContext(Dispatchers.IO) { PinWallpaperAsset.exists(context) }
-                                        if (!hasPinWallpaper && state.settings.isOn(GlassToggle.GLASS_CENTER))
-                                            viewModel.onToggle(GlassToggle.GLASS_CENTER, false)
                                     }
                                 })
                         }
@@ -422,11 +389,6 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpen: (GlassPage) -> Unit,
                                     }
                                 }
                             }
-                        }
-                        item(key = "ios_lockscreen_gestures") {
-                            RootedMenuRow("iPhone-style lock screen gestures", "Swipe up in the middle for notifications. Enable iOS navigation bar for the bottom slider.",
-                                R.drawable.ic_section_lockscreen, state.settings.isOn(GlassToggle.IOS_LOCKSCREEN_GESTURES), enabled,
-                                { viewModel.onToggle(GlassToggle.IOS_LOCKSCREEN_GESTURES, it) })
                         }
                     }
                     EffectGroup.SYSTEM -> {

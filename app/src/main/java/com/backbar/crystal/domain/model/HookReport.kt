@@ -18,8 +18,6 @@ data class HookReport(
     val pinMotionEnabled: Boolean = false,
     val pinKeypadDrawn: Boolean = false,
     val pinLayout: String = "",
-    val stackEnabled: Boolean = false,
-    val stackDrawn: Boolean = false,
     val pinMaterial: String = ""
 ) {
     fun isStale(installedApkPath: String): Boolean = moduleApkPath.isEmpty() || moduleApkPath != installedApkPath

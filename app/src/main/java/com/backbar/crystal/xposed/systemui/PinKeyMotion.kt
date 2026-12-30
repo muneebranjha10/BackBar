@@ -99,21 +99,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 else observe(panel, false)
             }
         }
-        // This is the native controller's dedicated, parameterless animation.
-        // Let the OEM finish starting its own feedback first. Only decorate
-        // this exact phone PIN panel, never SIM, work or alternate screens.
-        val feedback = HookEnv.findClass(KG + "KeyguardPinBasedInputViewController")
-        if (feedback?.declaredMethods?.any { it.name == "startErrorAnimation" &&
-                it.parameterCount == 0 && it.returnType == Void.TYPE } == true) {
-            count += feedback.hookAllAfter("startErrorAnimation") { chain, _ ->
-                if (chain.args.isEmpty()) safe {
-                    val current = session ?: return@safe
-                    if (chain.thisObject.field("mView") === current.root) current.showDrop()
-                }
-            }
-        }
         runCatching { PinBackground.install() }
-        runCatching { PinLockArtwork.install() }
         HookReporter.pinSetting(GlassConfig.enabled && GlassConfig.pinKeyMotion)
         DozeTracker.addListener(::refresh)
         return count
@@ -180,7 +166,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             return
         }
         // Never replace native key visuals until a real optical source is ready.
-        if (IosNotificationCards.lockFrame(root) == null) {
+        if (LockWallpaperFrames.lockFrame(root) == null) {
             if (session?.root === root) stop()
             return
         }
@@ -218,7 +204,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             }
             safe {
                 HookReporter.pinSetting(GlassConfig.enabled && GlassConfig.pinKeyMotion)
-                if (!enabled() || session?.ios != GlassConfig.iosPin) stop()
+                if (!enabled()) stop()
                 if (enabled()) {
                     val panels = known.keys.filter(::visible)
                     val front = panels.firstOrNull { it.alpha > .01f && it.getGlobalVisibleRect(android.graphics.Rect()) }
@@ -256,83 +242,12 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         previous?.detach()
     }
 
-    // Clip only the drawing of keyguard glyphs. Never touch sensor input,
-    // enrollment, visibility flags, authentication or the emergency controls.
-    // Descendants injected by a theme into the icon host inherit its clip.
-    private class PinGlyphMask(private val panel: ViewGroup) {
-        private val ids = listOf("udfps_lockscreen_fp", "udfps_keyguard_fp_bg",
-            "keyguard_fingerprint_icon", "alternate_bouncer_udfps_icon_view",
-            "device_entry_icon_view", "udfps_aod_fp", "lock_udfps_aod_fp",
-            "fingerprint_icon", "keyguard_udfps_icon", "fingerprint_icon_view")
-            .map { PinPanelFit.systemId(panel, it) }.filter { it > 0 }.toIntArray()
-        private class Item(val view: View, var previous: android.graphics.Rect?)
-        private val items = ArrayList<Item>()
-        private val empty = android.graphics.Rect()
-        private val bounds = android.graphics.Rect()
-        private val xy = IntArray(2)
-        private var scanned = false
-
-        private fun matches(v: View): Boolean {
-            if (v.id in ids) return true
-            val name = v.javaClass.name.substringAfterLast('.')
-            return name == "UdfpsKeyguardView" || name == "DeviceEntryIconView" ||
-                name.endsWith("FingerprintIconView", true) || name.endsWith("UdfpsIconView", true)
-        }
-
-        private fun scan(v: View, window: View) {
-            if (v.visibility != View.VISIBLE) return
-            if (v.height in 1..(window.height / 4) && v.width in 1..(window.width / 2) &&
-                matches(v)) {
-                v.getLocationOnScreen(xy)
-                val h = window.resources.displayMetrics.heightPixels
-                if (xy[1] + v.height / 2 > h / 2 && items.none { it.view === v }) {
-                    items.add(Item(v, v.clipBounds))
-                }
-            }
-            if (v is ViewGroup) for (i in 0 until v.childCount) scan(v.getChildAt(i), window)
-        }
-
-        fun update(rescan: Boolean) {
-            if (panel.alpha <= 0f || panel.width <= 0 || panel.height <= 0) {
-                restore()
-                return
-            }
-            if (rescan || !scanned) {
-                restore()
-                val window = panel.rootView
-                scan(window, window)
-                scanned = true
-            }
-            for (i in items.indices) {
-                val item = items[i]
-                val v = item.view
-                if (!v.isAttachedToWindow) { scanned = false; continue }
-                if (!v.getClipBounds(bounds) || bounds != empty) {
-                    item.previous = v.clipBounds
-                    v.clipBounds = empty
-                }
-            }
-        }
-
-        fun restore() {
-            scanned = false
-            for (item in items) {
-                val v = item.view
-                if (v.getClipBounds(bounds) && bounds == empty) v.clipBounds = item.previous
-            }
-            items.clear()
-        }
-    }
-
     private class Session(val root: ViewGroup) : ViewTreeObserver.OnPreDrawListener {
-        private val glyphs = PinGlyphMask(root)
         private val tree = root.viewTreeObserver
         private val keys = ArrayList<Key>(10)
         private val optics = LockGlass()
-        val ios = GlassConfig.iosPin
-        private val fit = PinPanelFit(ios)
-        private val footer = if (ios) PinFooter(root) else null
-        private val drop = PinDrop(root)
+        private val fit = PinPanelFit(true)
+        private val footer = PinFooter(root)
         private var delete: Key? = null
         private val boxId = PinPanelFit.systemId(root, "password_entry_box")
         private val deleteId = PinPanelFit.systemId(root, "delete_button")
@@ -342,21 +257,6 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             generation = LockWallpaperTracker.generation
             if (release) optics.release()
             keys.forEach { it.view.invalidate() }
-        }
-
-        fun showDrop() {
-            if (!ValueAnimator.areAnimatorsEnabled() || materialOnly ||
-                !enabled() || !visible(root) || root.javaClass.name != SAMSUNG_PANEL ||
-                keys.size != 10 || boxId == 0 || accessibility?.isTouchExplorationEnabled == true) return
-            // iOS uses the platform error shake, without ColorOS particles.
-            if (ios) return
-            val box = root.findViewById<View>(boxId) as? ViewGroup ?: return
-            val first = keys.minByOrNull { it.top }?.view ?: return
-            val xy = IntArray(2)
-            root.getLocationOnScreen(xy)
-            val y = xy[1]
-            first.getLocationOnScreen(xy)
-            drop.start(box, (xy[1] - y).toFloat())
         }
 
         private val accessibility = root.context.getSystemService(AccessibilityManager::class.java)
@@ -425,7 +325,6 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
 
         private fun resetKeys() {
             fit.restore()
-            drop.stop()
             delete?.clear()
             delete = null
             keys.forEach { runCatching { it.clear() } }
@@ -450,7 +349,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             val button = lines.last().findViewById<View>(deleteId) ?: return false
             if (button.javaClass.name != KG + "NumPadButton" || button.parent !== lines.last()) return false
             if (!fit.fit(root, grid, lines)) return false
-            delete = Key(button, keys.last().top, optics, drop, ios, deleting = true)
+            delete = Key(button, keys.last().top, optics, deleting = true)
             val growth = fit.maxGrowth
             delete?.growth = minOf(.085f, growth)
             for (key in keys) {
@@ -485,7 +384,6 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
 
         fun attach() {
             runCatching { PinBackground.begin(root) }
-            if (!ios) runCatching { PinLockArtwork.showPanel(root) }
             root.postDelayed(retryGlass, delays[0])
             tree.addOnPreDrawListener(this)
             root.postInvalidateOnAnimation()
@@ -493,9 +391,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
 
         fun detach() {
             runCatching { footer?.clear() }
-            runCatching { PinLockArtwork.clear() }
             runCatching { PinBackground.end(root) }
-            glyphs.restore()
             root.removeCallbacks(retryGlass)
             try {
                 if (tree.isAlive) tree.removeOnPreDrawListener(this)
@@ -511,7 +407,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 // The normal and themed keys use the same Samsung key view.
                 // Require real measured controls before assigning the new layout.
                 if (v.width > 0 && v.height > 0) {
-                    keys.add(Key(v, top, optics, drop, ios))
+                    keys.add(Key(v, top, optics))
                 }
             } else if (v is ViewGroup) {
                 for (i in 0 until v.childCount) {
@@ -529,7 +425,6 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     return@safe
                 }
                 runCatching { PinBackground.update(root) }
-                if (!ios) glyphs.update(layoutChanged || rescan || enter)
                 if (root.width == 0 || root.height == 0 || root.alpha <= 0f) return@safe
                 // Samsung can replace a single themed key without replacing
                 // the panel or reporting a new size. Retire the entire old set.
@@ -618,8 +513,8 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
         }
     }
 
-    private class Key(val view: View, val top: Int, val optics: LockGlass, private val drop: PinDrop,
-                      val ios: Boolean, val deleting: Boolean = false) {
+    private class Key(val view: View, val top: Int, val optics: LockGlass,
+                      val deleting: Boolean = false) {
         var row = 3
         var column = 1
         var topRow = false
@@ -648,7 +543,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 // Samsung changed style. Retire only our own visual state.
                 clear()
             }
-            val glass = material ?: PinGlassKey(view, optics, deleting, ios, nativePad).also {
+            val glass = material ?: PinGlassKey(view, optics, deleting, true, nativePad).also {
                 material = it
                 original = view.background
                 if (deleting) view.overlay.add(it) else {
@@ -663,7 +558,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                     view.background = it
                 }
             }
-            if (ios && !deleting) glass.growth = if (nativePad) IosPin.GROWTH else growth
+            if (!deleting) glass.growth = if (nativePad) IosPin.GROWTH else growth
             glass.setBounds(0, 0, view.width, view.height)
             val down = view.isEnabled && (view.isPressed ||
                 view.background?.state?.contains(android.R.attr.state_pressed) == true)
@@ -675,9 +570,8 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             }
             val phase = PinKeyFrames.phase(entering, pressed, down, pulse)
             if (phase == PinKeyFrames.Phase.KEEP) return
-            if (phase == PinKeyFrames.Phase.PRESS || pulse) drop.stop()
-            val continuePress = ios && pressed && !down && !deleting
-            if (ios && down) {
+            val continuePress = pressed && !down && !deleting
+            if (down) {
                 pressOrigin = pose
                 downTimeMs = 0f
             }
@@ -685,35 +579,27 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             val arriving = phase == PinKeyFrames.Phase.ARRIVE
             // Leave a fallback layout, the delete action and any per-key
             // OEM animation alone. A parent lift can coexist with a local fade.
-            if (ios && arriving && (nativePad || deleting ||
+            if (arriving && (nativePad || deleting ||
                     view.animation?.let { it !== motion && !it.hasEnded() } == true)) return
             val from = pose
             val length = when {
-                ios && arriving -> IosPin.OPEN
-                ios && down -> IosPin.DOWN
-                ios -> IosPin.UP
-                arriving -> PinKeyFrames.ARRIVE_MS
-                down && !deleting -> PinKeyFrames.HOLD_MS
-                down -> PinKeyFrames.PRESS_MS
-                else -> PinKeyFrames.RELEASE_MS
+                arriving -> IosPin.OPEN
+                down -> IosPin.DOWN
+                else -> IosPin.UP
             }
             if (!deleting) rate.request(view,length)
             val reach = if (nativePad && !deleting) IosPin.GROWTH else growth
             val origin = pressOrigin
             val elapsed = downTimeMs
-            fun sample(t: Float) = if (ios && arriving) IosPin.entrance(row, column, t, nativeArrival)
+            fun sample(t: Float) = if (arriving) IosPin.entrance(row, column, t, nativeArrival)
                 else if (continuePress) IosPin.release(origin, elapsed, t, reach)
                 // A whole re-tap may land between renders during rebound.
                 // Run its full attack from the visible pose, even near peak.
-                else if (ios && pulse && !down && !deleting) IosPin.release(from, 0f, t, reach)
-                else if (ios) {
+                else if (pulse && !down && !deleting) IosPin.release(from, 0f, t, reach)
+                else {
                     if (down) downTimeMs = t * IosPin.DOWN
                     IosPin.contact(from, down, t, reach)
                 }
-                else if (arriving) PinKeyFrames.entrance(t, nativeArrival)
-                else if (down && !deleting) PinKeyFrames.sustain(from, t, false, topRow)
-                else if (down) PinKeyFrames.contact(from, true, t, true)
-                else PinReference.release(from, t, deleting)
 
             // Keep the glow responsive if a system animation owns this view.
             lightAnimation?.cancel()
@@ -721,14 +607,14 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
             glass.localPress = !deleting && (nativePad || native != null)
             // Drive iOS lens and diameter on the same display frame. An
             // OEM animation retains priority and still gets the optical pulse.
-            lightAnimation = if (ios && !nativePad && native == null) null else ValueAnimator.ofFloat(0f, 1f).apply {
+            lightAnimation = if (!nativePad && native == null) null else ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = length
                 interpolator = LinearInterpolator()
                 addUpdateListener {
                     if (material !== glass) return@addUpdateListener
                     val frame = sample(it.animatedFraction)
                     pose = frame
-                    if (ios && !deleting) glass.lensScale(frame.scale)
+                    if (!deleting) glass.lensScale(frame.scale)
                     glass.illuminate(frame.light)
                 }
                 start()
@@ -738,7 +624,7 @@ internal object PinKeyMotion : View.OnAttachStateChangeListener {
                 override fun applyTransformation(time: Float, transform: Transformation) {
                     if (motion !== this) return
                     val frame = sample(time)
-                    if (ios && material === glass) {
+                    if (material === glass) {
                         if (!deleting) glass.lensScale(frame.scale)
                         pose = frame
                         glass.illuminate(frame.light)

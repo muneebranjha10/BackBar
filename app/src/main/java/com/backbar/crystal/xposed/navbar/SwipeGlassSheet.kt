@@ -19,7 +19,7 @@ import com.backbar.crystal.xposed.glass.CanvasLens
 import android.util.Log
 import com.backbar.crystal.xposed.hook.Guard
 import com.backbar.crystal.xposed.systemui.LockGlassAsset
-import com.backbar.crystal.xposed.systemui.IosNotificationCards
+import com.backbar.crystal.xposed.systemui.LockWallpaperFrames
 import com.backbar.crystal.xposed.hook.HookEnv
 import com.backbar.crystal.xposed.hook.call
 import com.backbar.crystal.xposed.hook.callStatic
@@ -84,8 +84,8 @@ internal class SwipeGlassSheet(root: View) : Drawable() {
         prewarm(v)
         // A single producer services the pill (including idle), edge, cards
         // and PIN. An incoming texture bypasses the periodic prepare throttle.
-        val next = IosNotificationCards.lockFrame(v)
-        live = next != null && IosNotificationCards.live(next)
+        val next = LockWallpaperFrames.lockFrame(v)
+        live = next != null && LockWallpaperFrames.live(next)
         if (next?.bitmap !== frame?.bitmap || next?.screenRect != frame?.screenRect) {
             frame = next
             onPillTextureChanged?.invoke()

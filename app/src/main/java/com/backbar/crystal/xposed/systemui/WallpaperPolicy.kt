@@ -14,8 +14,8 @@ internal object WallpaperPolicy {
     fun sharedLock(lockId: Int, systemId: Int, dedicatedService: Boolean) =
         lockId == -1 && systemId > 0 && !dedicatedService
 
-    fun allowGlass(enabled: Boolean, dozing: Boolean, pin: Boolean, cards: Boolean, pill: Boolean) =
-        enabled && !dozing && (pin || cards || pill)
+    fun allowGlass(enabled: Boolean, dozing: Boolean, pin: Boolean, pill: Boolean) =
+        enabled && !dozing && (pin || pill)
 
     fun sameRequest(epoch: Long, request: Long, owner: Int, user: Int, active: Boolean) =
         epoch == request && owner == user && user >= 0 && active

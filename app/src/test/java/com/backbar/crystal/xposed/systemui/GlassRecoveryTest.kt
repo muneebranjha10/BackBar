@@ -2,7 +2,6 @@ package com.backbar.crystal.xposed.systemui
 
 import com.backbar.crystal.xposed.glass.GlassFallback
 import com.backbar.crystal.xposed.navbar.SwipeVisualPolicy
-import com.backbar.crystal.xposed.notifications.StackGeometry
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -63,60 +62,5 @@ class GlassRecoveryTest {
         assertTrue(SwipeVisualPolicy.reachesBottom(2340,0,2340,3f))
         assertTrue(SwipeVisualPolicy.reachesBottom(2200,40,2340,3f))
         assertFalse(SwipeVisualPolicy.reachesBottom(0,0,0,1f))
-    }
-    @Test fun doNotRebuildJustBecauseOfFocusOrInsets() {
-        for (focus in listOf(false,true)) for (insets in listOf(false,true)) {
-            assertTrue(StackStability.allowLayout(focus,true,insets))
-            assertEquals(focus && !insets, StackStability.allowLayout(focus,false,insets))
-        }
-    }
-    @Test fun transientGeometryNeverLiftsFoldedCards() {
-        for (hz in listOf(60,90,120,144)) {
-            val policy = StackStability()
-            val bottom = 1780f
-            repeat(hz*3) { frame ->
-                val now = frame*1000L/hz
-                val count = 2+frame%9
-                val first = 176+frame%50
-                val depth = StackGeometry.depth(count-1)
-                val anchor = StackStability.front(bottom,first,depth,StackGeometry.STEP_DP*3f)
-                val y = StackGeometry.top(count-1,first.toFloat(),169f,anchor,520f,3f,0f)
-                assertEquals(bottom, y+169f, .01f)
-                if (now%300L<220L) assertTrue(policy.keep(now,true,true,true))
-                else policy.committed()
-            }
-        }
-    }
-    @Test fun boundedRetriesNeverKeepAnUnsafeOrStaleGroup() {
-        val p = StackStability()
-        assertTrue(p.keep(10,true,true,true))
-        assertFalse(p.keep(11,true,true,false))
-        assertFalse(p.keep(12,true,false,true))
-        assertFalse(p.keep(13,false,true,true))
-        assertTrue(p.keep(429,true,true,true))
-        assertFalse(p.keep(430,true,true,true))
-        assertFalse(p.keep(999,true,true,true))
-        p.committed()
-        assertFalse(p.retrying)
-        assertTrue(p.keep(1000,true,true,true))
-    }
-    @Test fun doNotPlayASecondArrivalAfterAnInterruptedLayout() {
-        val p = StackStability()
-        assertTrue(p.playEntrance(0))
-        repeat(30) {
-            val t = it*180L
-            p.released(t)
-            assertFalse(p.playEntrance(t+150L))
-            p.committed()
-        }
-        assertTrue(p.playEntrance(6100L))
-    }
-    @Test fun unrelatedNotificationsAndBannersAreNeverCovered() {
-        assertTrue(StackStability.separated(1220f,1480f,750f,244,3f))
-        assertTrue(StackStability.separated(1220f,1480f,1492f,200,3f))
-        assertFalse(StackStability.separated(1220f,1480f,1140f,220,3f))
-        assertFalse(StackStability.separated(1220f,1480f,1481f,230,3f))
-        assertFalse(StackStability.separated(1220f,1480f,Float.NaN,200,3f))
-        assertFalse(StackStability.separated(1220f,1480f,100f,0,3f))
     }
 }

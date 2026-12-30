@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">LiquidBar</string>
-    <string name="xposed_description">Liquid glass for quick settings, notifications and lockscreen</string>
+    <string name="xposed_description">Liquid glass for quick settings and lockscreen</string>
 
     <string name="action_back">Back</string>
     <string name="action_reset">Reset</string>
@@ -42,7 +42,7 @@
     <string name="option_button_press_summary">Buttons grow slightly on tap</string>
 
     <string name="group_quick_settings">Quick settings</string>
-    <string name="group_notifications">Notifications</string>
+    <string name="group_status">Status and toasts</string>
     <string name="group_lockscreen">Lockscreen</string>
     <string name="group_volume">Volume</string>
     <string name="group_dialogs">Dialogs and menus</string>
@@ -85,7 +85,7 @@
     <string name="saver_background_keep">Keep my tint</string>
     <string name="saver_background_keep_summary">Same background tint as normal</string>
     <string name="saver_background_semi">Semi-transparent</string>
-    <string name="saver_background_semi_summary">QS and notifications match at 85%</string>
+    <string name="saver_background_semi_summary">Quick settings at 85%</string>
     <string name="saver_background_stock">Stock</string>
     <string name="saver_background_stock_summary">System default background</string>
     <string name="thermal_none">No change</string>
@@ -115,15 +115,6 @@
     <string name="mod_media">Media player</string>
     <string name="mod_media_summary">Glass media card</string>
     <string name="page_media_title">Media player</string>
-    <string name="mod_notifications">Notification crystal glass</string>
-    <string name="mod_notifications_summary">Crystal notification cards and heads-up banners</string>
-    <string name="page_notifications_title">Notifications</string>
-    <string name="mod_heads_up">Heads-up</string>
-    <string name="mod_heads_up_summary">Glass pop-up notifications</string>
-    <string name="page_heads_up_title">Heads-up notifications</string>
-    <string name="mod_lockscreen_notifications">Notifications</string>
-    <string name="mod_lockscreen_notifications_summary">Glass notifications on the lockscreen</string>
-    <string name="page_lockscreen_notifications_title">Lockscreen notifications</string>
     <string name="mod_lockscreen_shortcuts">Shortcuts</string>
     <string name="mod_lockscreen_shortcuts_summary">Glass lockscreen shortcuts</string>
     <string name="page_lockscreen_shortcuts_title">Lockscreen shortcuts</string>
@@ -213,9 +204,6 @@
     <string name="level_media_tint">Media tint</string>
     <string name="level_background_dim">Scrim tint</string>
     <string name="level_background_blur">Background blur</string>
-    <string name="level_notification_tint">Notification tint</string>
-    <string name="level_notification_footer_tint">Footer button tint</string>
-    <string name="level_heads_up_tint">Heads-up tint</string>
     <string name="level_shortcut_tint">Shortcut tint</string>
     <string name="level_bouncer_tint">Key tint</string>
     <string name="level_volume_tint">Panel tint</string>
@@ -342,7 +330,6 @@
     <string name="about_footer">Free and open source</string>
     <string name="version_label">Version %1$s</string>
     <string name="licenses">Licenses</string>
-    <string name="mod_report_notification_stack">Lock screen notification stack</string>
     <string name="mod_report_assistant_edge">Assistant edge light</string>
     <string name="license_ionic">Ionic Theme iOS27 (MIT)</string>
     <string name="license_liquid_glass">AndroidLiquidGlass / Backdrop</string>

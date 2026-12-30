@@ -16,8 +16,7 @@ class PinBetaFeaturesTest {
     }
 
     @Test fun lockAndUnlockOptionsAreIndependentOfHomeSlide() {
-        val keys = listOf(GlassToggle.HOME_COVER_GLASS, GlassToggle.IOS_NOTIFICATION_CENTER,
-            GlassToggle.STACK_NOTIFICATIONS, GlassToggle.IOS_LOCKSCREEN_GESTURES,
+        val keys = listOf(GlassToggle.HOME_COVER_GLASS,
             GlassToggle.FLUID_UNLOCK, GlassToggle.PIN_KEY_MOTION, GlassToggle.FACE_UNLOCK_MOTION)
         assertEquals(keys.size, keys.map { GlassPrefMapper.key(it) }.distinct().size)
     }

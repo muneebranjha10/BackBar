@@ -13,9 +13,6 @@ internal object PreviewLayouts {
         GlassPage.FOOTER -> footer()
         GlassPage.BRIGHTNESS -> brightness()
         GlassPage.MEDIA -> listOf(piece(8, 16, 284, 140, round(28), tint = 0))
-        GlassPage.NOTIFICATIONS -> notifications()
-        GlassPage.HEADS_UP -> listOf(piece(8, 14, 284, 72, round(24), tint = 0))
-        GlassPage.LOCKSCREEN_NOTIFICATIONS -> stack(16, 38, 268, 58)
         GlassPage.LOCKSCREEN_SHORTCUTS -> listOf(
             piece(18, 92, 64, 64, pill(), tint = 0),
             piece(218, 92, 64, 64, pill(), tint = 0)
@@ -60,19 +57,6 @@ internal object PreviewLayouts {
         piece(10, 58, 212, 56, pill(), tint = 0),
         piece(10, 58, 130, 56, pill(), tint = 1, base = 0, accent = true),
         piece(234, 58, 56, 56, pill(), tint = 0)
-    )
-
-    private fun notifications(): List<PreviewPiece> = listOf(
-        piece(8, 8, 284, 56, corners(22, 22, 6, 6), tint = 0),
-        piece(8, 68, 284, 56, corners(6, 6, 22, 22), tint = 0),
-        piece(8, 134, 36, 36, pill(), tint = 1),
-        piece(58, 134, 184, 36, pill(), tint = 1),
-        piece(256, 134, 36, 36, pill(), tint = 1)
-    )
-
-    private fun stack(x: Int, y: Int, width: Int, height: Int): List<PreviewPiece> = listOf(
-        piece(x, y, width, height, corners(22, 22, 6, 6), tint = 0),
-        piece(x, y + height + 4, width, height, corners(6, 6, 22, 22), tint = 0)
     )
 
     private fun bouncer(): List<PreviewPiece> = (0 until PIN_KEYS).map { index ->

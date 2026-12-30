@@ -280,7 +280,6 @@ object ButtonGlass {
                 source = { (it as? ImageView)?.drawable?.let { icon -> SolidShapes.of(icon) } },
                 imageContent = true,
                 rimOnTop = true,
-                behind = { NotificationGlass.colorBehind(it) }
             )
             ViewGlassUnderlay.attachPress(view) { GlassConfig.buttonsActive }
             return
@@ -293,7 +292,6 @@ object ButtonGlass {
                 { GlassConfig.buttonsActive },
                 { 0f },
                 rimOnTop = true,
-                behind = { NotificationGlass.colorBehind(it) }
             )
             ViewGlassUnderlay.attachPress(view) { GlassConfig.buttonsActive }
             return
@@ -310,7 +308,6 @@ object ButtonGlass {
             { GlassConfig.buttonTint },
             source = { singleFill(it) },
             rimOnTop = true,
-            behind = { NotificationGlass.colorBehind(it) }
         )
         ViewGlassUnderlay.attachPress(view) { GlassConfig.buttonsActive }
     }

@@ -58,14 +58,9 @@ internal object AppShadeCover {
         visibleFrame?.takeIf { enabled() && session?.get()?.rootView === v.rootView && !it.bitmap.isRecycled }
 
     private fun setVisibleFrame(frame: BackdropFrame?) {
-        val previous = visibleFrame
         visibleFrame = frame
         // The panel can redraw without re-recording its children's display lists.
-        if (notificationMode() && (previous?.bitmap !== frame?.bitmap || previous?.screenRect != frame?.screenRect)) {
-            IosNotificationCards.refresh()
-        }
     }
-    private fun notificationMode()=GlassConfig.iosNotificationCenter
     private fun unlocked(v:View):Boolean {
         val km=v.context.getSystemService(KeyguardManager::class.java) ?: return false
         return !km.isKeyguardLocked && !km.isDeviceLocked && !DozeTracker.isDozing
@@ -90,7 +85,7 @@ internal object AppShadeCover {
         excludedUntil=0L
         // Home readiness is checked independently on a worker. Do not make
         // a duplicate foreground query here when all cards are styled.
-        originUntil=if(notificationMode() || foreground(v,true)!=HOME) now+3000L else 0L
+        originUntil=if(foreground(v,true)!=HOME) now+3000L else 0L
     }
     fun homeClaimed() {
         originUntil = 0L
@@ -180,11 +175,11 @@ internal object AppShadeCover {
         val now=SystemClock.uptimeMillis()
         val pkg=foreground(v)
         val origin=session?.get()===v || (now>=excludedUntil &&
-            (now<originUntil || (pkg!=null && pkg!=SystemUiModule.PACKAGE && (pkg!=HOME || notificationMode()))))
+            (now<originUntil || (pkg!=null && pkg!=SystemUiModule.PACKAGE && (pkg!=HOME))))
         if(!origin)return null
         if(session?.get()!==v) {
             session=WeakReference(v)
-            report("real notification panel drawing; app-origin or notification mode")
+            report("real notification panel drawing; app origin")
         }
         val bottom=AppShadeMotion.bottom(f,h.toFloat())
         val d=v.resources.displayMetrics.density
@@ -263,14 +258,6 @@ internal object AppShadeCover {
                     // text, rather than tinting or obscuring native content.
                     fill.color=Color.argb((alpha*32f).toInt(),0,0,0)
                     c.drawRect(0f,0f,p.width.toFloat(),p.bottom,fill)
-                    // Only a fully settled, successfully drawn wallpaper can
-                    // be sampled by a card that might be cached across frames.
-                    if (p.shift == 0f && alpha == 1f && notificationMode()) {
-                        val xy = IntArray(2)
-                        v.getLocationOnScreen(xy)
-                        val mapped = Rect(rect).apply { offset(xy[0], xy[1]) }
-                        return BackdropFrame(source, mapped, source.width.toFloat() / mapped.width())
-                    }
                 }
             } else {
                 bitmap=null;frame=null

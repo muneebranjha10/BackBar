@@ -131,7 +131,7 @@ internal object PinBackground {
         // Leave the keys, alerts, emergency controls and OEM art above it.
         val target = window?.takeIf { it.rootView === root && it.isShown &&
             it.width == root.width && it.height == root.height } ?: panel
-        val dim = PinBackgroundPolicy.dim(visible, GlassConfig.iosPin,
+        val dim = PinBackgroundPolicy.dim(visible, true,
             target.rootView === root, root.width > 0 && root.height > 0 &&
                 target.width == root.width && target.height == root.height)
         if (!dim || shaded.get() !== target) restoreShade()

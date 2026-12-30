@@ -12,9 +12,5 @@ data class ModuleStatus(
     val pinMotionEnabled: Boolean = false,
     val pinKeypadDrawn: Boolean = false,
     val pinLayout: String = "",
-    val stackHooks: Int? = null,
-    val gestureHooks: Int? = null,
-    val stackEnabled: Boolean = false,
-    val stackDrawn: Boolean = false,
     val pinMaterial: String = ""
 )

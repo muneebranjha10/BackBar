@@ -170,12 +170,11 @@ class WallpaperPolicyTest {
     }
 
     @Test fun eachSurfaceCanLoadWithoutEnablingTheOtherTwo() {
-        assertTrue(WallpaperPolicy.allowGlass(true,false,true,false,false))
-        assertTrue(WallpaperPolicy.allowGlass(true,false,false,true,false))
-        assertTrue(WallpaperPolicy.allowGlass(true,false,false,false,true))
-        assertFalse(WallpaperPolicy.allowGlass(true,true,true,true,true))
-        assertFalse(WallpaperPolicy.allowGlass(false,false,true,true,true))
-        assertFalse(WallpaperPolicy.allowGlass(true,false,false,false,false))
+        assertTrue(WallpaperPolicy.allowGlass(true,false,true,false))
+        assertTrue(WallpaperPolicy.allowGlass(true,false,false,true))
+        assertFalse(WallpaperPolicy.allowGlass(true,true,true,true))
+        assertFalse(WallpaperPolicy.allowGlass(false,false,true,true))
+        assertFalse(WallpaperPolicy.allowGlass(true,false,false,false))
     }
 
     @Test fun rejectLatePhotoAfterChangeSwitchOrSleep() {

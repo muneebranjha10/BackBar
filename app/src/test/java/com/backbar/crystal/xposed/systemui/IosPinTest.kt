@@ -31,14 +31,8 @@ class IosPinTest {
         assertFalse(IosPin.canReuseBackdrop(0,0,true,false,true))
         assertFalse(IosPin.canReuseBackdrop(0,0,true,true,false))
     }
-    @Test fun iosIsDefaultAndLegacyLayoutRemainsSelectable() {
-        assertEquals(1f, GlassPrefMapper.default(GlassLevel.PIN_DESIGN), 0f)
-        assertEquals(PrefKeys.PIN_DESIGN, GlassPrefMapper.key(GlassLevel.PIN_DESIGN))
-        assertTrue(PrefKeys.PIN_DESIGN in SyncedPrefKeys.all)
-        assertFalse(PrefKeys.PIN_DESIGN in RecommendedGlassPreset.values())
-        val old = PinLayoutSpec.create(1080, 2340, 3f, 2200)!!
-        assertEquals(270, old.x(0))
-        assertEquals(1090, old.y(0))
+    @Test fun legacyDesignIsNotSynced() {
+        assertFalse("liquid_pin_design" in SyncedPrefKeys.all)
     }
 
     @Test fun forestClipGrid() {

@@ -202,7 +202,6 @@ internal object HomeLockWallpaper {
                 previewUser = who
                 previewIsSurface = surface
                 AppShadeCover.refresh()
-                if (GlassConfig.iosNotificationCenter) IosNotificationCards.refresh()
                 if (bytes == null) return@post
                 worker.execute {
                     val ok = runCatching {

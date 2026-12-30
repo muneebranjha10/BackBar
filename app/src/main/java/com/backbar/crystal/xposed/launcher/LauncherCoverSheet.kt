@@ -89,7 +89,6 @@ internal object LauncherCoverSheet {
     private var candidate = false
     private var dragging = false
     private var ownedStream = false
-    private var stackTouch = false
     private var receivingDown = false
     private var abortedCoverDrag = false
     private var workspaceClass: Class<*>? = null
@@ -129,7 +128,6 @@ internal object LauncherCoverSheet {
     private var clockGeneration = 0
     private var clockAttempt = -10000L
     private val clockWorker = Executors.newSingleThreadExecutor()
-    private val stackWorker = Executors.newSingleThreadExecutor()
     private val refreshClock = object : Runnable {
         override fun run() {
             val a = host?.get() ?: return
@@ -138,7 +136,6 @@ internal object LauncherCoverSheet {
                 val current = cover
                 if (current != null) {
                     if (!eligible(a)) { clear(); return@run }
-                    current.stack.refresh()
                     requestClock(a)
                     requestImportedClock(a)
                     current.invalidateSelf()
@@ -266,27 +263,6 @@ internal object LauncherCoverSheet {
     private fun enabled() = ModulePrefs.boolean(PrefKeys.ENABLED,false) &&
         ModulePrefs.boolean(PrefKeys.HOME_COVER_GLASS,false)
 
-    private fun stackEnabled() = enabled() && ModulePrefs.boolean(PrefKeys.IOS_NOTIFICATION_CENTER, false) &&
-        ModulePrefs.boolean(PrefKeys.STACK_NOTIFICATIONS, false)
-
-    private fun showNotifications(a: Activity) {
-        settle(0f) {
-            if (host?.get() === a && eligible(a)) openPanel(a)
-        }
-    }
-
-    private fun openPanel(a: Activity) {
-        runCatching {
-            val service = a.getSystemService("statusbar") ?: error("No status bar")
-            val open = service.javaClass.findMethod("expandNotificationsPanel") { it.parameterCount == 0 }
-                ?: error("No panel method")
-            open.invoke(service)
-        }.onFailure {
-            android.widget.Toast.makeText(a, "Swipe down from the status bar to open notifications",
-                android.widget.Toast.LENGTH_SHORT).show()
-        }
-    }
-
     fun install() {
         val type = HookEnv.findClass(ACTIVITY) ?: Activity::class.java
         val workspaceType = HookEnv.findClass(WORKSPACE)
@@ -324,7 +300,6 @@ internal object LauncherCoverSheet {
                 MotionEvent.ACTION_DOWN -> {
                     if (host?.get() !== a) { clear(); host = WeakReference(a); startClock(a) }
                     if(remoteGesture>=0L) return@intercept true
-                    stackTouch = false
                     ownedStream = cover != null
                     cancelAnimator()
                     recycleTracker()
@@ -340,8 +315,6 @@ internal object LauncherCoverSheet {
                     if (ownedStream) {
                         val root=a.window.decorView
                         root.getLocationOnScreen(rootXY)
-                        stackTouch = initial >= .999f &&
-                            cover?.stack?.contains(e.rawX-rootXY[0], e.rawY-rootXY[1]) == true
                         if(cover?.isHandleTouch(e.rawX-rootXY[0],e.rawY-rootXY[1])==true)
                             Log.i(TAG,"Cover handle finger drag started")
                         return@intercept true
@@ -374,18 +347,12 @@ internal object LauncherCoverSheet {
                     if(abortedCoverDrag && ownedStream) return@intercept true
                     if (e.pointerCount != 1 || e.getPointerId(0) != pointer) {
                         if (ownedStream) {
-                            stackTouch = false
                             abortedCoverDrag=true
                             settle(CoverSheetMotion.cancelTarget(initial))
                             return@intercept true
                         }
                         candidate = false
                         return@intercept chain.proceed()
-                    }
-                    if (stackTouch) {
-                        if (cover?.stack?.dismisses(e.rawX - downX, e.rawY - downY) != true)
-                            return@intercept true
-                        stackTouch = false
                     }
                     if (!candidate && !ownedStream) return@intercept chain.proceed()
                     tracker?.addMovement(e)
@@ -423,7 +390,6 @@ internal object LauncherCoverSheet {
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     if (ownedStream) {
-                        stackTouch = false
                         abortedCoverDrag=true
                         settle(CoverSheetMotion.cancelTarget(initial))
                         true
@@ -435,22 +401,6 @@ internal object LauncherCoverSheet {
                         candidate = false
                         recycleTracker()
                         return@intercept chain.proceed()
-                    }
-                    if (stackTouch && e.actionMasked == MotionEvent.ACTION_UP &&
-                        cover?.stack?.dismisses(e.rawX - downX, e.rawY - downY) == true) stackTouch = false
-                    if (stackTouch) {
-                        stackTouch = false
-                        dragging = false
-                        candidate = false
-                        ownedStream = false
-                        recycleTracker()
-                        if (e.actionMasked == MotionEvent.ACTION_UP && e.pointerCount == 1 && e.getPointerId(0) == pointer) {
-                            Guard.run("$TAG.stackTouch", Unit) {
-                                if (cover?.stack?.releaseTouch(downY-rootXY[1], e.rawX-downX, e.rawY-downY) == true)
-                                    showNotifications(a)
-                            }
-                        }
-                        return@intercept true
                     }
                     tracker?.addMovement(e)
                     tracker?.computeCurrentVelocity(1000)
@@ -522,7 +472,6 @@ internal object LauncherCoverSheet {
                 }
                 else if (key == PrefKeys.HOME_COVER_GLASS || key == PrefKeys.ENABLED)
                     host?.get()?.let { loadWallpaper(it) }
-                cover?.stack?.refresh()
             }
         }
         Log.i(TAG,"Installed launcher dispatch=${handle != null}, workspace hooks=$workspaceHooks")
@@ -726,7 +675,6 @@ internal object LauncherCoverSheet {
         root.overlay.add(drawable)
         cover = drawable
         HomeCoverReceiver.ready = false
-        Guard.run("$TAG.stackLoad", Unit) { drawable.stack.refresh() }
         poseAttempted = false
         fullyOpened = false
         revealPrepared = false
@@ -840,7 +788,6 @@ internal object LauncherCoverSheet {
                     HomeCoverReceiver.publishPill(c.hasMovingPill())
                     fullyOpened = true
                     poseAttempted = false
-                    Guard.run("$TAG.stackOpen", Unit) { c.stack.refresh() }
                     if (revealPrepared || hidePrepared) FluidUnlock.cancelCoverReveal()
                     revealPrepared = false
                     hidePrepared = false
@@ -876,7 +823,6 @@ internal object LauncherCoverSheet {
         recycleTracker()
         workspace = null
         cachedHome = null
-        stackTouch = false
         candidate = false; dragging = false; ownedStream = false; receivingDown = false; abortedCoverDrag=false
         wallpaperEpoch++
         // Launcher lifecycle/focus changes are not wallpaper changes.
@@ -900,10 +846,6 @@ internal object LauncherCoverSheet {
 
     private class Cover(root: View,image: Bitmap?,wallpaper: Bitmap?) : Drawable() {
         private val owner = WeakReference(root)
-        val stack = HomeNotificationStack(root, stackWorker, ::stackEnabled) {
-            invalidateSelf()
-            owner.get()?.postInvalidateOnAnimation()
-        }
         private val w = root.width
         private val h = root.height
         private val d = root.resources.displayMetrics.density
@@ -1139,15 +1081,6 @@ internal object LauncherCoverSheet {
                         }
                     }
                     if(!glassClock)drawClock(canvas,clockAlpha)
-                    if (stack.hasItems) Guard.run("$TAG.stackDraw", Unit) {
-                        val clockBottom = when {
-                            design.custom -> customClock.lastBottom
-                            native != null -> native.rect[3] * h
-                            else -> 96f * d - clockPaint.ascent() + clockPaint.descent()
-                        }
-                        stack.draw(canvas, w, h, maxOf(.33f * h, clockBottom),
-                            lockFrame.takeIf { alpha > .94f }, clockAlpha)
-                    }
                     // This is an unlocked home cover, not a credential UI.
                     // The original pill is drawn after the edge shader so it
                     // remains legible and moves with the same canvas translation.
@@ -1170,7 +1103,6 @@ internal object LauncherCoverSheet {
         }
         fun release() {
             body?.discardDisplayList(); body = null
-            stack.release()
             swipeGlass.release()
             coverNav.clear()
             clockGlass.clear()

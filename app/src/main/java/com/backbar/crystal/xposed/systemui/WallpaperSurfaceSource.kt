@@ -72,11 +72,11 @@ internal object WallpaperSurfaceSource {
                                 }
                                 if (changed || method == "onWallpaperFlagsChanged" || method == "onSurfaceCreated" ||
                                     method == "onVisibilityChanged" && candidate.call("isVisible") == true)
-                                    IosNotificationCards.wallpaperReady()
+                                    LockWallpaperFrames.wallpaperReady()
                             } else if (engine?.get() === candidate) {
                                 engine = null
                                 forgetLockFrame()
-                                IosNotificationCards.wallpaperReady()
+                                LockWallpaperFrames.wallpaperReady()
                             }
                             if (eligibleHome(candidate)) homeEngine = WeakReference(candidate)
                         }
@@ -90,7 +90,7 @@ internal object WallpaperSurfaceSource {
                         if (engine?.get() === old) {
                             engine = null
                             forgetLockFrame()
-                            IosNotificationCards.wallpaperReady()
+                            LockWallpaperFrames.wallpaperReady()
                         }
                         if (homeEngine?.get() === old) {
                             homeEngine = null; recentHome = null; recentHomeEngine = null

@@ -67,21 +67,6 @@ object HookReporter {
     private var pinKeypadDrawn = false
     private var pinMaterial = ""
     private var layoutState = ""
-    private var stackEnabled = false
-    private var stackDrawn = false
-
-    internal fun stackSetting(enabled: Boolean) {
-        if (stackEnabled == enabled) return
-        stackEnabled = enabled
-        stackDrawn = false
-        if (registered) scheduleSend()
-    }
-
-    internal fun stackSurfaceDrawn() {
-        // Report a single capability bit on the next normal status request.
-        if (stackEnabled) stackDrawn = true
-    }
-
     internal fun pinSetting(enabled: Boolean) {
         if (pinMotionEnabled == enabled) return
         pinMotionEnabled = enabled
@@ -191,8 +176,6 @@ object HookReporter {
                 pinKeypadDrawn = pinKeypadDrawn,
                 pinLayout = layoutState,
                 pinMaterial = pinMaterial,
-                stackEnabled = stackEnabled,
-                stackDrawn = stackDrawn
             )
             context.sendBroadcast(
                 Intent(ReportContract.ACTION_REPORT)
