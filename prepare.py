@@ -37,3 +37,17 @@ patch('w6/hm',hook,hook+'''
     const/4 v8, 0x0
     invoke-virtual {v6, v7, v8}, Lw6/yp;->l(Lw6/lp;Z)V
     :skip_demo''')
+# A preview or permission sheet returns to the themed settings on dismissal.
+hook='invoke-static {v1, v0, v9, v2}, Lv6/zc;->a(Li1/p;Le1/e;Lw0/r;I)V'
+patch('w6/hm',hook,'''invoke-static {}, Lio/liquidshade/SettingsFactory;->child()Z
+    move-result v3
+    if-nez v3, :skip_original_home
+    '''+hook+'''
+    :skip_original_home''')
+p=main/'smali/w6/hm.smali'
+lines=p.read_text().splitlines(True)
+i=next(i for i,l in enumerate(lines) if 'if-eqz v0, :cond_2e' in l)
+lines.insert(i,'    invoke-static {v0}, Lio/liquidshade/SettingsFactory;->previewState(Ljava/lang/Object;)V\n')
+p.write_text(''.join(lines))
+hook=':pswitch_b\n    iget-object v0, p0, Lw6/lf;->e:Lw0/w0;'
+patch('w6/lf',hook,':pswitch_b\n    invoke-static {}, Lio/liquidshade/SettingsFactory;->closePairing()V\n    iget-object v0, p0, Lw6/lf;->e:Lw0/w0;')

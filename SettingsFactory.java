@@ -37,7 +37,20 @@ public final class SettingsFactory extends AppComponentFactory {
     }
 
     private static String mode;
-    public static void route(Activity a) { mode=a.getIntent().getStringExtra("screen"); }
+    private static java.lang.ref.WeakReference<Activity> host = new java.lang.ref.WeakReference<>(null);
+    private static boolean showing;
+    public static boolean child(){ return preview() || pairing(); }
+    private static void close() {
+        Activity a=host.get();
+        if (a!=null && !a.isFinishing()) a.getWindow().getDecorView().post(a::finish);
+    }
+    public static void closePairing(){ if (pairing()) close(); }
+    public static void previewState(Object panel) {
+        if (!preview()) return;
+        if (panel!=null) showing=true;
+        else if (showing) close();
+    }
+    public static void route(Activity a) { host=new java.lang.ref.WeakReference<>(a); showing=false; mode=a.getIntent().getStringExtra("screen"); }
     public static Boolean pairing(){return "connect".equals(mode);}
     public static boolean preview(){return "preview".equals(mode);}
 }

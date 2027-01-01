@@ -149,8 +149,12 @@ class ControlSettings : ComponentActivity() {
         }
         GlasmioGroupedTableFooter("Waking an inactive tile may briefly open Android Quick Settings behind Control Centre.")
         Group("Connection") {
+            GlasmioPreferenceEntry(title={Text("Brightness and rotation")},description=if(Settings.System.canWrite(this@ControlSettings)) "Allowed" else "Allow changes to system settings",showTopSeparator=false,
+                onClick={launch(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,android.net.Uri.parse("package:$packageName")))})
+            GlasmioPreferenceEntry(title={Text("Do Not Disturb")},description=if(getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted) "Allowed" else "Allow Focus mode controls",
+                onClick={launch(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))})
             GlasmioPreferenceEntry(title={Text("Media and timer access")},description=if(listener) "Enabled" else "Allow notification access for playback and timers",
-                onClick={launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))},showTopSeparator=false)
+                onClick={launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))})
             GlasmioPreferenceEntry(title={Text("Pairing and permissions")},description="Shizuku, wireless pairing and device switches",
                 onClick={engine("connect")})
         }
