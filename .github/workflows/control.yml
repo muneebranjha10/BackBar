@@ -1,7 +1,7 @@
 name: Control Centre
 on:
   push:
-    branches: [liquidshade-cc-glass-0188]
+    branches: ['liquidshade-cc-glass-0188']
 permissions:
   contents: read
 jobs:
@@ -22,7 +22,7 @@ jobs:
           unzip -q base.zip
           unzip -q theme.zip
           chmod +x gradlew
-          sdkmanager 'platforms;android-36' 'platforms;android-37.1' 'build-tools;37.0.0'
+          sdkmanager 'platforms;android-36' 'platforms;android-37.1' 'build-tools;37.0.0' 'cmake;3.22.1' 'ndk;27.1.12297006'
       - run: ./gradlew :sample:assembleRelease --no-daemon --max-workers=3
       - run: |
           python3 prepare.py
