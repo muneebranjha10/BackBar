@@ -1,0 +1,49 @@
+name: HypeMotion V3
+on:
+  push:
+    branches: [feature/hypemotion-v3]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - name: Run motion tests and assemble standalone module
+        run: bash gradlew :app:testDebugUnitTest :app:assemblePreview --continue --console=plain
+      - name: Verify signature, package, scope and test results
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          apk=dist/HypeMotion-0.1.0-v3.apk
+          cp app/build/outputs/apk/preview/*.apk "$apk"
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/aapt" dump badging "$apk" > /tmp/metadata
+          grep -F "package: name='io.github.muneebranjha10.hypemotion'" /tmp/metadata
+          grep -F "application-label:'HypeMotion'" /tmp/metadata
+          ! grep -q 'application-debuggable' /tmp/metadata
+          test "$(unzip -p "$apk" META-INF/xposed/scope.list)" = 'com.sec.android.app.launcher'
+          test "$(unzip -p "$apk" META-INF/xposed/java_init.list)" = 'io.github.muneebranjha10.hypemotion.HypeModule'
+          python3 - <<'PY'
+          import glob,xml.etree.ElementTree as ET
+          suite=ET.parse(glob.glob('app/build/test-results/testDebugUnitTest/*MotionTest.xml')[0]).getroot()
+          print(suite.attrib)
+          assert int(suite.get('tests'))>=6 and all(int(suite.get(k))==0 for k in ('skipped','failures','errors'))
+          PY
+          (cd dist && sha256sum *.apk | tee SHA256SUMS)
+          git archive --prefix=HypeMotion/ --format=zip -o dist/HypeMotion-0.1.0-v3-source.zip HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HypeMotion-V3
+          path: dist/*
+          if-no-files-found: error

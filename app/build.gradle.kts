@@ -3,15 +3,14 @@ plugins {
 }
 
 android {
-    namespace = "io.github.muneebranjha10.orbitunlock"
+    namespace = "io.github.muneebranjha10.hypemotion"
     compileSdk { version = release(37) }
     defaultConfig {
-        applicationId = "io.github.muneebranjha10.orbitunlock"
+        applicationId = "io.github.muneebranjha10.hypemotion"
         minSdk = 33
         targetSdk = 37
-        versionCode = 5
-        testInstrumentationRunner = "io.github.muneebranjha10.orbitunlock.Capture"
-        versionName = "1.0.0-test.5"
+        versionCode = 1
+        versionName = "0.1.0-v3"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

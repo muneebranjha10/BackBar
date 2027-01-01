@@ -1,11 +1,9 @@
 <resources>
-    <string name="app_name">Orbit Unlock</string>
-    <string name="xposed_description">Animate your dock, apps and widgets after unlocking to One UI Home.</string>
-    <style name="OrbitTheme" parent="android:style/Theme.Material.NoActionBar">
+    <string name="app_name">HypeMotion</string>
+    <string name="xposed_description">Spring transitions between home icons and live app windows in One UI Home.</string>
+    <style name="HypeTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">#080D19</item>
-        <item name="android:colorAccent">#8CEAFF</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowBackground">#0B1018</item>
+        <item name="android:colorAccent">#80F1D3</item>
     </style>
 </resources>
