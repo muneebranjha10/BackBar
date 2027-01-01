@@ -151,6 +151,17 @@ class Capture : Instrumentation() {
         val bounds=Rect()
         lateinit var grid:UnlockWorkspace
         sync {
+            // An empty active page still has a usable dock.
+            val active = pages[1]
+            for (i in 0 until active.childCount) active.getChildAt(i).visibility = View.INVISIBLE
+            val dockOnly = UnlockWorkspace(screen, OrbitPreview.Grid::class.java)
+            check(dockOnly.prepare())
+            dockOnly.start()
+            check(dock.getChildAt(0).transitionAlpha == 0f)
+            dockOnly.restore()
+            dockOnly.restore()
+            check(dock.getChildAt(0).transitionAlpha == 1f)
+            for (i in 0 until active.childCount) active.getChildAt(i).visibility = View.VISIBLE
             screen.getLocationInWindow(pos)
             bounds.set(pos[0],pos[1],pos[0]+720,pos[1]+1560)
             val neighbor=pages[0].getChildAt(3)
@@ -235,6 +246,12 @@ class Capture : Instrumentation() {
                 screen.getLocationInWindow(pos)
                 bounds.set(pos[0],pos[1],pos[0]+screen.width,pos[1]+screen.height)
                 Log.i("OrbitTest","Hardware: ${screen.isHardwareAccelerated}, bounds: $bounds")
+                repeat(3) {
+                    preview.play(650)
+                    preview.cancelReplay()
+                    check(preview.sky.position == 1f)
+                    check(allViews(screen).all { it.transitionAlpha == 1f && it.animationMatrix == null })
+                }
                 grid=UnlockWorkspace(screen, OrbitPreview.Grid::class.java)
                 check(grid.prepare())
                 grid.start()

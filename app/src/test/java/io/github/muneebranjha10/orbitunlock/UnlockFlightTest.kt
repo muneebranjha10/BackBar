@@ -6,6 +6,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class UnlockFlightTest {
+    @Test fun invalidFrameSettlesAtHome() {
+        for (kind in UnlockFlight.Kind.values()) {
+            val pose = UnlockFlight.Pose(kind, .5f, .4f, 1, 4)
+            pose.sample(.25f)
+            pose.sample(Float.NaN)
+            assertEquals(1f, pose.alpha, .00001f)
+            assertEquals(1f, pose.scale, .00001f)
+            assertEquals(0f, pose.dx, .00001f)
+            assertEquals(0f, pose.dy, .00001f)
+            assertEquals(0f, pose.exposure, .00001f)
+        }
+    }
+
     @Test fun allSpeedSettingsAreInRange() {
         assertEquals(650, UnlockFlight.DEFAULT_MS)
         assertEquals(650L, UnlockFlight.duration(Float.NaN))

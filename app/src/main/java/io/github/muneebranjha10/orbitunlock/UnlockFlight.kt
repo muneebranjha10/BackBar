@@ -106,7 +106,7 @@ internal object UnlockFlight {
         private fun landing(w: Float) = smooth((w - points[2]) / widthRange)
 
         fun sample(fraction: Float, motionTrails: Boolean = true) {
-            val raw = fraction.coerceIn(0f, 1f)
+            val raw = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 1f
             if (kind == Kind.BAR) {
                 val t = smooth((raw-.35f)/.30f)
                 alpha = t

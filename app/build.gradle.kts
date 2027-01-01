@@ -9,9 +9,9 @@ android {
         applicationId = "io.github.muneebranjha10.orbitunlock"
         minSdk = 33
         targetSdk = 37
-        versionCode = 4
+        versionCode = 5
         testInstrumentationRunner = "io.github.muneebranjha10.orbitunlock.Capture"
-        versionName = "1.0.0-test.4"
+        versionName = "1.0.0-test.5"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

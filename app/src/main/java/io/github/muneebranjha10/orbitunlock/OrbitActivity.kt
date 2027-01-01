@@ -185,7 +185,7 @@ class OrbitActivity : Activity() {
         }
         stack.addView(guide)
         setContentView(scroll)
-        preview.post { preview.play(app.speed) }
+        preview.post { if (!isFinishing && !isDestroyed && app.changed != null) preview.play(app.speed) }
     }
 
     private fun showStatus() {

@@ -19,6 +19,7 @@ internal class UnlockWorkspace(
     private val motionTrails: Boolean = true
 ) {
     private class Tile(val view: View, val kind: Kind, val x: Float, var y: Float) {
+        val parent = view.parent
         val alpha = view.transitionAlpha
         val original = view.animationMatrix?.let { Matrix(it) }
         var sprite: UnlockSprite? = null
@@ -72,6 +73,7 @@ internal class UnlockWorkspace(
     private val width = root.width.toFloat()
     private val height = root.height.toFloat()
 
+    private var started = false
     private var layerAdded = false
     private var layerFailed = false
     private val overlay = object : Drawable() {
@@ -116,7 +118,8 @@ internal class UnlockWorkspace(
         if (width <= 0f || height <= 0f) return false
         root.getLocationOnScreen(base)
         scan(root)
-        if (tiles.none { it.kind == Kind.ICON || it.kind == Kind.WIDGET }) return false
+        if (tiles.none { it.kind == Kind.ICON || it.kind == Kind.WIDGET ||
+                (it.kind == Kind.DOCK && pages.isNotEmpty()) }) return false
         val dock = tiles.filter { it.kind == Kind.DOCK }.sortedBy { it.x }
         val icons = tiles.filter { it.kind == Kind.ICON }.sortedByDescending { it.y }
         val rows = ArrayList<Float>()
@@ -237,6 +240,7 @@ internal class UnlockWorkspace(
     }
 
     fun start() {
+        started = true
         for (clip in clips.values) {
             if (clip.children) clip.group.clipChildren = false
             if (clip.padding) clip.group.clipToPadding = false
@@ -264,7 +268,8 @@ internal class UnlockWorkspace(
         for (i in tiles.indices) {
             val tile = tiles[i]
             val v = tile.view
-            check(v.isAttachedToWindow && v.rootView === root.rootView)
+            check(v.isAttachedToWindow && v.rootView === root.rootView &&
+                v.parent === tile.parent && v.isShown)
             val pose = tile.pose
             pose.sample(fraction, motionTrails)
             if (tile.sprite != null) {
@@ -281,6 +286,15 @@ internal class UnlockWorkspace(
     }
 
     fun restore() {
+        // Preparing may fail before any view property has been changed.
+        if (!started) {
+            for (tile in tiles) {
+                runCatching { tile.sprite?.dispose() }
+                tile.sprite = null
+            }
+            return
+        }
+        started = false
         for ((v,a) in hiddenPages) runCatching { v.transitionAlpha = a }
         for ((v,a) in dockSurfaces) runCatching { v.transitionAlpha = a }
         if (layerAdded) {

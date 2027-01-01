@@ -26,6 +26,8 @@ internal class OrbitPreview(context: Context) : FrameLayout(context) {
         "小红书","ChatGPT","X","我的文件","地图","浏览器","YouTube","美团外卖")
 
     init {
+        // Reference positions are physical coordinates even on RTL devices.
+        screen.layoutDirection = View.LAYOUT_DIRECTION_LTR
         screen.clipToOutline = true
         screen.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(v: View, o: Outline) { o.setRoundRect(0,0,v.width,v.height,40f*size) }
@@ -80,6 +82,8 @@ internal class OrbitPreview(context: Context) : FrameLayout(context) {
         super.onMeasure(w,h)
     }
     private fun stop() {
+        sky.position=1f
+        animator?.removeAllUpdateListeners()
         animator?.removeAllListeners()
         animator?.cancel()
         animator=null
@@ -90,10 +94,9 @@ internal class OrbitPreview(context: Context) : FrameLayout(context) {
         stop()
         sky.position=0f
         val scene=UnlockWorkspace(screen,Grid::class.java,includeOffscreen=true, motionTrails=(context.applicationContext as OrbitApp).trails)
-        if(scene.prepare()) {
-            workspace=scene
-            scene.start()
-        }
+        workspace=scene
+        check(scene.prepare())
+        scene.start()
     }
     internal fun seek(u:Float) {
         sky.position=u
@@ -125,7 +128,6 @@ internal class OrbitPreview(context: Context) : FrameLayout(context) {
     fun cancelReplay() {
         removeCallbacks(launch)
         stop()
-        sky.position=1f
     }
     override fun onDetachedFromWindow() {
         removeCallbacks(launch)

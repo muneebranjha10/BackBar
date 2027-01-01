@@ -33,6 +33,7 @@ class OrbitModule : XposedModule() {
     private var prefs: SharedPreferences? = null
     private val methods = ConcurrentHashMap.newKeySet<Method>()
     private var session: Session? = null
+    @Volatile private var screenEpoch = 0L
     private var lastStart = -5000L
     private var foreground = WeakReference<Activity>(null)
     private var registered = false
@@ -51,15 +52,23 @@ class OrbitModule : XposedModule() {
     }
     private var focusRoot = WeakReference<View>(null)
     private val focusListener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+        if (!focused && session?.grid != null) finish()
         if (focused && wake.active(SystemClock.uptimeMillis())) runCatching { tryHome() }
+    }
+
+    private fun ready(root: View): Boolean {
+        val home = foreground.get() ?: return false
+        return !home.isFinishing && !home.isDestroyed && home.window.decorView === root &&
+            root.isAttachedToWindow && root.isShown && root.hasWindowFocus() &&
+            root.width > 0 && root.height > 0 &&
+            home.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false &&
+            home.getSystemService(android.os.PowerManager::class.java)?.isInteractive == true
     }
 
     private fun tryHome() {
         val activity = foreground.get() ?: return
         val root = activity.window.decorView
-        if (!wake.active(SystemClock.uptimeMillis()) || activity.isFinishing || activity.isDestroyed ||
-            !root.isShown || !root.hasWindowFocus() ||
-            activity.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false) return
+        if (!wake.active(SystemClock.uptimeMillis()) || !ready(root)) return
         begin(root, 0)
     }
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
@@ -119,6 +128,7 @@ class OrbitModule : XposedModule() {
         if (activity.intent?.hasCategory(Intent.CATEGORY_HOME) != true &&
             launcher?.isInstance(activity) != true && activity.javaClass.simpleName !in
             setOf("Launcher", "LauncherActivity")) return
+        if (foreground.get() !== activity) finish()
         foreground = WeakReference(activity)
         val decor = activity.window.decorView
         if (focusRoot.get() !== decor) {
@@ -138,12 +148,15 @@ class OrbitModule : XposedModule() {
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                screenEpoch++
                 finish()
                 lastStart = -5000L
                 clearWake()
                 return
             }
             if (intent.action != Intent.ACTION_USER_PRESENT) return
+            connect()
+            if (!enabled()) return
             clearWake()
             wake.open(SystemClock.uptimeMillis())
             retry.run()
@@ -167,12 +180,14 @@ class OrbitModule : XposedModule() {
                         val view = first as? View
                         val delay = (chain.args.getOrNull(2) as? Long ?: 0L).coerceIn(0L, 1000L)
                         if (view != null || (platform && first == true)) {
+                            val epoch = screenEpoch
                             val start = Runnable {
+                                if (epoch != screenEpoch) return@Runnable
                                 val home = foreground.get()
                                 val root = view?.rootView ?: home?.takeUnless {
                                     it.isFinishing || it.isDestroyed
                                 }?.window?.decorView ?: return@Runnable
-                                if (root.isAttachedToWindow && root.width > 0) begin(root, delay)
+                                if (home?.window?.decorView === root && root.isAttachedToWindow) begin(root, delay)
                             }
                             if (Looper.myLooper() == Looper.getMainLooper()) start.run() else ui.post(start)
                         }
@@ -230,8 +245,10 @@ class OrbitModule : XposedModule() {
 
         private fun start() {
             // Capture the current page only after the vendor delay has elapsed.
-            if (!enabled() || !root.isAttachedToWindow || !root.isShown ||
-                !ValueAnimator.areAnimatorsEnabled()) return finish()
+            if (!enabled() || !ValueAnimator.areAnimatorsEnabled()) return finish()
+            // The vendor timer may outlive Home focus or the lock transition.
+            // USER_PRESENT owns retries, so a stale callback cannot arm a replay.
+            if (!ready(root)) return finish()
             val scene = UnlockWorkspace(root, cell,
                 motionTrails = prefs?.getBoolean(OrbitConfig.TRAILS, true) ?: true)
             grid = scene
@@ -242,7 +259,10 @@ class OrbitModule : XposedModule() {
             animator.duration = ms
             animator.interpolator = LinearInterpolator()
             animator.addUpdateListener { animation ->
-                if (session === this) runCatching { scene.frame(animation.animatedFraction) }
+                if (session === this) runCatching {
+                    if (root.hasWindowFocus() && root.isShown) scene.frame(animation.animatedFraction)
+                    else finish()
+                }
                     .onFailure { finish() }
             }
             animator.addListener(object : android.animation.AnimatorListenerAdapter() {
