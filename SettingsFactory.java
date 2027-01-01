@@ -24,7 +24,7 @@ public final class SettingsFactory extends AppComponentFactory {
             for(int n;(n=stream.read(buf))!=-1;) writer.write(buf,0,n);
         }
         if (!tmp.renameTo(out)) throw new IOException("Cannot install settings resources");
-        return ui = new PathClassLoader(out.getPath(),engine.getParent());
+        return ui = new PathClassLoader(out.getPath(),app.getApplicationInfo().nativeLibraryDir,engine.getParent());
     }
     @Override public Activity instantiateActivity(ClassLoader cl,String name,Intent intent)
             throws InstantiationException,IllegalAccessException,ClassNotFoundException {
@@ -35,4 +35,9 @@ public final class SettingsFactory extends AppComponentFactory {
         }
         return super.instantiateActivity(cl,"io.liquidshade.MainActivity",intent);
     }
+
+    private static String mode;
+    public static void route(Activity a) { mode=a.getIntent().getStringExtra("screen"); }
+    public static Boolean pairing(){return "connect".equals(mode);}
+    public static boolean preview(){return "preview".equals(mode);}
 }

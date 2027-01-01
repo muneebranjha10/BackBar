@@ -13,7 +13,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
@@ -22,7 +21,7 @@ jobs:
           unzip -q base.zip
           unzip -q theme.zip
           chmod +x gradlew
-          sdkmanager 'platforms;android-36' 'platforms;android-37.1' 'build-tools;37.0.0' 'cmake;3.22.1' 'ndk;27.1.12297006'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'platforms;android-37.1' 'build-tools;37.0.0' 'cmake;3.22.1' 'ndk;27.1.12297006'
       - run: ./gradlew :sample:assembleRelease --no-daemon --max-workers=3
       - run: |
           python3 prepare.py
