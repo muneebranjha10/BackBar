@@ -77,8 +77,8 @@ class ControlSettings : ComponentActivity() {
         super.onResume()
         active = Settings.Secure.getString(contentResolver,Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
             .orEmpty().split(':').any { ComponentName.unflattenFromString(it)?.className=="io.liquidshade.overlay.ShadeService" }
-        listener = getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(
-            ComponentName(packageName,"io.liquidshade.AlertsService"))
+        listener = getSystemService(NotificationManager::class.java)?.isNotificationListenerAccessGranted(
+            ComponentName(packageName,"io.liquidshade.AlertsService")) == true
     }
     private fun launch(intent:Intent) {
         runCatching { startActivity(intent) }.onFailure {
@@ -151,7 +151,7 @@ class ControlSettings : ComponentActivity() {
         Group("Connection") {
             GlasmioPreferenceEntry(title={Text("Brightness and rotation")},description=if(Settings.System.canWrite(this@ControlSettings)) "Allowed" else "Allow changes to system settings",showTopSeparator=false,
                 onClick={launch(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,android.net.Uri.parse("package:$packageName")))})
-            GlasmioPreferenceEntry(title={Text("Do Not Disturb")},description=if(getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted) "Allowed" else "Allow Focus mode controls",
+            GlasmioPreferenceEntry(title={Text("Do Not Disturb")},description=if(getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true) "Allowed" else "Allow Focus mode controls",
                 onClick={launch(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))})
             GlasmioPreferenceEntry(title={Text("Media and timer access")},description=if(listener) "Enabled" else "Allow notification access for playback and timers",
                 onClick={launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))})

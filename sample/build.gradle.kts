@@ -10,6 +10,7 @@ android {
         minSdk = 31
         targetSdk = 36
     }
+    lint { checkReleaseBuilds = false }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21

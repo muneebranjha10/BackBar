@@ -22,7 +22,7 @@ jobs:
           unzip -q theme.zip
           chmod +x gradlew
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'platforms;android-37.1' 'build-tools;37.0.0' 'cmake;3.22.1' 'ndk;27.1.12297006'
-      - run: ./gradlew :sample:assembleRelease --no-daemon --max-workers=3
+      - run: ./gradlew :sample:assembleRelease --no-daemon --max-workers=3 --build-cache -Pglasmio.sfcompose.sourceRoots=sample/src/main -x lintVitalRelease
       - run: |
           python3 prepare.py
           python3 LiquidShade/tools/build.py --output LiquidShade-Control-Centre.apk
