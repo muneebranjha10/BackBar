@@ -222,9 +222,10 @@ class ControlSettings : ComponentActivity() {
                 if(step==access.lastIndex)home() else guide(step+1)
             }
         }
-        Box(Modifier.fillMaxSize()){
+        io.github.neoruaa.glasmio.glass.GlasmioBackdropHost(Modifier.fillMaxSize(), sampledContent = {
             Image(image,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x22000000),Color(0xaa000000),Color(0xdd000000)))))
+        }) { backdrop ->
             GlasmioScaffold(containerColor=Color.Transparent) { insets->
                 AnimatedContent(targetState=page to step,label="Xel navigation") { (screen,idx)->
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(insets)
