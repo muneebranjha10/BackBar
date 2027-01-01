@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.*
-import io.github.neoruaa.glasmio.glass.GlassEmphasis
+import androidx.compose.ui.draw.clip
 import io.github.neoruaa.glasmio.icons.*
 import android.content.*
 import android.content.res.loader.ResourcesLoader
@@ -188,9 +188,8 @@ class ControlSettings : ComponentActivity() {
         SfIcon(name,null,tint=Color.White,size=size.dp)
     }
     @Composable private fun Action(label:String,primary:Boolean=false,onTap:()->Unit){
-        GlasmioButton(onClick=onTap,modifier=Modifier.fillMaxWidth(),size=GlasmioButtonSize.Large,
-            emphasis=if(primary) GlassEmphasis.Prominent else GlassEmphasis.Regular) {
-            Text(label,style=IosTypography.headline)
+        Box(Modifier.fillMaxWidth().background(if(primary)Color(0xff255ec4) else Color(0x33ffffff),RoundedCornerShape(28.dp)).clip(RoundedCornerShape(28.dp))){
+            GlasmioPreferenceEntry(title={Text(label,style=IosTypography.headline,color=Color.White)},showTopSeparator=false,onClick=onTap)
         }
     }
     @Composable private fun Link(label:String,detail:String,iconName:String,first:Boolean=false,ok:Boolean=false,onTap:()->Unit){
@@ -232,7 +231,7 @@ class ControlSettings : ComponentActivity() {
                         .imePadding().padding(horizontal=18.dp,vertical=18.dp),
                         verticalArrangement=Arrangement.spacedBy(16.dp)) {
                         if(screen!="home" && screen!="welcome"){
-                            GlasmioButton(onClick={back()}){ Symbol("chevron.left",16);Text("  Back") }
+                            Action("Back"){back()}
                         }
                         when(screen){
                             "welcome" -> {
@@ -245,7 +244,7 @@ class ControlSettings : ComponentActivity() {
                                 Caption("Open the real panel before granting access. Swipe up to close it.")
                                 Action("Preview Control Centre",true){preview()}
                                 Action(if(idx==0)"Start setup" else "Resume setup"){guide(idx)}
-                                GlasmioButton(onClick={home()}){Text("Set up later")}
+                                Action("Set up later"){home()}
                                 Credit()
                             }
                             "guide" -> {
@@ -264,7 +263,7 @@ class ControlSettings : ComponentActivity() {
                                     else {awaiting=idx;attempt {g.ask()} }
                                 }
                                 if(idx==1)Action("Advanced pairing"){pairing()}
-                                if(!g.ok)GlasmioButton(onClick={if(idx==access.lastIndex)home() else guide(idx+1)}) { Text("Skip for now") }
+                                if(!g.ok)Action("Skip for now"){if(idx==access.lastIndex)home() else guide(idx+1)}
                                 if(awaiting==idx && !g.ok)Action("App info"){appInfo()}
                             }
                             "permissions" -> {

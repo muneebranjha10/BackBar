@@ -1,7 +1,9 @@
 set -eu
-trap 'adb logcat -d -b crash | tail -100; adb logcat -d -s ControlSettings:E | tail -20' EXIT
+trap 'adb logcat -d -b crash | head -30; adb logcat -d -s ControlSettings:E | tail -20' EXIT
 adb install xel-Cc-0.1.89.apk
 adb shell cmd uimode night no
+adb shell wm size 1080x2340
+adb shell wm density 380
 launch() { adb shell am start -W -n io.liquidshade/settings.liquid.ControlSettings; sleep 4; }
 view(){
  sleep 2
