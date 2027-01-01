@@ -25,11 +25,11 @@ jobs:
       - run: ./gradlew :sample:assembleRelease --no-daemon --max-workers=3 --build-cache -Pglasmio.sfcompose.sourceRoots=sample/src/main -x lintVitalRelease
       - run: |
           python3 prepare.py
-          python3 LiquidShade/tools/build.py --output LiquidShade-Control-Centre.apk
+          python3 LiquidShade/tools/build.py --output xel-Cc-0.1.89.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: LiquidShade-Control-Centre
-          path: LiquidShade-Control-Centre.apk
+          name: xel-Cc-0.1.89
+          path: xel-Cc-0.1.89.apk
           if-no-files-found: error
       - name: Enable Android emulator acceleration
         run: |

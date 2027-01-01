@@ -28,6 +28,7 @@ public final class SettingsFactory extends AppComponentFactory {
     }
     @Override public Activity instantiateActivity(ClassLoader cl,String name,Intent intent)
             throws InstantiationException,IllegalAccessException,ClassNotFoundException {
+        if (name.equals("io.liquidshade.MainActivity") && ("io.liquidshade.SHOW_PAIRING".equals(intent.getAction()) || "connect".equals(intent.getStringExtra("screen")))) name="settings.liquid.ControlSettings";
         if (!name.equals("settings.liquid.ControlSettings")) return super.instantiateActivity(cl,name,intent);
         if (Build.VERSION.SDK_INT>=31) {
             try { return super.instantiateActivity(settings(cl),name,intent); }

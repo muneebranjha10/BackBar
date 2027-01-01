@@ -10,6 +10,11 @@ android {
         minSdk = 31
         targetSdk = 36
     }
+    buildTypes { release {
+        isMinifyEnabled = true
+        isShrinkResources = true
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"),"keep.pro")
+    } }
     lint { checkReleaseBuilds = false }
     buildFeatures { compose = true }
     compileOptions {

@@ -51,3 +51,22 @@ lines.insert(i,'    invoke-static {v0}, Lio/liquidshade/SettingsFactory;->previe
 p.write_text(''.join(lines))
 hook=':pswitch_b\n    iget-object v0, p0, Lw6/lf;->e:Lw0/w0;'
 patch('w6/lf',hook,':pswitch_b\n    invoke-static {}, Lio/liquidshade/SettingsFactory;->closePairing()V\n    iget-object v0, p0, Lw6/lf;->e:Lw0/w0;')
+# The retired wallpaper depth editor was the sole client of the TFLite models.
+for lib in (main/'jniLibs').glob('*/libtensorflowlite_jni.so'):
+    lib.unlink()
+# Keep native libraries in the host, without a second copy in the UI container.
+inner=main/'assets/settings-ui.apk'
+with zipfile.ZipFile(inner) as inp, zipfile.ZipFile(inner.with_suffix('.tmp'),'w') as out:
+    for item in inp.infolist():
+        if not item.filename.startswith('lib/'):
+            out.writestr(item, inp.read(item))
+inner.with_suffix('.tmp').replace(inner)
+import re
+for path in (main/'res').glob('values*/strings.xml'):
+    text=path.read_text()
+    text=re.sub(r'(<string name="app_name">).*?(</string>)',r'\1xel Cc\2',text)
+    path.write_text(text.replace('Liquid Shade','xel Cc'))
+manifest.write_text(manifest.read_text().replace('Theme.Material.Light.NoActionBar','Theme.Material.NoActionBar'))
+tool=Path('LiquidShade/tools/build.py')
+tool.write_text(tool.read_text().replace("'--version-code','89'","'--version-code','90'").replace("'--version-name','0.1.88'","'--version-name','0.1.89'"))
+shutil.copy('stone.webp',main/'assets/stone.webp')

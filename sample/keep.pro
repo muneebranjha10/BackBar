@@ -1,0 +1,3 @@
+-keep class settings.liquid.ControlSettings { *; }
+-keepnames class io.github.neoruaa.glasmio.core.GlasmioTheme*
+-keepclasseswithmembernames class * { native <methods>; }
