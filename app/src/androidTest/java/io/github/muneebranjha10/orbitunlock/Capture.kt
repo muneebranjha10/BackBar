@@ -158,7 +158,11 @@ class Capture : Instrumentation() {
             check(dockOnly.prepare())
             dockOnly.start()
             check(dock.getChildAt(0).transitionAlpha == 0f)
+            val firstDockIcon = dock.getChildAt(0)
+            firstDockIcon.visibility = View.INVISIBLE
+            check(runCatching { dockOnly.frame(.4f) }.isFailure)
             dockOnly.restore()
+            firstDockIcon.visibility = View.VISIBLE
             dockOnly.restore()
             check(dock.getChildAt(0).transitionAlpha == 1f)
             for (i in 0 until active.childCount) active.getChildAt(i).visibility = View.VISIBLE

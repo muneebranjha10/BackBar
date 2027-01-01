@@ -158,6 +158,8 @@ class OrbitModule : XposedModule() {
             connect()
             if (!enabled()) return
             clearWake()
+            // An already started vendor animation owns this unlock.
+            if (session?.grid != null) return
             wake.open(SystemClock.uptimeMillis())
             retry.run()
         }
@@ -262,8 +264,7 @@ class OrbitModule : XposedModule() {
                 if (session === this) runCatching {
                     if (root.hasWindowFocus() && root.isShown) scene.frame(animation.animatedFraction)
                     else finish()
-                }
-                    .onFailure { finish() }
+                }.onFailure { finish() }
             }
             animator.addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {

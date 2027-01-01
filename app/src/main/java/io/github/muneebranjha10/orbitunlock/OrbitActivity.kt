@@ -24,6 +24,7 @@ class OrbitActivity : Activity() {
     private val quiet = Color.rgb(171, 186, 212)
     private val night = Color.rgb(8, 13, 25)
     private lateinit var preview: OrbitPreview
+    private val initialReplay = Runnable { preview.play(app.speed) }
     private lateinit var status: TextView
     private lateinit var guide: TextView
     private lateinit var readout: TextView
@@ -185,7 +186,7 @@ class OrbitActivity : Activity() {
         }
         stack.addView(guide)
         setContentView(scroll)
-        preview.post { if (!isFinishing && !isDestroyed && app.changed != null) preview.play(app.speed) }
+        preview.post(initialReplay)
     }
 
     private fun showStatus() {
@@ -205,6 +206,7 @@ class OrbitActivity : Activity() {
     }
 
     override fun onPause() {
+        preview.removeCallbacks(initialReplay)
         preview.cancelReplay()
         app.changed = null
         super.onPause()

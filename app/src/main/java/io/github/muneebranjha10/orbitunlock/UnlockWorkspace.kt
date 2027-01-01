@@ -86,7 +86,8 @@ internal class UnlockWorkspace(
                 for (i in tiles.indices) {
                     val tile = tiles[i]
                     val sprite = tile.sprite ?: continue
-                    if (!tile.view.isAttachedToWindow) continue
+                    if (!tile.view.isAttachedToWindow || tile.view.visibility != View.VISIBLE ||
+                        tile.view.parent !== tile.parent) continue
                     val pose = tile.pose
                     val w = this@UnlockWorkspace.width
                     val h = this@UnlockWorkspace.height
