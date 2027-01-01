@@ -20,7 +20,7 @@ internal const val TAG = "HypeMotion"
 internal const val PREFIX = "com.honeyspace.transition.anim.floating."
 
 /** Resolve the complete launcher contract once, before enabling any interception. */
-internal class Adapter(loader: ClassLoader, private val enabled: () -> Boolean,
+internal class Adapter(private val loader: ClassLoader, private val enabled: () -> Boolean,
                        private val blur: () -> Boolean) {
     private fun type(s: String) = loader.loadClass(PREFIX+s)
     private fun Class<*>.field(name: String, kind: Class<*>): Field =
@@ -164,7 +164,8 @@ internal class Adapter(loader: ClassLoader, private val enabled: () -> Boolean,
                 f.shiftY=(native.centerY()-b.centerY())*k
                 f.ratio=1+(native.width()/b.width()-1)*k
             }
-            m.close(t,length,a.centerX(),a.centerY(),a.width(),a.height(),b.centerX()+f.shiftX,
+            val elapsed = if(!sc && t>length) length + (t-length)*(.32f/(f.ms/1000f-length)) else t
+            m.close(elapsed,length,a.centerX(),a.centerY(),a.width(),a.height(),b.centerX()+f.shiftX,
                 b.centerY()+f.shiftY,b.width()*f.ratio,b.height()*f.ratio,f.unit,vx,vy)
         }
         if(!m.valid(f.sw,f.sh)) return
