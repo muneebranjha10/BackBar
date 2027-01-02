@@ -68,5 +68,90 @@ for path in (main/'res').glob('values*/strings.xml'):
     path.write_text(text.replace('Liquid Shade','xel Cc'))
 manifest.write_text(manifest.read_text().replace('Theme.Material.Light.NoActionBar','Theme.Material.NoActionBar'))
 tool=Path('LiquidShade/tools/build.py')
-tool.write_text(tool.read_text().replace("'--version-code','89'","'--version-code','90'").replace("'--version-name','0.1.88'","'--version-name','0.1.89'"))
+tool.write_text(tool.read_text().replace("'--version-code','89'","'--version-code','91'").replace("'--version-name','0.1.88'","'--version-name','0.1.90'"))
 shutil.copy('stone.webp',main/'assets/stone.webp')
+
+# The last sample can be delivered only on UP, especially for a short flick.
+# Use the regular drag pipeline so disabled regions and service state still apply.
+(main/'java/io/liquidshade/EdgePull.java').write_text("""package io.liquidshade;
+import android.view.MotionEvent;
+import android.view.View;
+public final class EdgePull {
+    public static boolean down(MotionEvent e, float x, float y, float density) {
+        float dy = e.getRawY() - y;
+        return e.getPointerCount() == 1 && dy >= 6f * density && dy > Math.abs(e.getRawX() - x);
+    }
+    public static void finish(View.OnTouchListener listener, View view, MotionEvent up) {
+        MotionEvent move = MotionEvent.obtainNoHistory(up);
+        try {
+            move.setAction(MotionEvent.ACTION_MOVE);
+            listener.onTouch(view, move);
+        } finally { move.recycle(); }
+    }
+}
+""")
+p=main/'smali/z6/f.smali'
+s=p.read_text()
+i=s.index('    const/16 v3, 0x8',s.index('    :cond_2\n'))
+j=s.index('    invoke-virtual {v10}, Lw6/yp;->k()',i)
+s=s[:i]+"""    iget v2, v0, Lz6/f;->k:F
+    iget v3, v0, Lz6/f;->l:F
+    invoke-static {v1, v2, v3, v9}, Lio/liquidshade/EdgePull;->down(Landroid/view/MotionEvent;FFF)Z
+    move-result v2
+    if-eqz v2, :cond_5
+
+"""+s[j:]
+p.write_text(s)
+hook='    :cond_6\n    iget-boolean v2, v0, Lz6/f;->d:Z'
+patch('z6/f',hook,"""    :cond_6
+    if-ne v2, v6, :regular_finish
+    iget-boolean v2, v0, Lz6/f;->q:Z
+    if-nez v2, :regular_finish
+    iget-boolean v2, v0, Lz6/f;->o:Z
+    if-nez v2, :already_dragging
+    iget v11, v0, Lz6/f;->k:F
+    iget v12, v0, Lz6/f;->l:F
+    invoke-static {v1, v11, v12, v9}, Lio/liquidshade/EdgePull;->down(Landroid/view/MotionEvent;FFF)Z
+    move-result v2
+    if-eqz v2, :regular_finish
+    goto :last_move
+    :already_dragging
+    invoke-virtual {v1}, Landroid/view/MotionEvent;->getRawY()F
+    move-result v11
+    iget v12, v0, Lz6/f;->m:F
+    cmpl-float v2, v11, v12
+    if-eqz v2, :regular_finish
+    :last_move
+    move-object/from16 v2, p1
+    invoke-static {v0, v2, v1}, Lio/liquidshade/EdgePull;->finish(Landroid/view/View$OnTouchListener;Landroid/view/View;Landroid/view/MotionEvent;)V
+    iget-boolean v2, v0, Lz6/f;->o:Z
+    if-eqz v2, :regular_finish
+    const/4 v2, 0x0
+    goto/16 :cond_c
+    :regular_finish
+    iget-boolean v2, v0, Lz6/f;->d:Z""")
+# Exercise the installed accessibility overlay on a disposable CI emulator.
+smoke=Path('smoke.sh')
+smoke.write_text(smoke.read_text()+"""
+adb shell input keyevent HOME
+adb shell am force-stop io.liquidshade
+adb shell am start -W -n io.liquidshade/settings.liquid.ControlSettings
+sleep 3
+view "Swipe down on the right"
+rm -f checked.txt
+if [ "$(python3 -c 'import xml.etree.ElementTree as E; print(next(n.get("checked") for n in E.parse("ui.xml").iter("node") if n.get("checkable")=="true"))')" = false ]; then python3 check.py; fi
+adb shell input keyevent HOME
+adb shell settings put secure enabled_accessibility_services io.liquidshade/io.liquidshade.overlay.ShadeService
+adb shell settings put secure accessibility_enabled 1
+sleep 5
+for duration in 50 480 15; do
+  echo "Swipe duration $duration"
+  adb shell input swipe 960 5 950 990 "$duration"
+  sleep 3
+  adb shell dumpsys window windows | grep -E 'io.liquidshade|mCurrentFocus' | head -15
+  adb shell input swipe 510 2160 510 150 220
+  sleep 2
+done
+adb shell pidof io.liquidshade
+test -z "$(adb logcat -b crash -d | grep 'FATAL EXCEPTION' || true)"
+""")
