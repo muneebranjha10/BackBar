@@ -137,9 +137,26 @@ patch('z6/f','    :regular_finish\n    iget-boolean v2, v0, Lz6/f;->d:Z','    :r
 patch('z6/f','const/high16 v11, 0x41a00000    # 20.0f','const/high16 v11, 0x41600000    # 14.0f')
 
 Path("smoke.sh").write_text(r"""set -eu
+cat > Snap.java <<'JAVA'
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.File;
+class Snap {
+ public static void main(String[] args)throws Exception{
+  var src=ImageIO.read(new File("snap.png"));
+  var img=new BufferedImage(270,480,BufferedImage.TYPE_INT_RGB);
+  var g=img.createGraphics();
+  g.drawImage(src,0,0,270,480,null);
+  g.dispose();
+  ImageIO.write(img,"jpg",new File("snap.jpg"));
+ }
+}
+JAVA
+javac Snap.java
 adb(){ timeout 20s adb "$@"; }
 trap 'adb logcat -d -b crash |head -42; adb logcat -d | grep -Ei "ANR in io.liquidshade|not responding|VerifyError|Focus.*Exception" |tail -15' EXIT
 adb install xel-Cc-0.1.89.apk
+adb shell wm size 1080x1920
 adb shell wm density 380
 adb shell am start -W -n io.liquidshade/settings.liquid.ControlSettings
 sleep 4
@@ -151,7 +168,7 @@ snap(){
  echo "CHECK $1"
  adb shell dumpsys window windows | grep -A16 CREATE_ACCESSIBILITY_OVERLAY |grep 'Frames: parent' || true
  adb exec-out screencap -p > snap.png
- convert snap.png -resize 300x -quality 65 snap.jpg
+ java Snap
  base64 -w 3000 snap.jpg |sed "s/^/SCREEN$1 /"
 }
 for duration in 50 480 15; do
