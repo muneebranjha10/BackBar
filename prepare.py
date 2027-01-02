@@ -68,7 +68,7 @@ for path in (main/'res').glob('values*/strings.xml'):
     path.write_text(text.replace('Liquid Shade','xel Cc'))
 manifest.write_text(manifest.read_text().replace('Theme.Material.Light.NoActionBar','Theme.Material.NoActionBar'))
 tool=Path('LiquidShade/tools/build.py')
-tool.write_text(tool.read_text().replace("'--version-code','89'","'--version-code','91'").replace("'--version-name','0.1.88'","'--version-name','0.1.90'"))
+tool.write_text(tool.read_text().replace("'--version-code','89'","'--version-code','92'").replace("'--version-name','0.1.88'","'--version-name','0.1.91'"))
 shutil.copy('stone.webp',main/'assets/stone.webp')
 
 # The last sample can be delivered only on UP, especially for a short flick.
@@ -164,6 +164,7 @@ sleep 4
 adb shell input keyevent HOME
 adb shell settings put secure enabled_accessibility_services io.liquidshade/io.liquidshade.overlay.ShadeService
 adb shell settings put secure accessibility_enabled 1
+adb shell cmd notification allow_dnd io.liquidshade
 sleep 5
 snap(){
  echo "CHECK $1"
@@ -196,3 +197,12 @@ done
 adb shell pidof io.liquidshade
 ! grep -q 'FATAL EXCEPTION' fault.log
 """)
+
+# The Focus book and rule IDs are read via the same in-memory preferences.
+# No caller consumes a disk success result. Publish now and persist asynchronously.
+for owner,count in [('w6/gh',1),('w6/mk',2)]:
+    p=main/'smali'/f'{owner}.smali'
+    s=p.read_text()
+    op='Landroid/content/SharedPreferences$Editor;->commit()Z'
+    assert s.count(op)==count
+    p.write_text(s.replace(op,op.replace('commit()Z','apply()V')))
