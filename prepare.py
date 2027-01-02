@@ -68,7 +68,7 @@ for path in (main/'res').glob('values*/strings.xml'):
     path.write_text(text.replace('Liquid Shade','xel Cc'))
 manifest.write_text(manifest.read_text().replace('Theme.Material.Light.NoActionBar','Theme.Material.NoActionBar'))
 tool=Path('LiquidShade/tools/build.py')
-tool.write_text(tool.read_text().replace("'--version-code','89'","'--version-code','92'").replace("'--version-name','0.1.88'","'--version-name','0.1.91'"))
+tool.write_text(tool.read_text().replace("'--version-code','89'","'--version-code','93'").replace("'--version-name','0.1.88'","'--version-name','0.1.92'"))
 shutil.copy('stone.webp',main/'assets/stone.webp')
 
 # The last sample can be delivered only on UP, especially for a short flick.
@@ -206,3 +206,15 @@ for owner,count in [('w6/gh',1),('w6/mk',2)]:
     op='Landroid/content/SharedPreferences$Editor;->commit()Z'
     assert s.count(op)==count
     p.write_text(s.replace(op,op.replace('commit()Z','apply()V')))
+
+# Remove the entire New Focus footer, including its click handler and semantics.
+# Keep the parent layout's end node and the profile rows above it.
+picker=main/'smali/w6/hl.smali'
+s=picker.read_text()
+start=s.index('    const v0, 0x7f11030c',s.index('.method public static final g(Lw6/nb;Lw6/af;FFFLw0/r;I)V'))
+end=s.index('    goto :goto_21',start)
+assert 'new-instance v2, Lw6/b7;' in s[start:end]
+assert s[start:end].count('Lw0/r;->q(Z)V') == 2
+picker.write_text(s[:start]+'''    const/4 v1, 0x1
+    invoke-virtual {v6, v1}, Lw0/r;->q(Z)V
+'''+s[end:])
