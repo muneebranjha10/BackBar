@@ -130,12 +130,16 @@ patch('z6/f',hook,"""    :cond_6
     goto/16 :cond_c
     :regular_finish
     iget-boolean v2, v0, Lz6/f;->d:Z""")
-# Isolated emulator overlay test.
+
+# Also handle system interception in portrait. Only a confirmed, short,
+# single-pointer downward drag on an attached window qualifies.
+patch('z6/f','    :regular_finish\n    iget-boolean v2, v0, Lz6/f;->d:Z','    :regular_finish\n    const/4 v2, 0x1')
+patch('z6/f','const/high16 v11, 0x41a00000    # 20.0f','const/high16 v11, 0x41600000    # 14.0f')
+
 Path("smoke.sh").write_text(r"""set -eu
 adb(){ timeout 20s adb "$@"; }
-trap 'adb logcat -d -b crash | head -50; adb logcat -d | grep -Ei "ANR in io.liquidshade|not responding|VerifyError|Focus.*Exception" |tail -20' EXIT
+trap 'adb logcat -d -b crash |head -42; adb logcat -d | grep -Ei "ANR in io.liquidshade|not responding|VerifyError|Focus.*Exception" |tail -15' EXIT
 adb install xel-Cc-0.1.89.apk
-adb shell wm size 1080x2340
 adb shell wm density 380
 adb shell am start -W -n io.liquidshade/settings.liquid.ControlSettings
 sleep 4
@@ -143,57 +147,23 @@ adb shell input keyevent HOME
 adb shell settings put secure enabled_accessibility_services io.liquidshade/io.liquidshade.overlay.ShadeService
 adb shell settings put secure accessibility_enabled 1
 sleep 5
-inspect(){
- adb shell dumpsys window windows |grep -B4 -A16 CREATE_ACCESSIBILITY_OVERLAY |head -48
- adb shell uiautomator dump /sdcard/$1.xml || true
- adb exec-out cat /sdcard/$1.xml >panel.xml || true
- grep -oE '(text|content-desc)="[^"]+"' panel.xml|head -32
+snap(){
+ echo "CHECK $1"
+ adb shell dumpsys window windows | grep -A16 CREATE_ACCESSIBILITY_OVERLAY |grep 'Frames: parent' || true
+ adb exec-out screencap -p > snap.png
+ convert snap.png -resize 300x -quality 65 snap.jpg
+ base64 -w 3000 snap.jpg |sed "s/^/SCREEN$1 /"
 }
-inspect before
 for duration in 50 480 15; do
-  echo "Swipe duration $duration"
   adb shell input swipe 960 6 950 990 "$duration"
   sleep 3
-  inspect after$duration
-    python3 - <<'PROBE'
-import subprocess,re,xml.etree.ElementTree as E
-nodes=list(E.fromstring(open('panel.xml').read() or '<empty/>').iter('node'))
-for n in nodes:
-    label=n.get('text') or n.get('content-desc')
-    if label: print('PANEL',label[:65],n.get('bounds'))
-for n in nodes:
-    if 'focus' in ((n.get('text') or '')+' '+(n.get('content-desc') or '')).lower() and n.get('package')=='io.liquidshade':
-        x,y,r,b=map(int,re.findall('[0-9]+',n.get('bounds')))
-        print('TAPPING FOCUS',x,y,r,b)
-        subprocess.run(['adb','shell','input','tap',str((x+r)//2),str((y+b)//2)],check=True)
-        break
-PROBE
-  sleep 3
-  inspect focus$duration
-  adb shell pidof io.liquidshade
-  adb shell input keyevent 4
-  sleep 1
-  adb shell input swipe 480 2200 480 160 190
-  sleep 1
+  snap "$duration"
+  adb shell input swipe 510 1830 510 170 250
+  sleep 2
 done
-adb shell am start -W -n io.liquidshade/io.liquidshade.MainActivity --es screen preview || true
+adb shell am start -W -n io.liquidshade/io.liquidshade.MainActivity --es screen preview
 sleep 4
-inspect preview
-    python3 - <<'PROBE'
-import subprocess,re,xml.etree.ElementTree as E
-nodes=list(E.parse('panel.xml').iter('node'))
-for n in nodes:
-    label=n.get('text') or n.get('content-desc')
-    if label: print('PANEL',label[:65],n.get('bounds'))
-for n in nodes:
-    if 'focus' in ((n.get('text') or '')+' '+(n.get('content-desc') or '')).lower() and n.get('package')=='io.liquidshade':
-        x,y,r,b=map(int,re.findall('[0-9]+',n.get('bounds')))
-        print('TAPPING FOCUS',x,y,r,b)
-        subprocess.run(['adb','shell','input','tap',str((x+r)//2),str((y+b)//2)],check=True)
-        break
-PROBE
-sleep 3
-inspect final
+snap preview
 adb shell pidof io.liquidshade
 test -z "$(adb logcat -b crash -d | grep 'FATAL EXCEPTION' || true)"
 """)
