@@ -172,16 +172,27 @@ snap(){
  java Snap
  base64 -w 3000 snap.jpg |sed "s/^/SCREEN$1 /"
 }
+timeout 110s adb logcat -b crash >fault.log &
+trap 'head -45 fault.log' EXIT
 for duration in 50 480 15; do
   adb shell input swipe 485 5 480 455 "$duration"
   sleep 6
   snap "$duration"
-  adb shell input swipe 255 915 255 85 250
-  sleep 2
+  if [ "$duration" = 50 ]; then
+    adb shell input tap 194 503
+    sleep 4
+    snap word
+    adb shell input tap 40 132
+    sleep 2
+  elif [ "$duration" = 480 ]; then
+    adb shell input tap 137 503
+    sleep 4
+    snap moon
+  fi
+  adb shell input swipe 255 900 255 85 220
+  sleep 3
+  snap closed$duration
 done
-adb shell am start -W -n io.liquidshade/io.liquidshade.MainActivity --es screen preview
-sleep 4
-snap preview
 adb shell pidof io.liquidshade
-test -z "$(adb logcat -b crash -d | grep 'FATAL EXCEPTION' || true)"
+! grep -q 'FATAL EXCEPTION' fault.log
 """)
