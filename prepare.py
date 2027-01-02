@@ -144,14 +144,41 @@ adb shell input keyevent HOME
 adb shell settings put secure enabled_accessibility_services io.liquidshade/io.liquidshade.overlay.ShadeService
 adb shell settings put secure accessibility_enabled 1
 sleep 5
+adb shell dumpsys window windows | grep -B3 -A24 CREATE_ACCESSIBILITY_OVERLAY |head -50
 for duration in 50 480 15; do
   echo "Swipe duration $duration"
-  adb shell input swipe 960 5 950 990 "$duration"
+  adb shell input swipe 960 45 950 990 "$duration"
   sleep 3
   adb shell dumpsys window windows | grep -E 'io.liquidshade|mCurrentFocus' | head -15
+  if [ "$duration" = 50 ]; then
+    adb shell uiautomator dump /sdcard/panel.xml || true
+    adb exec-out cat /sdcard/panel.xml > panel.xml
+    python3 - <<'PROBE'
+import subprocess,re,xml.etree.ElementTree as E
+nodes=list(E.parse('panel.xml').iter('node'))
+for n in nodes:
+    label=n.get('text') or n.get('content-desc')
+    if label: print('PANEL',label[:65],n.get('bounds'))
+for n in nodes:
+    if 'focus' in ((n.get('text') or '')+' '+(n.get('content-desc') or '')).lower() and n.get('package')=='io.liquidshade':
+        x,y,r,b=map(int,re.findall('[0-9]+',n.get('bounds')))
+        print('TAPPING FOCUS',x,y,r,b)
+        subprocess.run(['adb','shell','input','tap',str((x+r)//2),str((y+b)//2)],check=True)
+        break
+PROBE
+    sleep 4
+    adb shell dumpsys window windows | grep -E 'io.liquidshade|mCurrentFocus' | head -15
+    adb shell uiautomator dump /sdcard/post.xml || true
+    adb exec-out cat /sdcard/post.xml | grep -oE '(text|content-desc)="[^"]+"' |head -25
+    adb logcat -d -b crash | head -26
+    adb shell input keyevent 4
+    sleep 1
+  fi
   adb shell input swipe 510 2160 510 150 220
   sleep 2
 done
 adb shell pidof io.liquidshade
 test -z "$(adb logcat -b crash -d | grep 'FATAL EXCEPTION' || true)"
 """)
+
+smoke.write_text(smoke.read_text().replace('tap "Preview Control Centre"','tap "Preview Control Centre"\nsleep 4\nduration=50\n'+'  if [ "$duration" = 50 ]; then\n    adb shell uiautomator dump /sdcard/panel.xml || true\n    adb exec-out cat /sdcard/panel.xml > panel.xml\n    python3 - <<\'PROBE\'\nimport subprocess,re,xml.etree.ElementTree as E\nnodes=list(E.parse(\'panel.xml\').iter(\'node\'))\nfor n in nodes:\n    label=n.get(\'text\') or n.get(\'content-desc\')\n    if label: print(\'PANEL\',label[:65],n.get(\'bounds\'))\nfor n in nodes:\n    if \'focus\' in ((n.get(\'text\') or \'\')+\' \'+(n.get(\'content-desc\') or \'\')).lower() and n.get(\'package\')==\'io.liquidshade\':\n        x,y,r,b=map(int,re.findall(\'[0-9]+\',n.get(\'bounds\')))\n        print(\'TAPPING FOCUS\',x,y,r,b)\n        subprocess.run([\'adb\',\'shell\',\'input\',\'tap\',str((x+r)//2),str((y+b)//2)],check=True)\n        break\nPROBE\n    sleep 4\n    adb shell dumpsys window windows | grep -E \'io.liquidshade|mCurrentFocus\' | head -15\n    adb shell uiautomator dump /sdcard/post.xml || true\n    adb exec-out cat /sdcard/post.xml | grep -oE \'(text|content-desc)="[^"]+"\' |head -25\n    adb logcat -d -b crash | head -26\n    adb shell input keyevent 4\n    sleep 1\n  fi\n'))
