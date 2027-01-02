@@ -156,8 +156,9 @@ javac Snap.java
 adb(){ timeout 20s adb "$@"; }
 trap 'adb logcat -d -b crash |head -42; adb logcat -d | grep -Ei "ANR in io.liquidshade|not responding|VerifyError|Focus.*Exception" |tail -15' EXIT
 adb install xel-Cc-0.1.89.apk
-adb shell wm size 1080x1920
-adb shell wm density 380
+adb shell setprop debug.hwui.renderer skiagl
+adb shell wm size 540x960
+adb shell wm density 200
 adb shell am start -W -n io.liquidshade/settings.liquid.ControlSettings
 sleep 4
 adb shell input keyevent HOME
@@ -172,10 +173,10 @@ snap(){
  base64 -w 3000 snap.jpg |sed "s/^/SCREEN$1 /"
 }
 for duration in 50 480 15; do
-  adb shell input swipe 960 6 950 990 "$duration"
-  sleep 3
+  adb shell input swipe 485 5 480 455 "$duration"
+  sleep 6
   snap "$duration"
-  adb shell input swipe 510 1830 510 170 250
+  adb shell input swipe 255 915 255 85 250
   sleep 2
 done
 adb shell am start -W -n io.liquidshade/io.liquidshade.MainActivity --es screen preview
